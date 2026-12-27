@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { byName } from './rules/order'
 import * as act from './actions'
 import { useCollection, useDoc } from './data'
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore'
@@ -152,7 +153,7 @@ function SystemsControl({ ship, run, who }: { ship: Ship; run: Run; who: string 
         {ZONES.map((z) => (
           <div key={z} className="zone">
             <b>{ship.zones[z].name}</b>
-            {Object.entries(ship.zones[z].systems).map(([id, s]) => (
+            {byName(ship.zones[z].systems).map(([id, s]) => (
               <label key={id} className="toggle">
                 <input type="checkbox" checked={s.online} onChange={(e) => run(act.setSystem(who, z, id, e.target.checked))} />
                 <span>{s.name}</span>
@@ -171,7 +172,7 @@ function WeaponsControl({ ship, run, who }: { ship: Ship; run: Run; who: string 
       <h2>Weapons</h2>
       <table>
         <tbody>
-          {Object.entries(ship.weapons).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, w]) => (
+          {byName(ship.weapons).map(([id, w]) => (
             <tr key={id}>
               <td><label className="toggle"><input type="checkbox" checked={w.online} onChange={(e) => run(act.setWeaponOnline(who, id, e.target.checked))} /> {w.name}</label></td>
               <td>{weaponReady(ship, id) ? <em className="ok-text">READY</em> : <em className="bad-text">CAN'T FIRE</em>}</td>

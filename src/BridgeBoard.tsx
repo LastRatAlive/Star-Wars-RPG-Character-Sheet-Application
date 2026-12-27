@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { byName } from './rules/order'
 import { hasStats } from './model'
 import type { Arc, Craft, CrewMember, Department, Ship, StationId, ZoneId } from './model'
 import { crewSetback, teamStatus, teamStrength } from './rules/crew'
@@ -109,7 +110,7 @@ export function BridgeBoard({ ship, departments, crew, craft }: {
                 <Bar value={z.integrity} max={z.maxIntegrity} />
                 <ul>
                   {phone && Object.values(z.systems).some((s) => s.online) && <li className="online"><em>{Object.values(z.systems).filter((s) => s.online).length} ONLINE</em></li>}
-                  {Object.entries(z.systems).filter(([, s]) => !phone || !s.online).map(([sid, s]) => (
+                  {byName(z.systems).filter(([, s]) => !phone || !s.online).map(([sid, s]) => (
                     <li key={sid} className={s.online ? 'online' : 'offline'} title={s.online ? '' : s.offlineEffect}>
                       <span>{s.name}</span><em>{s.online ? 'ONLINE' : 'OFFLINE'}</em>
                       {!s.online && <small>{s.offlineEffect}</small>}
@@ -127,7 +128,7 @@ export function BridgeBoard({ ship, departments, crew, craft }: {
         <table className="cards">
           <thead><tr><th>Weapon</th><th>Arc</th><th>Dmg</th><th>Crit</th><th>Range</th><th>Qualities</th><th>Ammo</th><th>Status</th></tr></thead>
           <tbody>
-            {Object.entries(ship.weapons).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, w]) => (
+            {byName(ship.weapons).map(([id, w]) => (
               <tr key={id} className={weaponReady(ship, id) ? '' : 'offline'}>
                 <td>{w.name}</td><td data-label="Arc">{w.arc}</td><td data-label="Dmg">{w.damage}</td><td data-label="Crit">{w.crit}</td><td data-label="Range">{w.range}</td><td className="wide-cell">{w.qualities}</td>
                 <td data-label="Ammo">{w.maxAmmo === null ? '—' : `${w.ammo} / ${w.maxAmmo}`}</td>
