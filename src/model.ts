@@ -113,3 +113,10 @@ export interface Member {
   station?: StationId
   name: string
 }
+
+// A campaign's settings. Modules such as the ship console are switched on per campaign.
+export interface Campaign {
+  name: string
+  system: 'ffg-star-wars'
+  modules: { ship?: boolean }
+}

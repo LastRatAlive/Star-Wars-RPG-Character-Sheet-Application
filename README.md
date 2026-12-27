@@ -2,6 +2,8 @@
 
 A live ship console for the *Iron Aegis* bridge crew. The GM runs the ship from a control panel; each player opens their own station in a browser and sees the ship change as it happens.
 
+A campaign platform for FFG Star Wars games, with the ship console as a module a campaign can switch on. Each campaign keeps its own members, data and GM secrets under `campaigns/{id}`.
+
 This repo holds code only. Campaign data and GM secrets live in Firestore, behind the access rules in `firestore.rules`.
 
 ## Layout
@@ -11,6 +13,8 @@ This repo holds code only. Campaign data and GM secrets live in Firestore, behin
 - `.github/workflows/deploy.yml`: tests, builds and publishes to GitHub Pages on every push to `main`.
 
 ## Data
+All paths below are inside `campaigns/{id}/`. The campaign document itself holds its name and modules (members read, GM writes).
+
 | Collection | Who reads | Who writes |
 | :--- | :--- | :--- |
 | `members/{email}` | GM; each player their own | GM |

@@ -2,8 +2,9 @@ import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWit
 import { useEffect, useState } from 'react'
 import { BridgeBoard } from './BridgeBoard'
 import { useCollection, useDoc, useSyncing } from './data'
+import { at, campaignPath } from './campaign'
 import { auth, google, useEmulators } from './firebase'
-import type { Craft, CrewMember, Department, Member, Ship } from './model'
+import type { Campaign, Craft, CrewMember, Department, Member, Ship } from './model'
 import './App.css'
 
 export default function App() {
@@ -11,13 +12,15 @@ export default function App() {
   useEffect(() => onAuthStateChanged(auth, setUser), [])
 
   const email = user?.email?.toLowerCase() ?? ''
-  const member = useDoc<Member>(`members/${email || '_'}`, !!email)
+  const member = useDoc<Member>(at(`members/${email || '_'}`), !!email)
   const ok = !!member
-  const ship = useDoc<Ship>('ship/state', ok)
-  const departments = useCollection<Department>('departments', ok)
-  const crew = useCollection<CrewMember>('crew', ok)
-  const craft = useCollection<Craft>('craft', ok)
-  const syncing = useSyncing('ship/state', ok)
+  const campaign = useDoc<Campaign>(campaignPath, ok)
+  const shipOn = ok && !!campaign?.modules?.ship
+  const ship = useDoc<Ship>(at('ship/state'), shipOn)
+  const departments = useCollection<Department>(at('departments'), shipOn)
+  const crew = useCollection<CrewMember>(at('crew'), shipOn)
+  const craft = useCollection<Craft>(at('craft'), shipOn)
+  const syncing = useSyncing(campaignPath, ok)
 
   if (user === undefined) return <Splash>Connecting…</Splash>
   if (!user) return (
@@ -32,7 +35,7 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand">IRON AEGIS <span>// Bridge Operations</span></div>
+        <div className="brand">{campaign?.name ?? 'Campaign'} {shipOn && ship && <span>// {ship.name}</span>}</div>
         <div className="who">
           {syncing && <span className="syncing" title="Showing the saved copy until the server answers">SYNCING…</span>}
           {ship?.combat.active && <span className="round">COMBAT · ROUND {ship.combat.round}</span>}
@@ -40,15 +43,17 @@ export default function App() {
           <button onClick={() => signOut(auth)}>Sign out</button>
         </div>
       </header>
-      {ship && departments && crew && craft
-        ? <BridgeBoard ship={ship} departments={departments} crew={crew} craft={craft} />
-        : <p className="loading">{ship === null ? 'No ship data yet.' : 'Loading ship status…'}</p>}
+      {campaign === undefined ? <p className="loading">Loading campaign…</p>
+        : !shipOn ? <p className="loading">This campaign has no ship module switched on.</p>
+        : ship && departments && crew && craft
+          ? <BridgeBoard ship={ship} departments={departments} crew={crew} craft={craft} />
+          : <p className="loading">{ship === null ? 'No ship data yet.' : 'Loading ship status…'}</p>}
     </div>
   )
 }
 
 function Splash({ children }: { children: React.ReactNode }) {
-  return <main className="splash"><div className="brand">IRON AEGIS</div><div>{children}</div></main>
+  return <main className="splash"><div className="brand">CAMPAIGN CONSOLE</div><div>{children}</div></main>
 }
 
 // Local testing only: sign in to the auth emulator as a fake GM or player, no Google account needed.

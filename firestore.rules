@@ -1,8 +1,10 @@
 rules_version = '2';
 
 // Who can read and change what (design plan, section 4).
-// Access is by Google email: the GM adds each player to /members/{email}.
-// GM-only material lives in /gm and /log, which players can never read.
+// Everything belongs to a campaign: /campaigns/{campaign}/...
+// Access is by Google email: the campaign's GM adds each player to
+// /campaigns/{campaign}/members/{email}. Each campaign's GM material lives in its
+// /gm and /log, which its players can never read. Campaigns can't see each other.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -12,90 +14,97 @@ service cloud.firestore {
     function email() {
       return request.auth.token.email.lower();
     }
-    function memberPath() {
-      return /databases/$(database)/documents/members/$(email());
-    }
-    function isMember() {
-      return signedIn() && exists(memberPath());
-    }
-    function me() {
-      return get(memberPath()).data;
-    }
-    function isGM() {
-      return isMember() && me().role == 'gm';
-    }
-    function changesOnly(keys) {
-      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
-    }
 
-    match /members/{memberEmail} {
-      allow read: if isGM() || (signedIn() && memberEmail == email());
-      allow write: if isGM();
-    }
+    match /campaigns/{campaign} {
+      function memberPath() {
+        return /databases/$(database)/documents/campaigns/$(campaign)/members/$(email());
+      }
+      function isMember() {
+        return signedIn() && exists(memberPath());
+      }
+      function me() {
+        return get(memberPath()).data;
+      }
+      function isGM() {
+        return isMember() && me().role == 'gm';
+      }
+      function changesOnly(keys) {
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+      }
 
-    // Ship vitals, zones, weapons, crits and power.
-    // The Engineer may change only the list of power tokens spent, never the pool.
-    match /ship/{doc} {
+      // The campaign's name and which modules (such as the ship) are switched on.
       allow read: if isMember();
       allow write: if isGM();
-      allow update: if isMember() && me().station == 'engineering'
-        && changesOnly(['power'])
-        && request.resource.data.power.pool == resource.data.power.pool
-        && request.resource.data.power.keys().hasOnly(['pool', 'spent'])
-        && request.resource.data.power.spent is list
-        && request.resource.data.power.spent.size() <= resource.data.power.pool;
-    }
 
-    // Minion teams. A player may only flip "acted" on their own station's teams.
-    match /departments/{dept} {
-      allow read: if isMember();
-      allow write: if isGM();
-      allow update: if isMember() && resource.data.station == me().station
-        && changesOnly(['acted'])
-        && request.resource.data.acted is bool;
-    }
+      match /members/{memberEmail} {
+        allow read: if isGM() || (signedIn() && memberEmail == email());
+        allow write: if isGM();
+      }
 
-    match /crew/{id} {
-      allow read: if isMember();
-      allow write: if isGM();
-    }
-    match /craft/{id} {
-      allow read: if isMember();
-      allow write: if isGM();
-    }
-    match /cargo/{id} {
-      allow read: if isMember();
-      allow write: if isGM();
-    }
-    match /captives/{id} {
-      allow read: if isMember();
-      allow write: if isGM();
-    }
+      // Ship module: vitals, zones, weapons, crits and power.
+      // The Engineer may change only the list of power tokens spent, never the pool.
+      match /ship/{doc} {
+        allow read: if isMember();
+        allow write: if isGM();
+        allow update: if isMember() && me().station == 'engineering'
+          && changesOnly(['power'])
+          && request.resource.data.power.pool == resource.data.power.pool
+          && request.resource.data.power.keys().hasOnly(['pool', 'spent'])
+          && request.resource.data.power.spent is list
+          && request.resource.data.power.spent.size() <= resource.data.power.pool;
+      }
 
-    // Each player reads only their own message.
-    match /messages/{memberEmail} {
-      allow read: if isGM() || (isMember() && memberEmail == email());
-      allow write: if isGM();
-    }
+      // Minion teams. A player may only flip "acted" on their own station's teams.
+      match /departments/{dept} {
+        allow read: if isMember();
+        allow write: if isGM();
+        allow update: if isMember() && resource.data.station == me().station
+          && changesOnly(['acted'])
+          && request.resource.data.acted is bool;
+      }
 
-    // Players see OPEN and RESOLVED threads only. HIDDEN rows are refused.
-    match /threads/{id} {
-      allow read: if isGM() || (isMember() && resource.data.status in ['OPEN', 'RESOLVED']);
-      allow write: if isGM();
-    }
+      match /crew/{id} {
+        allow read: if isMember();
+        allow write: if isGM();
+      }
+      match /craft/{id} {
+        allow read: if isMember();
+        allow write: if isGM();
+      }
+      match /cargo/{id} {
+        allow read: if isMember();
+        allow write: if isGM();
+      }
+      match /captives/{id} {
+        allow read: if isMember();
+        allow write: if isGM();
+      }
 
-    // Each player's downtime pick and write-up. Everyone can read; only the owner writes.
-    match /picks/{memberEmail} {
-      allow read: if isMember();
-      allow write: if isGM() || (isMember() && memberEmail == email());
-    }
+      // Each player reads only their own message.
+      match /messages/{memberEmail} {
+        allow read: if isGM() || (isMember() && memberEmail == email());
+        allow write: if isGM();
+      }
 
-    // GM secrets, drill backups and the change log. Never sent to players.
-    match /gm/{path=**} {
-      allow read, write: if isGM();
-    }
-    match /log/{id} {
-      allow read, create: if isGM();
+      // Players see OPEN and RESOLVED threads only. HIDDEN rows are refused.
+      match /threads/{id} {
+        allow read: if isGM() || (isMember() && resource.data.status in ['OPEN', 'RESOLVED']);
+        allow write: if isGM();
+      }
+
+      // Each player's downtime pick and write-up. Everyone can read; only the owner writes.
+      match /picks/{memberEmail} {
+        allow read: if isMember();
+        allow write: if isGM() || (isMember() && memberEmail == email());
+      }
+
+      // GM secrets, drill backups and the change log. Never sent to players.
+      match /gm/{path=**} {
+        allow read, write: if isGM();
+      }
+      match /log/{id} {
+        allow read, create: if isGM();
+      }
     }
   }
 }
