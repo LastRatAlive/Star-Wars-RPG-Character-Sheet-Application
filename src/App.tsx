@@ -11,6 +11,8 @@ import { RollTable } from './Rolls'
 import { Threads } from './Threads'
 import { Roster } from './Roster'
 import { SignIn } from './SignIn'
+import { PhoneTabs } from './PhoneTabs'
+import { usePhone } from './usePhone'
 import { Station, STATIONS } from './Station'
 import { useCollection, useDoc, useSyncing } from './data'
 import { at, campaignPath } from './campaign'
@@ -67,27 +69,30 @@ function Console({ user }: { user: User }) {
 
   const lent = isGM ? [] : Object.values(npcs ?? {})
   const views: View[] = [...(shipOn ? ['bridge', 'station', 'roster', 'logistics'] as View[] : []), 'characters', ...(isGM ? ['npcs'] as View[] : lent.length ? ['squad'] as View[] : []), 'threads', ...(isGM && shipOn ? ['gm'] as View[] : [])]
-  const current: View = views.includes(view) ? view : views[0]
+  const phone = usePhone()
+  // The pages each person uses most get a tab on phones; the rest go under More.
+  const main = (isGM ? GM_TABS : PLAYER_TABS).filter((v) => views.includes(v))
+  const current: View = view && views.includes(view) ? view : phone ? main[0] ?? views[0] : views[0]
 
   if (member === undefined) return <Splash>Checking clearance…</Splash>
   if (!member) return <Splash><p>{user.email} isn't on the crew list. Ask the GM to add you.</p><button onClick={() => signOut(auth)}>Sign out</button></Splash>
 
   return (
     <RollTable email={email} player={member.name} isGM={isGM}>
-    <div className="app">
+    <div className={`app ${phone ? 'phone' : ''}`}>
       <header className="topbar">
-        <div className="brand">{campaign?.name ?? 'Campaign'} {shipOn && ship && <span>// {ship.name}</span>}</div>
+        <div className="brand">{phone && shipOn && ship ? ship.name : <>{campaign?.name ?? 'Campaign'} {shipOn && ship && <span>// {ship.name}</span>}</>}</div>
         <div className="who">
           {drill && <span className="sim" title="Only the GM sees this">SIMULATION</span>}
           {syncing && <span className="syncing" title="Showing the saved copy until the server answers">SYNCING…</span>}
           {ship?.redAlert && <span className="alert-badge" role="status">RED ALERT</span>}
           {ship?.combat.active && <span className="round">COMBAT · ROUND {ship.combat.round}</span>}
-          <span>{member.name} · {member.role === 'gm' ? 'GM' : member.station}</span>
-          <button onClick={() => signOut(auth)}>Sign out</button>
+          {!phone && <><span>{member.name} · {member.role === 'gm' ? 'GM' : member.station}</span>
+          <button onClick={() => signOut(auth)}>Sign out</button></>}
         </div>
       </header>
       <nav className="tabs">
-        {views.map((v) => (
+        {!phone && views.map((v) => (
           <button key={v} className={current === v ? 'active' : ''} onClick={() => setView(v)}>{VIEW_LABEL[v]}</button>
         ))}
         {current === 'station' && isGM && (
@@ -115,6 +120,8 @@ function Console({ user }: { user: User }) {
             : <p className="loading">You don't have a station yet. Ask the GM to assign one.</p>)
         : <BridgeBoard ship={ship} departments={departments} crew={crew} craft={craft} />}
     </div>
+    {phone && <PhoneTabs current={current} go={(id) => setView(id as View)} who={member.name} onSignOut={() => signOut(auth)}
+      tabs={main.map((v) => ({ id: v, label: SHORT_LABEL[v] ?? VIEW_LABEL[v] }))} rest={views.filter((v) => !main.includes(v)).map((v) => ({ id: v, label: VIEW_LABEL[v] }))} />}
     </RollTable>
   )
 }
@@ -136,6 +143,9 @@ function TestLogins() {
 
 type View = 'bridge' | 'station' | 'roster' | 'logistics' | 'characters' | 'npcs' | 'squad' | 'threads' | 'gm'
 const VIEW_LABEL: Record<View, string> = { bridge: 'Bridge', station: 'My station', roster: 'Crew roster', logistics: 'Logistics & brig', characters: 'Characters', npcs: 'NPCs', squad: 'My squad', threads: 'Downtime threads', gm: 'GM control' }
+const SHORT_LABEL: Partial<Record<View, string>> = { characters: 'Character', station: 'Station', squad: 'Squad', gm: 'GM' }
+const PLAYER_TABS: View[] = ['characters', 'station', 'bridge', 'squad']
+const GM_TABS: View[] = ['gm', 'npcs', 'bridge']
 const ALL_VIEWS = Object.keys(VIEW_LABEL)
 
 // Players may only read OPEN and RESOLVED threads, so they ask for just those;
@@ -151,9 +161,10 @@ function useThreads(isGM: boolean, enabled: boolean) {
 }
 
 // The open screen is kept in the page address (#station), so a reload stays on it.
-function useHashView(): [View, (v: View) => void] {
-  const read = () => (ALL_VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'bridge') as View
-  const [view, setViewState] = useState<View>(read)
+// The page named in the address, or null when there is none and the default should show.
+function useHashView(): [View | null, (v: View) => void] {
+  const read = () => (ALL_VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : null) as View | null
+  const [view, setViewState] = useState(read)
   useEffect(() => {
     const on = () => setViewState(read())
     window.addEventListener('hashchange', on)

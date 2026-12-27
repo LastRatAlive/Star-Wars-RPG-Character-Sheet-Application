@@ -1,8 +1,10 @@
 import { addDoc, collection, deleteDoc, doc, limit, onSnapshot, orderBy, query, serverTimestamp, writeBatch, type Timestamp } from 'firebase/firestore'
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { BottomSheet } from './BottomSheet'
 import { at } from './campaign'
 import { db } from './firebase'
 import { playSound, useSoundFeed } from './sound'
+import { usePhone } from './usePhone'
 import { describe, roll, usesDice, summary, tally, type Die, type RollResult } from './rules/roller'
 
 // The table's shared dice. Every roll in the app goes through here: it adds the dice set in
@@ -10,12 +12,15 @@ import { describe, roll, usesDice, summary, tally, type Die, type RollResult } f
 // /gm, which players can't read.
 interface Roll { at: Timestamp; by: string; player: string; who: string; what: string; faces: { die: Die; face: string }[]; damage: number | null; sound?: string }
 type Shown = Roll & { id: string; secret: boolean; result: RollResult }
+type Mine = { title: string; result: RollResult; damage: number | null; secret: boolean }
 export type RollIt = (who: string, what: string, dice: Die[], damage?: number, sound?: string, hidden?: boolean) => void
 
 const SHOWN = 30
 const DOCK_WIDTH = 1200
 const RollContext = createContext<RollIt>(() => {})
 export const useRoll = () => useContext(RollContext)
+const TrayContext = createContext<{ setOpen: (open: boolean) => void; extra: number }>({ setOpen: () => {}, extra: 0 })
+export const useTray = () => useContext(TrayContext)
 
 const EXTRAS: [Die, string][] = [['p', 'Difficulty'], ['r', 'Challenge'], ['b', 'Boost'], ['s', 'Setback'], ['g', 'Ability'], ['y', 'Proficiency'], ['w', 'Force']]
 const NONE: Record<Die, number> = { p: 0, r: 0, b: 0, s: 0, g: 0, y: 0, w: 0 }
@@ -36,6 +41,12 @@ export function RollTable({ email, player, isGM, children }: { email: string; pl
   const [open, setOpen] = useState(() => window.innerWidth >= DOCK_WIDTH)
   const [error, setError] = useState('')
   const [copied, setCopied] = useState('')
+  // On a phone, your latest roll pops up for a few seconds, then shrinks to the strip above the tabs.
+  const [mine, setMine] = useState<Mine | null>(null)
+  const [pop, setPop] = useState(false)
+  useEffect(() => { if (!pop) return; const t = setTimeout(() => setPop(false), 7000); return () => clearTimeout(t) }, [pop, mine])
+  // The new result is at the top of the tray, which may be scrolled down to older rolls.
+  useEffect(() => { document.querySelector('.sheet-up-body')?.scrollTo({ top: 0 }) }, [mine])
   useSoundFeed()
   const shared = useFeed('rolls', true)
   const hidden = useFeed('gm/rolls/list', isGM)
@@ -48,8 +59,11 @@ export function RollTable({ email, player, isGM, children }: { email: string; pl
   // A secret roll makes no sound, since that would give it away. It keeps the sound for "Show everyone".
   const rollIt: RollIt = (who, what, dice, damage, sound, hidden) => {
     const hide = isGM && (secret || !!hidden)
+    const result = roll([...dice, ...pool])
+    setMine({ title: who === player ? what : `${who}: ${what}`, result, damage: damage ?? null, secret: hide })
+    setPop(true)
     run(addDoc(collection(db, at(hide ? 'gm/rolls/list' : 'rolls')), {
-      at: serverTimestamp(), by: email, player, who, what, faces: roll([...dice, ...pool]).faces, damage: damage ?? null,
+      at: serverTimestamp(), by: email, player, who, what, faces: result.faces, damage: damage ?? null,
       ...(hide && sound ? { sound } : {}),
     }))
     if (sound && !hide) play(sound)
@@ -63,46 +77,101 @@ export function RollTable({ email, player, isGM, children }: { email: string; pl
   const title = (r: Roll) => (r.who === r.player ? r.what : `${r.who}: ${r.what}`)
   const latest = rolls[0]
 
+  const phone = usePhone()
+  const secretBox = isGM && <label className={`secret-box ${secret ? 'warn-text' : ''}`}><input type="checkbox" checked={secret} onChange={(e) => setSecret(e.target.checked)} /> Roll in secret (only you see it)</label>
+  const feed = (
+    <ul className="feed">
+      {rolls.length === 0 && <li className="muted">No rolls yet. {phone ? 'Tap' : 'Click'} any skill, weapon or team roll.</li>}
+      {rolls.map((r) => (
+        <li key={r.id} className={r.secret ? 'secret' : ''}>
+          <div className="feed-head"><small>{r.player}{r.secret && ' · SECRET'}</small><small>{r.at.toDate().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</small></div>
+          <b>{title(r)}</b>
+          <span className="pool">{r.faces.map((f, i) => <i key={i} className={`die die-${f.die}`} title={f.face ? describe(tally([f])) : 'blank'} />)}</span>
+          <div className={r.result.succeeded || !usesDice(r.faces, 'gyprbs') ? 'ok-text' : 'bad-text'}>{summary(r.result, r.damage)}</div>
+          <button className="copy" onClick={() => navigator.clipboard.writeText(`${r.player} rolled ${title(r)}. ${summary(r.result, r.damage)}`).then(() => setCopied(r.id), () => {})}>{copied === r.id ? 'Copied' : 'Copy result'}</button>
+          {r.secret && <><button className="copy" onClick={() => reveal(r)}>Show everyone</button><button className="copy" onClick={() => run(deleteDoc(doc(db, at(`gm/rolls/list/${r.id}`))))}>Delete</button></>}
+        </li>
+      ))}
+    </ul>
+  )
+  const add = (d: Die, by: number) => setExtra((x) => ({ ...x, [d]: Math.min(6, Math.max(0, x[d] + by)) }))
+  const tray = useMemo(() => ({ setOpen, extra: Object.values(extra).reduce((a, b) => a + b, 0) }), [extra])
+
   return (
     <RollContext.Provider value={rollIt}>
-      <div className={`shell ${open ? 'docked' : 'with-bar'}`}>{children}</div>
-      {!open && (
+     <TrayContext.Provider value={tray}>
+      <div className={`shell ${phone ? 'on-phone' : open ? 'docked' : 'with-bar'}`}>{children}</div>
+      {phone && !open && (pop || error
+        ? <div className="roll-pop" role="status">
+            <button className="roll-pop-main" onClick={() => { setPop(false); setOpen(true) }}>
+              {error ? <span className="bad-text">That roll didn't save: {error}</span> : mine && <BigResult r={mine} />}</button>
+            <button aria-label="Dismiss" onClick={() => { setPop(false); setError('') }}>✕</button>
+          </div>
+        : (latest || pool.length > 0) && (
+          <button className="roll-strip" onClick={() => setOpen(true)}>
+            {pool.length > 0 && <b>+{pool.length} dice</b>}{isGM && secret && <b className="warn-text">SECRET</b>}
+            {latest && <span><em className={latest.result.succeeded ? 'ok-text' : 'bad-text'}>{summary(latest.result, latest.damage)}</em> · {title(latest)}</span>}
+          </button>))}
+      {phone && open && (
+        <BottomSheet title="Dice" onClose={() => setOpen(false)} footer={<>
+          <button disabled={!pool.length} onClick={() => setExtra(NONE)}>Clear</button>
+          <button className="primary roll-now" disabled={!pool.length} onClick={() => rollIt(player, 'Dice', [])}>{pool.length ? `Roll ${pool.length} ${pool.length === 1 ? 'die' : 'dice'}` : 'Tap dice to add them'}</button></>}>
+          {error && <p className="bad-text">{error}</p>}
+          <div role="status">{mine && <div className="tray-result"><BigResult r={mine} /></div>}</div>
+          <div className="dice-grid">
+            {EXTRAS.map(([d, label]) => (
+              <button key={d} disabled={extra[d] === 6} aria-label={`Add ${label}, ${extra[d]} set`} onClick={() => add(d, 1)}><i className={`big-die die-${d}`} />{label}{extra[d] > 0 && <b className="badge">{extra[d]}</b>}</button>
+            ))}
+          </div>
+          <div className="dice-set">
+            {pool.length === 0 ? <span className="muted">Dice you add here also join every skill, weapon and team roll until you clear them.</span>
+              : pool.map((d, i) => <button key={i} aria-label={`Remove ${EXTRAS.find(([k]) => k === d)?.[1]}`} onClick={() => add(d, -1)}><i className={`big-die die-${d}`} /></button>)}
+          </div>
+          {pool.length > 0 && <p className="muted small">Tap a die above to remove it. These also join every skill, weapon and team roll until you clear them.</p>}
+          {secretBox}
+          <h3>Recent rolls</h3>
+          {feed}
+        </BottomSheet>
+      )}
+      {!phone && !open && (
         <button className="roll-bar" onClick={() => setOpen(true)}>
           <b>Rolls{pool.length > 0 && ` · ${pool.length} extra dice set`}{isGM && secret && ' · SECRET'}</b>
           {latest && <span>{title(latest)}: <em className={latest.result.succeeded ? 'ok-text' : 'bad-text'}>{summary(latest.result, latest.damage)}</em></span>}
         </button>
       )}
-      {open && (
+      {!phone && open && (
         <aside className="roll-side">
           <h2>Rolls <button onClick={() => setOpen(false)}>Hide</button></h2>
           <p className="muted small">These dice are added to every roll you make:</p>
           {EXTRAS.map(([d, label]) => (
             <div key={d} className="stepper"><i className={`die die-${d}`} /><span>{label}</span>
-              <button aria-label={`Less ${label}`} disabled={extra[d] === 0} onClick={() => setExtra((x) => ({ ...x, [d]: Math.min(6, Math.max(0, x[d] - 1)) }))}>−</button><b>{extra[d]}</b>
-              <button aria-label={`More ${label}`} disabled={extra[d] === 6} onClick={() => setExtra((x) => ({ ...x, [d]: Math.min(6, Math.max(0, x[d] + 1)) }))}>+</button></div>
+              <button aria-label={`Less ${label}`} disabled={extra[d] === 0} onClick={() => add(d, -1)}>−</button><b>{extra[d]}</b>
+              <button aria-label={`More ${label}`} disabled={extra[d] === 6} onClick={() => add(d, 1)}>+</button></div>
           ))}
           <div className="row wrap">
             <button disabled={!pool.length} onClick={() => rollIt(player, 'Dice', [])}>Roll just these</button>
             <button disabled={!pool.length} onClick={() => setExtra(NONE)}>Clear</button>
           </div>
-          {isGM && <label className={secret ? 'warn-text' : ''}><input type="checkbox" checked={secret} onChange={(e) => setSecret(e.target.checked)} /> Roll in secret (only you see it)</label>}
+          {secretBox}
           {error && <p className="bad-text">{error}</p>}
-          <ul className="feed">
-            {rolls.length === 0 && <li className="muted">No rolls yet. Click any skill, weapon or team roll.</li>}
-            {rolls.map((r) => (
-              <li key={r.id} className={r.secret ? 'secret' : ''}>
-                <div className="feed-head"><small>{r.player}{r.secret && ' · SECRET'}</small><small>{r.at.toDate().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</small></div>
-                <b>{title(r)}</b>
-                <span className="pool">{r.faces.map((f, i) => <i key={i} className={`die die-${f.die}`} title={f.face ? describe(tally([f])) : 'blank'} />)}</span>
-                <div className={r.result.succeeded || !usesDice(r.faces, 'gyprbs') ? 'ok-text' : 'bad-text'}>{summary(r.result, r.damage)}</div>
-                <button className="copy" onClick={() => navigator.clipboard.writeText(`${r.player} rolled ${title(r)}. ${summary(r.result, r.damage)}`).then(() => setCopied(r.id), () => {})}>{copied === r.id ? 'Copied' : 'Copy result'}</button>
-                {r.secret && <><button className="copy" onClick={() => reveal(r)}>Show everyone</button><button className="copy" onClick={() => run(deleteDoc(doc(db, at(`gm/rolls/list/${r.id}`))))}>Delete</button></>}
-              </li>
-            ))}
-          </ul>
+          {feed}
         </aside>
       )}
+     </TrayContext.Provider>
     </RollContext.Provider>
+  )
+}
+
+// Your own roll, large enough to read across a table.
+function BigResult({ r }: { r: Mine }) {
+  const force = !usesDice(r.result.faces, 'gyprbs')
+  return (
+    <span className="big-result">
+      <small>{r.title}{r.secret && ' · SECRET'}</small>
+      <strong className={force ? '' : r.result.succeeded ? 'ok-text' : 'bad-text'}>{force ? 'Force' : r.result.succeeded ? 'Success' : 'Failure'}{r.damage !== null && r.result.succeeded && ` · ${r.damage + r.result.success} damage`}</strong>
+      <span>{describe(r.result)}</span>
+      <span className="pool">{r.result.faces.map((f, i) => <i key={i} className={`die die-${f.die}`} />)}</span>
+    </span>
   )
 }
 

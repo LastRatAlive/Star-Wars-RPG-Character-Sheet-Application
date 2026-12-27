@@ -179,3 +179,43 @@ label.column { margin-top: 0.8rem; }
 .alert-switch button i { display: block; width: 1.4rem; height: 1.4rem; border-radius: 50%; background: #8a4a4e; transition: transform 0.15s; }
 .alert-switch button[aria-checked='true'] { background: #d42a2a; border-color: #ff6b6b; }
 .alert-switch button[aria-checked='true'] i { transform: translateX(2rem); background: #fff; }
+
+/* Phones: bottom tabs, slide-up panels and the dice tray. See usePhone.ts. */
+.on-phone { --tabs: calc(3.6rem + env(safe-area-inset-bottom)); padding-bottom: calc(var(--tabs) + 3.2rem); }
+.app.phone .topbar { position: sticky; flex-wrap: nowrap; gap: 0.6rem; padding: 0.55rem 0.9rem; padding-top: calc(0.55rem + env(safe-area-inset-top)); }
+.app.phone .brand { font-size: 0.9rem; letter-spacing: 0.14em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app.phone .who { flex: none; gap: 0.6rem; font-size: 0.78rem; }
+.app.phone .tabs { padding: 0 0.7rem; } .app.phone .tabs select { margin: 0.7rem 0 0; min-height: 2.75rem; }
+.phone-tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; display: flex; background: var(--inset); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+.phone-tabs button { position: relative; flex: 1 1 0; min-width: 0; height: 3.5rem; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.2rem; background: none; border: 0; border-radius: 0; color: var(--muted); font-size: 0.7rem; }
+.phone-tabs button[aria-current] { color: var(--accent); box-shadow: inset 0 2px var(--accent); }
+.phone-tabs svg { width: 1.45rem; height: 1.45rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.badge { position: absolute; top: 0.25rem; right: 0.25rem; min-width: 1.2rem; padding: 0 0.3rem; border-radius: 1rem; background: var(--accent); color: #04121f; font: 700 0.75rem/1.2rem system-ui, sans-serif; text-align: center; }
+.phone-tabs .badge { right: calc(50% - 1.6rem); }
+.roll-strip, .roll-pop { position: fixed; left: 0; right: 0; bottom: calc(3.5rem + 1px + env(safe-area-inset-bottom)); z-index: 3; background: var(--panel); border: 0; border-top: 1px solid var(--line); border-radius: 0; }
+.roll-strip { display: flex; align-items: center; gap: 0.7rem; min-height: 2.75rem; padding: 0.4rem 0.9rem; text-align: left; font-size: 0.85rem; } .roll-strip b { flex: none; color: var(--accent); } .roll-strip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.roll-pop { display: flex; align-items: stretch; border-top: 2px solid var(--accent); box-shadow: 0 -8px 24px rgb(0 0 0 / 0.5); animation: slide-up 0.18s ease-out; }
+.roll-pop button { background: none; border: 0; min-width: 3rem; } .roll-pop-main { flex: 1; text-align: left; padding: 0.8rem 0.9rem; }
+.big-result { display: grid; gap: 0.25rem; text-align: left; } .big-result strong { font-size: 1.6rem; line-height: 1.15; } .big-result small { color: var(--muted); } .big-result .pool { flex-wrap: wrap; margin-top: 0.2rem; }
+.tray-result { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 0.7rem 0.9rem; margin-bottom: 0.8rem; }
+.sheet-up { position: fixed; inset: auto 0 0; width: 100%; max-width: 100%; max-height: 92dvh; margin: 0; padding: 0; border: 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; background: var(--inset); color: var(--text); overflow: hidden; }
+.sheet-up[open] { display: flex; animation: slide-up 0.2s ease-out; } .sheet-up::backdrop { background: rgb(0 0 0 / 0.6); }
+html:has(.sheet-up[open]) { overflow: hidden; }
+.sheet-up-in { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sheet-up-head { display: flex; justify-content: space-between; align-items: center; padding: 0.7rem 1rem; } .sheet-up-head h2 { margin: 0; font-size: 0.85rem; letter-spacing: 0.18em; text-transform: uppercase; color: var(--accent); }
+.sheet-up-head button, .sheet-up-foot button { min-height: 2.75rem; padding: 0 1.1rem; }
+.sheet-up-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 1rem 1rem; } .sheet-up-body h3 { margin: 1rem 0 0; font-size: 0.78rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.sheet-up-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.7rem; padding: 0.7rem 1rem calc(0.7rem + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); } .sheet-up-foot .roll-now { flex: 1; min-height: 3.2rem; font-size: 1.05rem; }
+.sheet-up button:disabled { opacity: 0.45; }
+.dice-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; } .dice-grid button { position: relative; min-width: 0; min-height: 4.6rem; padding: 0.5rem 0.1rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.4rem; border-radius: 8px; font-size: 0.75rem; touch-action: manipulation; }
+.big-die { display: block; width: 1.9rem; height: 1.9rem; border-radius: 4px; } .big-die.die-g, .big-die.die-p { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); border-radius: 0; }
+.big-die.die-y, .big-die.die-r, .big-die.die-w { clip-path: polygon(50% 0, 100% 38%, 82% 100%, 18% 100%, 0 38%); border-radius: 0; }
+.dice-set { display: flex; flex-wrap: wrap; align-items: center; min-height: 3rem; margin-top: 0.6rem; font-size: 0.85rem; } .dice-set button { background: none; border: 0; padding: 0.4rem; min-width: 2.75rem; min-height: 2.75rem; }
+.sheet-up .secret-box { display: flex; align-items: center; gap: 0.6rem; min-height: 2.75rem; } .sheet-up .secret-box input { width: 1.3rem; height: 1.3rem; }
+.sheet-up .feed { margin-top: 0.4rem; } .sheet-up .feed .copy { min-height: 2.4rem; padding: 0 0.8rem; font-size: 0.8rem; }
+.more-list { display: grid; gap: 0.5rem; } .more-list button { min-height: 3.2rem; text-align: left; padding: 0 1rem; border-radius: 8px; } .more-list button[aria-current] { border-color: var(--accent); color: var(--accent); }
+@keyframes slide-up { from { transform: translateY(40%); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .sheet-up[open], .roll-pop { animation: none; } }
+/* Wide tables scroll inside their own panel, so they can't push the tabs and tray off the screen. */
+.app.phone { overflow-x: clip; } .app.phone table { display: block; overflow-x: auto; } .app.phone .zone-grid { grid-template-columns: repeat(2, 1fr); }
+.app.phone table .pool { min-width: 0; } .app.phone .npcs table button { padding: 0.35rem 0.6rem; }
