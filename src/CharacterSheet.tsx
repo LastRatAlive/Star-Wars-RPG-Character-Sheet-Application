@@ -16,6 +16,7 @@ import { usePhone } from './usePhone'
 import { GearCatalog, RulesLink, WeaponCatalog } from './Catalog'
 import { addGear, toWeapon } from './rules/catalog'
 import { Drives } from './Drives'
+import { TalentTree } from './TalentTree'
 import { BLANK_WEAPON, WeaponForm } from './WeaponForm'
 
 type Tab = 'actions' | 'talents' | 'equipment' | 'background' | 'notes'
@@ -73,7 +74,7 @@ export function CharacterSheet({ id, bio, sheet, members, isGM, who, onBack }: {
         <div className="portrait" aria-hidden>{bio.name.split(/[\s-]/).map((w) => w[0]).join('').slice(0, 2)}</div>
         <div className="bio-main">
           <h1>{bio.name}</h1>
-          <div className="muted">{bio.rank} · {bio.species} · {bio.career} · {bio.specs.join(', ')}</div>
+          <div className="muted">{[bio.rank, bio.species, bio.career, bio.specs.join(', ')].filter(Boolean).join(' · ')}</div>
         </div>
         <div className="xp"><b>{sheet.xpAvailable}</b> XP to spend<small className="muted">{sheet.xpTotal} earned</small></div>
         <div className="row wrap">
@@ -209,6 +210,8 @@ function Actions({ id, sheet, data, rollIt, run }: { id: string; sheet: Sheet; d
             <td className="act-cell"><button className="primary" disabled={!data.skills[w.skill]} title={data.skills[w.skill] ? '' : 'Choose its skill under Equipment first'} onClick={() => rollIt(w.name, skillDice(sheet, w.skill, data), damage(w), weaponSound(w))}>Attack</button></td></tr>
         ))}</tbody>
       </table>}
+      {(sheet.abilities ?? []).length > 0 && <h3>Species abilities</h3>}
+      {(sheet.abilities ?? []).map((a) => <p key={a.name} className="talent-line"><b>{a.name}</b> {a.text}</p>)}
       {active.length > 0 && <h3>Active talents</h3>}
       {active.map(({ cell, ranks }) => <p key={cell.key} className="talent-line"><b>{cell.name}{ranks > 1 && ` ${ranks}`}</b> <em className="muted">{cell.type}</em> {cell.text}</p>)}
       <h3>Critical injuries</h3>
@@ -236,24 +239,13 @@ function Talents({ id, sheet, data, index, run }: { id: string; sheet: Sheet; da
         return (
           <div key={key}>
             <h3>{spec.name}</h3>
-            <div className="tree-wrap"><div className="tree">
-              {spec.cells.map((c, i) => {
-                const p = talentPrice(after, key, i, data)
-                const waiting = sheet.requests.some((r) => r.kind === 'talent' && r.spec === key && r.cell === i)
-                const can = p.ok && !waiting && p.cost <= after.xpAvailable
-                const linked = (side: 'right' | 'down') => side === 'right'
-                  ? i % 4 < 3 && (c.links.includes('right') || spec.cells[i + 1].links.includes('left'))
-                  : i < 16 && (c.links.includes('down') || spec.cells[i + 4].links.includes('up'))
-                return (
-                  <button key={i} disabled={!can} className={`node ${bought.includes(i) ? 'bought' : waiting ? 'waiting' : can ? 'open' : ''} ${linked('right') ? 'to-right' : ''} ${linked('down') ? 'to-down' : ''}`}
-                    title={bought.includes(i) ? 'Bought' : waiting ? 'Waiting for the GM' : !p.ok ? p.why : can ? 'Ask the GM for this talent' : 'Not enough XP'}
-                    onClick={() => (c.key === DEDICATION ? setRaise({ spec: key, cell: i }) : ask(key, i))}>
-                    <span className="node-head"><b>{c.name}</b><span>{c.cost}</span></span>
-                    <em className="muted">{c.type}{c.ranked && ' · ranked'}</em><span className="node-text">{c.text}</span>
-                  </button>
-                )
-              })}
-            </div></div>
+            <TalentTree spec={spec} cell={(i) => {
+              const p = talentPrice(after, key, i, data)
+              const waiting = sheet.requests.some((r) => r.kind === 'talent' && r.spec === key && r.cell === i)
+              const can = p.ok && !waiting && p.cost <= after.xpAvailable
+              return { can, look: bought.includes(i) ? 'bought' : waiting ? 'waiting' : can ? 'open' : '',
+                title: bought.includes(i) ? 'Bought' : waiting ? 'Waiting for the GM' : !p.ok ? p.why : can ? 'Ask the GM for this talent' : 'Not enough XP' }
+            }} onPick={(i) => (spec.cells[i].key === DEDICATION ? setRaise({ spec: key, cell: i }) : ask(key, i))} />
             {raise?.spec === key && <div className="row wrap">Dedication raises: {(Object.keys(CHARACTERISTICS) as CharKey[]).map((k) => <button key={k} disabled={after.chars[k] >= 6} onClick={() => ask(key, raise.cell, k)}>{CHARACTERISTICS[k]}</button>)}<button onClick={() => setRaise(null)}>Never mind</button></div>}
           </div>
         )

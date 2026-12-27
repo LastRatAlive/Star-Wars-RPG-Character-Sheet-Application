@@ -14,7 +14,7 @@ interface Shared<T> {
   onAdd: (item: T) => void
   onBuy?: (item: T) => void // left out where there are no credits to spend
   credits?: number
-  onBlank: () => void
+  onBlank?: () => void // left out where only listed items are allowed
   onClose: () => void
 }
 
@@ -42,7 +42,7 @@ function Catalog<T extends CatalogWeapon | CatalogGear>({ part, noun, groups, gr
       <div className="catalog-top">
         <input aria-label={`Search ${noun}`} placeholder={`Search ${noun}`} value={q} onChange={(e) => { setQ(e.target.value); setOpen(null); setAdded('') }} />
         <select aria-label="Type" value={shown} onChange={(e) => { setGroup(e.target.value); setOpen(null); setAdded('') }}>{(isGM || issued.length > 0) && <option value={ARMORY}>Armory (free)</option>}<option value="">All types</option>{groups(list ?? []).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-        <button onClick={onBlank}>Make your own</button><button onClick={onClose}>Done</button>
+        {onBlank && <button onClick={onBlank}>Make your own</button>}<button onClick={onClose}>Done</button>
       </div>
       <p className={error ? 'bad-text' : 'muted'} role="status">{error ? `Something went wrong: ${error}` : !ready ? 'Loading…' : added ? `Added ${added}.` : found.length === 0 && shown === ARMORY ? (issued.length ? 'Nothing in the armory matches.' : 'The armory is empty. Open any item to put it in.') : found.length === 0 ? 'Nothing matches. You can make your own instead.' : `${found.length} found${found.length > SHOWN ? `, showing the first ${SHOWN}` : ''}`}</p>
       {ready && found.length === 0 && shown && <button onClick={() => setGroup('')}>Search everything</button>}

@@ -132,6 +132,14 @@ service cloud.firestore {
         allow update: if isMember() && resource.data.owner == email()
           && changesOnly(['wounds', 'strain', 'crits', 'credits', 'weapons', 'gear', 'background', 'drives', 'requests']);
       }
+      // Characters being made. A player works on their own; only the GM can turn one into a
+      // character, because players can't create sheets.
+      match /drafts/{id} {
+        allow read, delete: if isGM() || (isMember() && resource.data.owner == email());
+        allow create: if isGM() || (isMember() && request.resource.data.owner == email());
+        allow update: if isGM() || (isMember() && resource.data.owner == email()
+          && changesOnly(['draft', 'submitted']));
+      }
       match /notes/{id} {
         allow read: if isGM() || (isMember() && ownsSheet(id));
         allow write: if isMember() && ownsSheet(id);

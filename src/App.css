@@ -252,3 +252,16 @@ html:has(.sheet-up[open]) { overflow: hidden; }
 .catalog-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.1rem 0.8rem; width: 100%; padding: 0.45rem 0.3rem; text-align: left; background: none; border: 0; } .catalog-open { padding: 0 0.3rem 0.6rem; }
 .app.phone .catalog-top input { flex-basis: 100%; } .app.phone .catalog-top select { flex-basis: 100%; } .app.phone .catalog-top button { flex: 1; } .app.phone .catalog-list { max-height: 55vh; }
 .party-drives { grid-column: 1 / -1; } .drives textarea { width: 100%; box-sizing: border-box; }
+
+/* Character builder: totals and steps stay in view while the page scrolls. */
+.draft-list { grid-column: 1 / -1; }
+.builder { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; padding: 0 1.5rem 2rem; max-width: 1100px; margin: 0 auto; } .builder > p { margin: 0; }
+.builder-bar { position: sticky; top: var(--top, 3.6rem); z-index: 1; background: var(--bg); border-bottom: 1px solid var(--line); padding: 0.6rem 0 0; min-width: 0; }
+.totals { display: flex; flex-wrap: wrap; gap: 0.2rem 1.2rem; padding: 0.5rem 0; font-size: 0.88rem; color: var(--muted); } .totals b { color: var(--text); font-variant-numeric: tabular-nums; } .totals b.bad-text { color: var(--bad); } .totals b.warn-text { color: var(--warn); }
+.steps { display: flex; overflow-x: auto; scrollbar-width: none; gap: 0.2rem; } .steps button { flex: none; background: none; border: 0; border-radius: 0; color: var(--muted); font-size: 0.82rem; padding: 0.5rem 0.6rem; } .steps button[aria-current] { color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
+.builder-step { margin: 0; } .builder-step h4 { margin: 0.9rem 0 0.3rem; font-size: 0.85rem; } .builder-nav { justify-content: flex-end; }
+.chips { display: flex; flex-wrap: wrap; gap: 0.4rem; } .chips button small { display: inline; margin: 0 0 0 0.4rem; color: var(--muted); } .chips [aria-pressed=true], .species-list .chosen { border-color: var(--ok); background: #10261d; }
+.species-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 0.5rem; margin-top: 0.6rem; } .species-list button { text-align: left; padding: 0.6rem 0.8rem; white-space: normal; }
+.buy-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(310px, 100%), 1fr)); gap: 0 1.4rem; } .buy-row { display: grid; grid-template-columns: minmax(0, 1fr) 1.4rem 2.75rem 5.6rem; align-items: center; gap: 0.5rem; padding: 0.2rem 0; border-bottom: 1px solid var(--rule); font-size: 0.9rem; } .buy-row b { text-align: center; } .buy-row .career { display: inline-block; }
+.todo { margin: 1rem 0 0; padding-left: 1.2rem; color: var(--warn); font-size: 0.88rem; } .review-value { text-align: right; max-width: 70%; }
+.app.phone .builder { padding: 0 0.7rem 1.5rem; } .app.phone .builder-bar { margin: 0 -0.7rem; padding: 0.4rem 0.7rem 0; } .app.phone .totals { font-size: 0.8rem; gap: 0.1rem 0.8rem; padding: 0.35rem 0; } .app.phone .review-value { max-width: 65%; }

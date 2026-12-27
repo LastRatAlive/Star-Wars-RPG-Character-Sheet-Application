@@ -10,12 +10,19 @@ const KINDS = Object.keys(DRIVE_KINDS) as DriveKind[]
 
 // Obligation, duty and motivation on the character sheet. Only the player and the GM can read them.
 export function Drives({ id, sheet, run }: { id: string; sheet: Sheet; run: (p: Promise<unknown>) => void }) {
+  return (
+    <div>
+      <p className="muted">Only the player and the GM can read these.</p>
+      <DriveEditor drives={sheet.drives ?? []} kinds={KINDS} onSave={(drives) => run(act.updateSheet(id, { drives }))} />
+    </div>
+  )
+}
+
+export function DriveEditor({ drives, kinds, onSave: save }: { drives: Drive[]; kinds: DriveKind[]; onSave: (list: Drive[]) => void }) {
   const [edit, setEdit] = useState<{ at: number; d: Drive } | null>(null)
   const [names, setNames] = useState<Partial<Record<DriveKind, string[]>>>({})
   // Suggestions only help with typing, so the form still works without them.
   useEffect(() => { loadDriveNames().then(setNames).catch(() => {}) }, [])
-  const drives = sheet.drives ?? []
-  const save = (list: Drive[]) => run(act.updateSheet(id, { drives: list }))
   const form = edit && (
     <div className="form">
       <label className="full">Name <input value={edit.d.name} list="drive-names" placeholder="Pick a suggestion or type your own" onChange={(e) => setEdit({ ...edit, d: { ...edit.d, name: e.target.value } })} /></label>
@@ -30,8 +37,7 @@ export function Drives({ id, sheet, run }: { id: string; sheet: Sheet; run: (p: 
   )
   return (
     <div className="drives">
-      <p className="muted">Only the player and the GM can read these.</p>
-      {KINDS.map((kind) => (
+      {kinds.map((kind) => (
         <div key={kind}>
           <h3>{DRIVE_KINDS[kind].plural}{DRIVE_KINDS[kind].valued && ` · ${total(drives, kind)}`}</h3>
           {drives.map((d, i) => d.kind === kind && (edit?.at === i ? <div key={i}>{form}</div> :

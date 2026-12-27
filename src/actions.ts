@@ -198,7 +198,7 @@ export async function changeThread(who: string, id: string, fn: (t: import('./mo
 }
 
 // Backups: the GM downloads the whole campaign, GM records included, as one JSON file.
-const BACKUP_PARTS = ['members', 'ship', 'departments', 'crew', 'craft', 'logistics', 'cargo', 'captives', 'threads', 'picks', 'messages', 'log', 'characters', 'sheets', 'notes', 'npcs', 'npcBios', 'rolls', 'stations']
+const BACKUP_PARTS = ['members', 'ship', 'departments', 'crew', 'craft', 'logistics', 'cargo', 'captives', 'threads', 'picks', 'messages', 'log', 'characters', 'sheets', 'notes', 'npcs', 'npcBios', 'rolls', 'stations', 'drafts', 'settings']
 
 export async function downloadBackup(campaignName: string) {
   const out: Record<string, Record<string, unknown>> = {}
@@ -321,4 +321,29 @@ export const healNpc = (id: string) => updateDoc(doc(db, at(`npcs/${id}`)), { ta
 export async function setInArmory(who: string, part: 'weapons' | 'gear', name: string, on: boolean) {
   await setDoc(doc(db, at('settings/armory')), { [part]: on ? arrayUnion(name) : arrayRemove(name) }, { merge: true })
   await log(who, on ? `Put ${name} in the armory` : `Took ${name} out of the armory`)
+}
+
+// Character creation. A player writes only their own draft; the GM turns it into a character.
+type DraftRecordT = import('./useCharacters').DraftRecord
+const draftRef = (id: string) => doc(db, at(`drafts/${id}`))
+export async function startDraft(owner: string, player: string, draft: import('./rules/creation').Draft) {
+  const ref = doc(collection(db, at('drafts')))
+  await setDoc(ref, { owner, player, submitted: false, draft } satisfies DraftRecordT)
+  return ref.id
+}
+export const saveDraft = (id: string, draft: import('./rules/creation').Draft) => updateDoc(draftRef(id), { draft })
+export const submitDraft = (id: string, submitted: boolean) => updateDoc(draftRef(id), { submitted })
+export const deleteDraft = (id: string) => deleteDoc(draftRef(id))
+
+export async function addCharacter(who: string, draftId: string, id: string, bio: import('./model').Bio, sheet: SheetT) {
+  await runTransaction(db, async (tx) => {
+    const character = doc(db, at(`characters/${id}`))
+    const [had, draft] = [await tx.get(character), await tx.get(draftRef(draftId))]
+    if (had.exists()) throw new Error('A character with that name was just added. Try again.')
+    if (!draft.exists()) throw new Error('This draft is gone. It may already have been added.')
+    tx.set(character, bio)
+    tx.set(sheetRef(id), sheet)
+    tx.delete(draftRef(draftId))
+  })
+  await log(who, `Added ${bio.name} to the party`)
 }

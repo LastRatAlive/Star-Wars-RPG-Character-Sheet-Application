@@ -4,8 +4,12 @@ import { at } from './campaign'
 import { db } from './firebase'
 import { type Armory, EMPTY_ARMORY } from './rules/catalog'
 import type { CareerInfo, GameData, Sheet, SkillInfo, SpecInfo } from './rules/character'
+import type { CreationInfo, Draft, SpeciesInfo } from './rules/creation'
 import type { DriveKind } from './rules/drives'
 import type { Npc, NpcTemplate } from './rules/npc'
+
+// A character being made. Submitted ones wait for the GM, who adds them to the party.
+export interface DraftRecord { owner: string; player: string; submitted: boolean; draft: Draft }
 
 // The GM gets every sheet. A player asks for only their own; asking for more would be refused.
 export function useSheets(isGM: boolean, email: string) {
@@ -58,6 +62,29 @@ export const loadCatalog = <T,>(part: 'weapons' | 'gear') => load<{ list: T[] }>
 
 // Official names to suggest while typing an obligation, duty or motivation.
 export const loadDriveNames = () => load<Partial<Record<DriveKind, string[]>>>('drives')
+
+// What the character builder needs besides the skills, careers and talent trees.
+export function useCreation() {
+  const [state, setState] = useState<{ species: Record<string, SpeciesInfo>; creation: CreationInfo; careers: Record<string, CareerInfo> } | undefined>(undefined)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    Promise.all([load<{ list: Record<string, SpeciesInfo> }>('species'), load<CreationInfo>('creation'), load<{ list: Record<string, CareerInfo> }>('careers')])
+      .then(([species, creation, careers]) => setState({ species: species.list, creation, careers: careers.list })).catch((e) => setError(e.message))
+  }, [])
+  return { ...state, error }
+}
+
+// Characters being made. The GM sees everyone's; a player sees their own.
+export function useDrafts(isGM: boolean, email: string) {
+  const [data, setData] = useState<Record<string, DraftRecord> | undefined>(undefined)
+  useEffect(() => {
+    const all = collection(db, at('drafts'))
+    return onSnapshot(isGM ? all : query(all, where('owner', '==', email)), (s) => {
+      setData(Object.fromEntries(s.docs.map((d) => [d.id, d.data() as DraftRecord])))
+    }, () => setData({}))
+  }, [isGM, email])
+  return data
+}
 
 // Undefined until it has loaded, so the page doesn't offer the wrong list for a moment.
 export function useArmory() {

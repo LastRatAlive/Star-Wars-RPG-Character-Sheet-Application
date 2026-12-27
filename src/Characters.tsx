@@ -3,19 +3,25 @@ import * as act from './actions'
 import { CharacterSheet } from './CharacterSheet'
 import { PartyDrives } from './Drives'
 import type { Bio, Member, NpcCard } from './model'
-import { useSheets } from './useCharacters'
+import { Builder, DraftList } from './Builder'
+import { useDrafts, useSheets } from './useCharacters'
 
 // The party: a public card for each character. A player can open only their own full sheet.
 export function Characters({ bios, npcCards, members, email, isGM, who }: {
   bios: Record<string, Bio> | undefined; npcCards: Record<string, NpcCard>; members: Record<string, Member> | undefined; email: string; isGM: boolean; who: string
 }) {
   const sheets = useSheets(isGM, email)
+  const drafts = useDrafts(isGM, email)
   const [open, setOpen] = useState<string | null | undefined>(undefined)
+  const [making, setMaking] = useState<string | null>(null)
   if (!bios || !sheets) return <p className="loading">Loading characters…</p>
   const mine = Object.keys(sheets)
   // A player with one character lands on it; everyone else starts at the party.
   const current = open === undefined ? (!isGM && mine.length === 1 ? mine[0] : null) : open
 
+  if (making && drafts?.[making]) return (
+    <Builder key={making} id={making} record={drafts[making]} isGM={isGM} email={email} who={who} members={members} bios={bios} onClose={() => setMaking(null)} onAdded={(id) => { setMaking(null); setOpen(id) }} />
+  )
   if (current && sheets[current] && bios[current]) return (
     <CharacterSheet key={current} id={current} bio={bios[current]} sheet={sheets[current]} members={members} isGM={isGM} who={who} onBack={() => setOpen(null)} />
   )
@@ -39,6 +45,7 @@ export function Characters({ bios, npcCards, members, email, isGM, who }: {
           </div>
         </section>
       ))}
+      <DraftList drafts={drafts ?? {}} isGM={isGM} email={email} who={who} party={list.length} onOpen={setMaking} />
       {isGM && list.length > 0 && <PartyDrives list={list} sheets={sheets} />}
       {Object.keys(npcCards).length > 0 && <h2 className="party-heading">People you know</h2>}
       {Object.entries(npcCards).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, c]) => (

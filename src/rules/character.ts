@@ -55,6 +55,7 @@ export interface Sheet {
   weapons: Weapon[]
   gear: Gear[]
   adjustments: Adjustment[]
+  abilities?: { name: string; text: string }[] // from the species
   background: string
   drives?: Drive[] // obligation, duty and motivation
   requests: Request[]
