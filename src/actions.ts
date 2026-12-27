@@ -6,6 +6,7 @@ import {
 import { at } from './campaign'
 import { db } from './firebase'
 import type { Craft, Crit, DutyStatus, PowerSpend, Ship, ZoneId } from './model'
+import { playSound } from './sound'
 import { adjust, endCombat, hitCraft, nextRound, repairZone, startCombat } from './rules/combat'
 import { canSpend } from './rules/power'
 import { applyHit, type HitResult } from './rules/zones'
@@ -41,6 +42,12 @@ export const adjustStrain = (who: string, delta: number) =>
 
 export const repair = (who: string, zone: ZoneId, amount: number) =>
   changeShip((s) => repairZone(s, zone, amount)).then(() => log(who, `Repaired ${zone} +${amount}`))
+
+// The klaxon sounds only when the alert goes on. A missing sound never stops the alert itself.
+export async function setRedAlert(on: boolean) {
+  await updateDoc(shipRef(), { redAlert: on })
+  if (on) playSound('red-alert').catch((e) => console.warn('Sound not sent:', e))
+}
 
 export const setSystem = (who: string, zone: ZoneId, system: string, online: boolean) =>
   updateDoc(shipRef(), { [`zones.${zone}.systems.${system}.online`]: online }).then(() => log(who, `${system} ${online ? 'online' : 'offline'}`))

@@ -10,6 +10,7 @@ export const SOUNDS: Record<string, string> = {
   'explosion': 'A grenade or detonator',
   'ship-guns': "A gunnery team firing the ship's weapons",
   'hyperspace': 'The jump to lightspeed',
+  'red-alert': 'The klaxon when red alert goes on',
 }
 
 export function weaponSound(w: Pick<Weapon, 'name' | 'skill'>): string {

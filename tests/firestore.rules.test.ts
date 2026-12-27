@@ -10,6 +10,7 @@ let env: RulesTestEnvironment
 const GM = 'gm@example.com'
 const MATT = 'gunner@example.com'
 const ENGINEER = 'engineer@example.com'
+const CAPTAIN = 'captain@example.com'
 const STRANGER = 'stranger@example.com'
 
 const C = 'campaigns/test'
@@ -37,6 +38,7 @@ beforeEach(async () => {
     await setDoc(doc(db, C, 'members', GM), { role: 'gm', name: 'GM' })
     await setDoc(doc(db, C, 'members', MATT), { role: 'player', station: 'gunnery', name: 'H4-M3R' })
     await setDoc(doc(db, C, 'members', ENGINEER), { role: 'player', station: 'engineering', name: 'Lucien' })
+    await setDoc(doc(db, C, 'members', CAPTAIN), { role: 'player', station: 'command', name: 'Captain' })
     await setDoc(doc(db, C, 'ship', 'state'), { hullTrauma: 0, power: { pool: 3, spent: [] } })
     await setDoc(doc(db, C, 'stations', 'gunnery'), { actions: [], rapport: {} })
     await setDoc(doc(db, C, 'departments', 'turbolasers'), { station: 'gunnery', acted: false, rank: 2 })
@@ -126,6 +128,15 @@ describe('player edits', () => {
   })
   it('refuses power spending by anyone but the Engineer', async () => {
     await assertFails(updateDoc(doc(as(MATT), C, 'ship', 'state'), { 'power.spent': [] }))
+  })
+  it('lets only the Captain and the GM switch red alert', async () => {
+    const ship = (who: string) => doc(as(who), C, 'ship', 'state')
+    await assertSucceeds(updateDoc(ship(CAPTAIN), { redAlert: true }))
+    await assertSucceeds(updateDoc(ship(GM), { redAlert: false }))
+    await assertFails(updateDoc(ship(MATT), { redAlert: true }))
+    await assertFails(updateDoc(ship(ENGINEER), { redAlert: true }))
+    await assertFails(updateDoc(ship(CAPTAIN), { redAlert: 'yes' }))
+    await assertFails(updateDoc(ship(CAPTAIN), { redAlert: true, hullTrauma: 0, armor: 9 }))
   })
   it('refuses ship damage from players', async () => {
     await assertFails(updateDoc(doc(as(MATT), C, 'ship', 'state'), { hullTrauma: 10 }))

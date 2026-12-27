@@ -55,6 +55,7 @@ export interface Ship {
   crits: Crit[]
   power: { pool: number; spent: PowerSpend[] }
   combat: { active: boolean; round: number }
+  redAlert?: boolean
 }
 
 export interface PowerSpend {

@@ -7,6 +7,7 @@ import type { Sheet, SkillInfo } from './rules/character'
 import { useSheets, useSkills } from './useCharacters'
 import { crewSetback, teamStatus, teamStrength } from './rules/crew'
 import { commandDice } from './rules/dice'
+import { RedAlertSwitch } from './RedAlert'
 import { DicePool, useRoll } from './Rolls'
 import { teamSound } from './rules/sounds'
 import { canSpend, POWER_ACTIONS, tokensSpent } from './rules/power'
@@ -62,6 +63,7 @@ export function Station({ station, ship, departments, crew, canAct, isGM, email,
       {error && <div className="panel error-bar">{error}</div>}
       <section className="panel station-teams">
         <h2>{STATIONS[station]} <span className="muted">{officer ? officer.name : 'no character assigned'}</span></h2>
+        {station === 'command' && canAct && <RedAlertSwitch on={!!ship.redAlert} />}
         {mine.length > 1 && <label className="row">Acting as <select value={id} onChange={(e) => setChosen(e.target.value)}>{mine.map(([k]) => <option key={k} value={k}>{bios[k]?.name ?? k}</option>)}</select></label>}
         {info?.economy && <p className="muted">Each turn: {info.economy}</p>}
         {!officer && <p className="warn-text">Command rolls and special actions need a character. Until then, teams can only roll on their own.</p>}

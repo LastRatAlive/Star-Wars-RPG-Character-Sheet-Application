@@ -43,6 +43,7 @@ service cloud.firestore {
 
       // Ship module: vitals, zones, weapons, crits and power.
       // The Engineer may change only the list of power tokens spent, never the pool.
+      // The Captain may change only the red alert switch.
       match /ship/{doc} {
         allow read: if isMember();
         allow write: if isGM();
@@ -52,6 +53,8 @@ service cloud.firestore {
           && request.resource.data.power.keys().hasOnly(['pool', 'spent'])
           && request.resource.data.power.spent is list
           && request.resource.data.power.spent.size() <= resource.data.power.pool;
+        allow update: if isMember() && me().station == 'command'
+          && changesOnly(['redAlert']) && request.resource.data.redAlert is bool;
       }
 
       // Minion teams. A player may only flip "acted" on their own station's teams.

@@ -6,6 +6,7 @@ import { GMPanel } from './GMPanel'
 import { Logistics } from './Logistics'
 import { Npcs, Squad } from './Npcs'
 import { useNpcs } from './useCharacters'
+import { useRedAlert } from './RedAlert'
 import { RollTable } from './Rolls'
 import { Threads } from './Threads'
 import { Roster } from './Roster'
@@ -57,6 +58,7 @@ function Console({ user }: { user: User }) {
   const message = useDoc<{ text: string }>(at(`messages/${email || '_'}`), ok && member?.role === 'player')
   const drill = useDoc<{ active: boolean }>(at('gm/drill'), ok && member?.role === 'gm')
   const [view, setView] = useHashView()
+  useRedAlert(!!ship?.redAlert)
   const [gmStation, setGmStation] = useState<StationId>('gunnery')
 
   const [npcStart, setNpcStart] = useState<CrewMember | null>(null)
@@ -77,6 +79,7 @@ function Console({ user }: { user: User }) {
         <div className="who">
           {drill && <span className="sim" title="Only the GM sees this">SIMULATION</span>}
           {syncing && <span className="syncing" title="Showing the saved copy until the server answers">SYNCING…</span>}
+          {ship?.redAlert && <span className="alert-badge" role="status">RED ALERT</span>}
           {ship?.combat.active && <span className="round">COMBAT · ROUND {ship.combat.round}</span>}
           <span>{member.name} · {member.role === 'gm' ? 'GM' : member.station}</span>
           <button onClick={() => signOut(auth)}>Sign out</button>
@@ -125,7 +128,7 @@ function TestLogins() {
   const as = (email: string) => signInWithCredential(auth, GoogleAuthProvider.credential(JSON.stringify({ sub: email, email, email_verified: true })))
   return (
     <p className="test-logins">
-      Test database: <button onClick={() => as('gm@test.example')}>Test GM</button> <button onClick={() => as('gunner@test.example')}>Test Gunner</button> <button onClick={() => as('engineer@test.example')}>Test Engineer</button>
+      Test database: <button onClick={() => as('gm@test.example')}>Test GM</button> <button onClick={() => as('gunner@test.example')}>Test Gunner</button> <button onClick={() => as('engineer@test.example')}>Test Engineer</button> <button onClick={() => as('captain@test.example')}>Test Captain</button>
     </p>
   )
 }

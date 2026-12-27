@@ -8,6 +8,7 @@ import { at } from './campaign'
 import type { Craft, CrewMember, Department, Member, Ship, ZoneId } from './model'
 import { suggestCasualties } from './rules/casualties'
 import { weaponReady } from './rules/combat'
+import { RedAlertSwitch } from './RedAlert'
 import { SOUNDS } from './rules/sounds'
 import { feedPath, playSound, startSounds, stopSounds, useSoundFeed } from './sound'
 
@@ -57,6 +58,7 @@ function CombatControls({ ship, drill, run, who }: { ship: Ship; drill: boolean;
               <button onClick={() => run(act.finishCombat(who))}>End combat</button></>
           : <button className="primary" onClick={() => run(act.beginCombat(who))}>Start combat</button>}
       </div>
+      <RedAlertSwitch on={!!ship.redAlert} />
       <div className="row">
         <span>Power tokens this round</span>
         <button onClick={() => run(act.setPowerPool(ship.power.pool - 1))}>−</button>
