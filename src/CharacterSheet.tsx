@@ -3,7 +3,7 @@ import * as act from './actions'
 import { at } from './campaign'
 import { OwnerSelect } from './Characters'
 import { useDoc } from './data'
-import { DicePool, useDiceTray } from './DiceTray'
+import { DicePool, useRoll } from './Rolls'
 import type { Bio, Member } from './model'
 import {
   careerSkills, carried, CHARACTERISTICS, DEDICATION, derive, preview, skillDice, skillPrice, specPrice, talentPrice, talentRanks,
@@ -23,7 +23,7 @@ export function CharacterSheet({ id, bio, sheet, members, isGM, who, onBack }: {
   const { data, index, error: dataError } = useGameData(sheet)
   const [tab, setTab] = useState<Tab>('actions')
   const [error, setError] = useState('')
-  const { rollIt: rollFor, tray } = useDiceTray()
+  const rollFor = useRoll()
   const run: Run = (p) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }
   const stats = useMemo(() => data && derive(sheet, data.specs), [sheet, data])
   if (dataError) return <p className="loading">Couldn't load the rules data: {dataError}</p>
@@ -65,7 +65,6 @@ export function CharacterSheet({ id, bio, sheet, members, isGM, who, onBack }: {
       <div className="sheet-cols">
         <Skills id={id} sheet={sheet} data={data} rollIt={rollIt} run={run} />
         <div className="sheet-right">
-          {tray}
           <section className="panel">
             <nav className="subtabs">{(Object.keys(TABS) as Tab[]).map((t) => <button key={t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>{TABS[t]}</button>)}</nav>
             {tab === 'actions' && <Actions id={id} sheet={sheet} data={data} rollIt={rollIt} run={run} />}

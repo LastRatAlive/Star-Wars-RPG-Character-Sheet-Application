@@ -6,6 +6,7 @@ import { GMPanel } from './GMPanel'
 import { Logistics } from './Logistics'
 import { Npcs, Squad } from './Npcs'
 import { useNpcs } from './useCharacters'
+import { RollTable } from './Rolls'
 import { Threads } from './Threads'
 import { Roster } from './Roster'
 import { Station, STATIONS } from './Station'
@@ -69,6 +70,7 @@ function Console({ user }: { user: User }) {
   if (!member) return <Splash><p>{user.email} isn't on the crew list. Ask the GM to add you.</p><button onClick={() => signOut(auth)}>Sign out</button></Splash>
 
   return (
+    <RollTable email={email} player={member.name} isGM={isGM}>
     <div className="app">
       <header className="topbar">
         <div className="brand">{campaign?.name ?? 'Campaign'} {shipOn && ship && <span>// {ship.name}</span>}</div>
@@ -108,6 +110,7 @@ function Console({ user }: { user: User }) {
             : <p className="loading">You don't have a station yet. Ask the GM to assign one.</p>)
         : <BridgeBoard ship={ship} departments={departments} crew={crew} craft={craft} />}
     </div>
+    </RollTable>
   )
 }
 

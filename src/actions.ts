@@ -189,7 +189,7 @@ export async function changeThread(who: string, id: string, fn: (t: import('./mo
 }
 
 // Backups: the GM downloads the whole campaign, GM records included, as one JSON file.
-const BACKUP_PARTS = ['members', 'ship', 'departments', 'crew', 'craft', 'logistics', 'cargo', 'captives', 'threads', 'picks', 'messages', 'log', 'characters', 'sheets', 'notes', 'npcs', 'npcBios']
+const BACKUP_PARTS = ['members', 'ship', 'departments', 'crew', 'craft', 'logistics', 'cargo', 'captives', 'threads', 'picks', 'messages', 'log', 'characters', 'sheets', 'notes', 'npcs', 'npcBios', 'rolls']
 
 export async function downloadBackup(campaignName: string) {
   const out: Record<string, Record<string, unknown>> = {}

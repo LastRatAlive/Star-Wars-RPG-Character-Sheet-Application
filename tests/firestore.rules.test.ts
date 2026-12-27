@@ -2,7 +2,7 @@
 //   npm run test:rules
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing'
 import { readFileSync } from 'node:fs'
-import { collection, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from 'firebase/firestore'
+import { collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore'
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest'
 
 let env: RulesTestEnvironment
@@ -54,6 +54,8 @@ beforeEach(async () => {
     await setDoc(doc(db, C, 'npcs', 'officer'), { name: 'Officer', player: '', taken: 0, strainTaken: 0 })
     await setDoc(doc(db, C, 'npcs', 'squad'), { name: 'Squad', player: MATT, soak: 5, taken: 0, strainTaken: 0 })
     await setDoc(doc(db, C, 'gm', 'npcNotes', 'list', 'squad'), { text: 'sample GM note' })
+    await setDoc(doc(db, C, 'rolls', 'old'), { at: new Date(), by: GM, player: 'GM', who: 'GM', what: 'Dice', faces: [], damage: null })
+    await setDoc(doc(db, C, 'gm', 'rolls', 'list', 'hidden'), { at: new Date(), what: 'secret roll' })
     await setDoc(doc(db, C, 'npcBios', 'officer'), { name: 'Officer' })
     await setDoc(doc(db, C, 'gm', 'bestiary', 'parts', 'one'), { list: [] })
     await setDoc(doc(db, C, 'notes', 'gunner'), { text: 'private' })
@@ -221,6 +223,32 @@ describe('NPCs', () => {
     await assertSucceeds(getDocs(collection(as(MATT), C, 'npcBios')))
     await assertFails(setDoc(doc(as(MATT), C, 'npcBios', 'officer'), { name: 'Forged' }))
     await assertFails(getDoc(doc(as(STRANGER), C, 'npcBios', 'officer')))
+  })
+})
+
+describe('dice rolls', () => {
+  const mine = () => ({ at: serverTimestamp(), by: MATT, player: 'H4-M3R', who: 'H4-M3R', what: 'Gunnery', faces: [{ die: 'g', face: 'S' }], damage: null })
+  it('shows shared rolls to the campaign and secret ones only to the GM', async () => {
+    const feed = (who: string, ...path: string[]) => getDocs(query(collection(as(who), C, ...path), orderBy('at', 'desc'), limit(30)))
+    await assertSucceeds(feed(MATT, 'rolls'))
+    await assertFails(feed(STRANGER, 'rolls'))
+    await assertFails(feed(MATT, 'gm', 'rolls', 'list'))
+    await assertSucceeds(feed(GM, 'gm', 'rolls', 'list'))
+  })
+  it('lets a player add rolls only as themselves', async () => {
+    const add = (data: object) => setDoc(doc(as(MATT), C, 'rolls', Math.random().toString(36).slice(2)), data)
+    await assertSucceeds(add(mine()))
+    await assertFails(add({ ...mine(), by: ENGINEER }))
+    await assertFails(add({ ...mine(), player: 'Lucien' }))
+    await assertFails(add({ ...mine(), at: new Date(2030, 1, 1) }))
+    await assertFails(add({ ...mine(), extra: 'x' }))
+    await assertFails(setDoc(doc(as(STRANGER), C, 'rolls', 'x'), mine()))
+  })
+  it('stops a player changing or removing a roll', async () => {
+    await assertSucceeds(setDoc(doc(as(MATT), C, 'rolls', 'one'), mine()))
+    await assertFails(updateDoc(doc(as(MATT), C, 'rolls', 'one'), { faces: [{ die: 'y', face: 'R' }] }))
+    await assertFails(setDoc(doc(as(MATT), C, 'rolls', 'one'), mine()))
+    await assertFails(deleteDoc(doc(as(MATT), C, 'rolls', 'one')))
   })
 })
 

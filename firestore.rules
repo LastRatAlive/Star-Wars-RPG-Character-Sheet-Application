@@ -146,6 +146,20 @@ service cloud.firestore {
         allow write: if isGM();
       }
 
+      // Dice rolls: everyone sees them. A player can only add rolls under their own name, at the
+      // current time, and can't change or remove one. The GM's secret rolls are kept in /gm.
+      match /rolls/{id} {
+        allow read: if isMember();
+        allow create: if isMember()
+          && request.resource.data.keys().hasOnly(['at', 'by', 'player', 'who', 'what', 'faces', 'damage'])
+          && request.resource.data.by == email() && request.resource.data.player == me().name
+          && request.resource.data.at == request.time
+          && request.resource.data.who is string && request.resource.data.who.size() <= 200
+          && request.resource.data.what is string && request.resource.data.what.size() <= 200
+          && request.resource.data.faces is list && request.resource.data.faces.size() <= 80;
+        allow write: if isGM();
+      }
+
       // Rules reference: skills, careers and talent trees.
       match /gamedata/{id} {
         allow read: if isMember();

@@ -3,7 +3,8 @@ import * as act from './actions'
 import type { Arc, CrewMember, Department, PowerActionId, Ship, StationId } from './model'
 import { crewSetback, teamStatus, teamStrength } from './rules/crew'
 import { teamRoll } from './rules/dice'
-import { describe, parsePool, roll } from './rules/roller'
+import { parsePool } from './rules/roller'
+import { useRoll } from './Rolls'
 import { canSpend, POWER_ACTIONS, tokensSpent } from './rules/power'
 import { weaponReady } from './rules/combat'
 import { netDefense } from './rules/zones'
@@ -12,20 +13,15 @@ export const STATIONS: Record<StationId, string> = {
   command: 'Command', xo: 'Executive Officer', science: 'Science & Ops', engineering: 'Engineering', helm: 'Helm & Flight', gunnery: 'Gunnery',
 }
 
-// Copy the /oldroll text for the Discord bot, or roll it here. A roll here shows on this
-// screen only for now; posting it to Discord is on the design plan's wish list.
-function CopyRoll({ text }: { text: string }) {
+// Roll for a team here, where everyone sees it, or copy the /oldroll text for the Discord bot.
+function TeamRoll({ text, team, skill }: { text: string; team: string; skill: string }) {
+  const rollIt = useRoll()
   const [done, setDone] = useState(false)
-  const [result, setResult] = useState('')
   const pool = parsePool(text.match(/input:\s*(\S+)/)?.[1] ?? '')
   return (
     <span className="roll-buttons">
-      <button className="copy" title={text} onClick={() => navigator.clipboard.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1200) })}>{done ? 'Copied' : 'Copy roll'}</button>
-      <button className="copy" disabled={pool.length === 0} onClick={() => {
-        const r = roll(pool)
-        setResult(`${r.faces.map((f) => f.die).join('')}: ${describe(r)}${r.succeeded ? '' : ' (fails)'}`)
-      }}>Roll</button>
-      {result && <span className="roll-result" title="A roll vs no difficulty: add the GM's difficulty dice in Discord for a real check">{result}</span>}
+      <button className="copy" title={text} onClick={() => navigator.clipboard.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1200) }, () => {})}>{done ? 'Copied' : 'Copy roll'}</button>
+      <button className="copy" disabled={pool.length === 0} onClick={() => rollIt(team, skill, pool)}>Roll</button>
     </span>
   )
 }
@@ -67,7 +63,7 @@ export function Station({ station, ship, departments, crew, canAct }: {
               <span>{t.d.skill} {t.d.rank}{t.setback > 0 && ` · ${t.setback} setback from losses`}</span>
               {t.d.mobile && <span>Now in {t.d.currentZone ?? t.d.zone}</span>}
               <code>{t.roll}</code>
-              <CopyRoll text={t.roll} />
+              <TeamRoll text={t.roll} team={t.d.name} skill={t.d.skill} />
               {canAct && station !== 'command' && (
                 <button className={t.d.acted ? '' : 'primary'} onClick={() => run(act.setActed(t.id, !t.d.acted))}>{t.d.acted ? 'Undo acted' : 'Mark acted'}</button>
               )}

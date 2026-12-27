@@ -47,11 +47,21 @@ export function describe(r: RollResult) {
   const parts: string[] = []
   if (r.success > 0) parts.push(`${r.success} success${r.success > 1 ? 'es' : ''}`)
   else if (r.success < 0) parts.push(`${-r.success} failure${r.success < -1 ? 's' : ''}`)
-  else if (r.faces.some((f) => 'gyp rbs'.includes(f.die))) parts.push('no net successes')
+  else if (r.faces.some((f) => 'gyprbs'.includes(f.die))) parts.push('no net successes')
   if (r.advantage > 0) parts.push(`${r.advantage} advantage`)
   if (r.advantage < 0) parts.push(`${-r.advantage} threat`)
   if (r.triumph) parts.push(`${r.triumph} triumph`)
   if (r.despair) parts.push(`${r.despair} despair`)
   if (r.light || r.dark) parts.push(`${r.light} light, ${r.dark} dark`)
   return parts.join(', ') || 'nothing'
+}
+
+// Whether a roll used any of these dice.
+export const usesDice = (faces: { die: Die }[], dice: string) => faces.some((f) => dice.includes(f.die))
+
+// One line for the roll feed. Damage is the weapon's, plus one for each net success, on a hit.
+// A roll of only Force dice has no success or failure.
+export function summary(r: RollResult, damage: number | null) {
+  if (!usesDice(r.faces, 'gyprbs')) return describe(r)
+  return `${r.succeeded ? 'Success' : 'Failure'}: ${describe(r)}${r.succeeded && damage !== null ? ` · ${damage + r.success} damage` : ''}`
 }

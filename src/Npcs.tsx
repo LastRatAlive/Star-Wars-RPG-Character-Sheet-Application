@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as act from './actions'
-import { DicePool, type RollIt, useDiceTray } from './DiceTray'
+import { DicePool, type RollIt, useRoll } from './Rolls'
 import { CHARACTERISTICS, type CharKey, type SkillInfo, type Weapon } from './rules/character'
 import { handout, maxWounds, newNpc, npcDice, npcRank, standing, type Npc, type NpcKind, type NpcTemplate } from './rules/npc'
 import { loadBestiary, useSkills } from './useCharacters'
@@ -17,7 +17,7 @@ type Editing = { id: string; npc: Npc; notes: string; isNew: boolean }
 // `start` opens a crew member's statblock, or begins one, when the GM arrives from the roster.
 export function Npcs({ npcs, members, start, onStarted }: { npcs: Record<string, Npc>; members: Record<string, Member>; start: CrewMember | null; onStarted: () => void }) {
   const { skills, error: skillError } = useSkills()
-  const { rollIt, tray } = useDiceTray(true)
+  const rollIt = useRoll()
   const notes = useCollection<{ text: string }>(at('gm/npcNotes/list'))
   const players = Object.entries(members).filter(([, m]) => m.role === 'player')
   const lent = Object.values(npcs).filter((n) => n.player || n.temp).length
@@ -83,7 +83,6 @@ export function Npcs({ npcs, members, start, onStarted }: { npcs: Record<string,
                   onEdit: () => setEditing({ id: open, npc: structuredClone(shown), notes: notes[open]?.text ?? '', isNew: false }),
                   onCopy: () => setEditing({ id: newId(), npc: { ...structuredClone(shown), name: `${shown.name} (copy)`, crewId: '', taken: 0, strainTaken: 0, shared: false, player: '', temp: false }, notes: notes[open]?.text ?? '', isNew: true }),
                   onDelete: () => run(act.removeNpc(open).then(() => setOpen(null))) }} />
-                {tray}
               </>
             : <section className="panel"><p className="muted">Choose an NPC, or add one from the bestiary.</p></section>}
         </div>
@@ -122,7 +121,7 @@ function Picker({ over, onPick, onCancel }: { over: Partial<Npc>; onPick: (n: Np
 // What a player sees: the NPCs lent to them, ready to roll and take damage.
 export function Squad({ npcs }: { npcs: Record<string, Npc> }) {
   const { skills, error: skillError } = useSkills()
-  const { rollIt, tray } = useDiceTray(true)
+  const rollIt = useRoll()
   const [error, setError] = useState('')
   const run = (p: Promise<unknown>) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }
   if (skillError) return <p className="loading">Couldn't load the skill list: {skillError}</p>
@@ -130,7 +129,6 @@ export function Squad({ npcs }: { npcs: Record<string, Npc> }) {
   return (
     <div className="sheet npcs squad">
       {error && <div className="panel error-bar">{error}</div>}
-      {tray}
       {Object.entries(npcs).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, n]) => <Statblock key={id} id={id} n={n} skills={skills} rollIt={rollIt} run={run} />)}
     </div>
   )
@@ -160,7 +158,7 @@ function Statblock({ id, n, skills, rollIt, run, gm }: {
   const [sure, setSure] = useState(false)
   const top = useRef<HTMLElement>(null)
   // On a narrow screen the statblock sits below the list, so bring it into view.
-  useEffect(() => { if (gm && window.innerWidth <= 900) top.current?.scrollIntoView() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (gm && (top.current?.closest('.app')?.clientWidth ?? 1000) <= 900) top.current?.scrollIntoView() }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const up = standing(n), max = maxWounds(n)
   const damage = (w: Weapon) => (w.damage === null ? undefined : w.damage + (w.addBrawn ? n.chars.BR : 0))
   const known = Object.keys(n.skills).filter((k) => skills[k]).sort((a, b) => skills[a].name.localeCompare(skills[b].name))
