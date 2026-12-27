@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react'
 import * as act from './actions'
-import type { Arc, CrewMember, Department, PowerActionId, Ship, StationId } from './model'
+import { at } from './campaign'
+import { useDoc } from './data'
+import type { Arc, Bio, CrewMember, Department, Member, PowerActionId, Rapport, Ship, StationId, StationInfo } from './model'
+import type { Sheet, SkillInfo } from './rules/character'
+import { useSheets, useSkills } from './useCharacters'
 import { crewSetback, teamStatus, teamStrength } from './rules/crew'
-import { teamRoll } from './rules/dice'
-import { parsePool } from './rules/roller'
-import { useRoll } from './Rolls'
+import { commandDice } from './rules/dice'
+import { DicePool, useRoll } from './Rolls'
 import { canSpend, POWER_ACTIONS, tokensSpent } from './rules/power'
 import { weaponReady } from './rules/combat'
 import { netDefense } from './rules/zones'
@@ -13,68 +16,128 @@ export const STATIONS: Record<StationId, string> = {
   command: 'Command', xo: 'Executive Officer', science: 'Science & Ops', engineering: 'Engineering', helm: 'Helm & Flight', gunnery: 'Gunnery',
 }
 
-// Roll for a team here, where everyone sees it, or copy the /oldroll text for the Discord bot.
-function TeamRoll({ text, team, skill }: { text: string; team: string; skill: string }) {
-  const rollIt = useRoll()
-  const [done, setDone] = useState(false)
-  const pool = parsePool(text.match(/input:\s*(\S+)/)?.[1] ?? '')
-  return (
-    <span className="roll-buttons">
-      <button className="copy" title={text} onClick={() => navigator.clipboard.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1200) }, () => {})}>{done ? 'Copied' : 'Copy roll'}</button>
-      <button className="copy" disabled={pool.length === 0} onClick={() => rollIt(team, skill, pool)}>Roll</button>
-    </span>
-  )
-}
+type Team = { id: string; d: Department; active: number; max: number; efficiency: number; setback: number; status: string }
+type Officer = { name: string; sheet: Sheet } | null
 
-// One officer's station: their teams with "acted" buttons and rolls, plus station extras.
+// One officer's station: the teams they command, their special actions, and station extras.
 // `canAct` is true for the station's own player and for the GM.
-export function Station({ station, ship, departments, crew, canAct }: {
+export function Station({ station, ship, departments, crew, canAct, isGM, email, members, bios }: {
   station: StationId; ship: Ship; departments: Record<string, Department>; crew: Record<string, CrewMember>; canAct: boolean
+  isGM: boolean; email: string; members: Record<string, Member>; bios: Record<string, Bio>
 }) {
   const [error, setError] = useState('')
+  const [chosen, setChosen] = useState('')
   const run = (p: Promise<unknown>) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }
+  const info = useDoc<StationInfo>(at(`stations/${station}`))
+  const sheets = useSheets(isGM, email)
+  const { skills, error: skillError } = useSkills()
 
-  const teams = useMemo(() => {
+  // The officer is the player's own character; for the GM, whoever holds this station.
+  const mine = Object.entries(sheets ?? {}).filter(([, s]) => (isGM ? members[s.owner]?.station === station : s.owner === email))
+  const [id, sheet] = mine.find(([k]) => k === chosen) ?? mine[0] ?? []
+  const officer: Officer = id && sheet ? { name: bios[id]?.name ?? 'Officer', sheet } : null
+
+  const teams = useMemo<Team[]>(() => {
     const byTeam: Record<string, CrewMember[]> = {}
     for (const c of Object.values(crew)) if (c.team) (byTeam[c.team] ??= []).push(c)
-    return Object.entries(departments)
-      .filter(([, d]) => station === 'command' || d.station === station)
-      .sort(([, a], [, b]) => a.name.localeCompare(b.name))
-      .map(([id, d]) => {
-        const s = teamStrength(byTeam[id] ?? [])
-        const setback = crewSetback(s.efficiency)
-        return { id, d, ...s, setback, status: teamStatus(s.active, s.efficiency), roll: teamRoll(d.name, d.rank, setback) }
-      })
-  }, [departments, crew, station])
+    return Object.entries(departments).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([key, d]) => {
+      const s = teamStrength(byTeam[key] ?? [])
+      return { id: key, d, ...s, setback: crewSetback(s.efficiency), status: teamStatus(s.active, s.efficiency) }
+    })
+  }, [departments, crew])
+
+  if (skillError) return <p className="loading">Couldn't load the skill list: {skillError}</p>
+  if (!skills || !sheets || info === undefined) return <p className="loading">Loading station…</p>
+  const own = teams.filter((t) => station === 'command' || t.d.station === station)
+  const others = teams.filter((t) => !own.includes(t))
+  const row = (t: Team, mineToMark: boolean) => (
+    <TeamRow key={t.id} t={t} officer={officer} skills={skills} rapport={info?.rapport?.[t.id]} showActed={ship.combat.active}
+      onActed={mineToMark && canAct ? () => run(act.setActed(t.id, !t.d.acted)) : undefined}
+      onRapport={isGM && info ? (r) => run(act.setRapport(station, t.id, r)) : undefined} />
+  )
 
   return (
     <div className="board">
       {error && <div className="panel error-bar">{error}</div>}
       <section className="panel station-teams">
-        <h2>{STATIONS[station]} {station === 'command' && <span className="muted">all departments</span>}</h2>
-        {teams.map((t) => (
-          <div key={t.id} className={`team big ${t.d.acted ? 'acted' : ''}`}>
-            <div className="team-head">
-              <span>{t.d.name}</span>
-              <span className={`status s-${t.status.replace(/ /g, '-').toLowerCase()}`}>{t.status}</span>
-            </div>
-            <div className="team-line">
-              <span>{t.active} / {t.max} crew · {Math.round(t.efficiency * 100)}%</span>
-              <span>{t.d.skill} {t.d.rank}{t.setback > 0 && ` · ${t.setback} setback from losses`}</span>
-              {t.d.mobile && <span>Now in {t.d.currentZone ?? t.d.zone}</span>}
-              <code>{t.roll}</code>
-              <TeamRoll text={t.roll} team={t.d.name} skill={t.d.skill} />
-              {canAct && station !== 'command' && (
-                <button className={t.d.acted ? '' : 'primary'} onClick={() => run(act.setActed(t.id, !t.d.acted))}>{t.d.acted ? 'Undo acted' : 'Mark acted'}</button>
-              )}
-              {station === 'command' && ship.combat.active && <em className={t.d.acted ? 'ok-text' : 'muted'}>{t.d.acted ? 'ACTED' : 'READY'}</em>}
-            </div>
-          </div>
-        ))}
+        <h2>{STATIONS[station]} <span className="muted">{officer ? officer.name : 'no character assigned'}</span></h2>
+        {mine.length > 1 && <label className="row">Acting as <select value={id} onChange={(e) => setChosen(e.target.value)}>{mine.map(([k]) => <option key={k} value={k}>{bios[k]?.name ?? k}</option>)}</select></label>}
+        {info?.economy && <p className="muted">Each turn: {info.economy}</p>}
+        {!officer && <p className="warn-text">Command rolls and special actions need a character. Until then, teams can only roll on their own.</p>}
+        {own.map((t) => row(t, station !== 'command' || isGM))}
+        {others.length > 0 && <details><summary>Command another officer's team ({others.length})</summary>{others.map((t) => row(t, isGM))}</details>}
       </section>
-      {station === 'engineering' && <PowerPanel ship={ship} canAct={canAct} run={run} />}
-      {station === 'gunnery' && <GunneryPanel ship={ship} />}
+      <div className="station-side">
+        {info && info.actions.length > 0 && <SpecialActions info={info} officer={officer} skills={skills} />}
+        {station === 'engineering' && <PowerPanel ship={ship} canAct={canAct} run={run} />}
+        {station === 'gunnery' && <GunneryPanel ship={ship} />}
+      </div>
     </div>
+  )
+}
+
+function CopyRoll({ text }: { text: string }) {
+  const [done, setDone] = useState(false)
+  return <button className="copy" title={text} onClick={() => navigator.clipboard.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1200) }, () => {})}>{done ? 'Copied' : 'Copy for Discord'}</button>
+}
+
+function TeamRow({ t, officer, skills, rapport = { boost: 0, setback: 0 }, showActed, onActed, onRapport }: {
+  t: Team; officer: Officer; skills: Record<string, SkillInfo>; rapport?: Rapport; showActed: boolean; onActed?: () => void; onRapport?: (r: Rapport) => void
+}) {
+  const rollIt = useRoll()
+  const skill = t.d.commandSkill ?? Object.keys(skills).find((k) => skills[k].name === t.d.skill) ?? ''
+  const command = officer && commandDice(t.d.rank, officer.sheet.skills[skill] ?? 0, t.setback, rapport)
+  const alone = commandDice(t.d.rank, 0, t.setback)
+  const down = t.active === 0
+  return (
+    <div className={`team big ${t.d.acted ? 'acted' : ''}`}>
+      <div className="team-head">
+        <span>{t.d.name}</span>
+        <span className={`status s-${t.status.replace(/ /g, '-').toLowerCase()}`}>{t.status}</span>
+      </div>
+      <div className="team-line">
+        <span>{t.active} / {t.max} crew · {Math.round(t.efficiency * 100)}%</span>
+        {t.setback > 0 && <span className="warn-text">{t.setback} setback from losses</span>}
+        {rapport.boost > 0 && <span className="ok-text">Rapport +{rapport.boost} boost</span>}
+        {rapport.setback > 0 && <span className="bad-text">Rapport +{rapport.setback} setback</span>}
+        {t.d.mobile && <span>Now in {t.d.currentZone ?? t.d.zone}</span>}
+        {showActed && !onActed && <em className={t.d.acted ? 'ok-text' : 'muted'}>{t.d.acted ? 'ACTED' : 'READY'}</em>}
+      </div>
+      <div className="team-line">
+        {officer && command && <>
+          <DicePool dice={command} />
+          <button className="primary" disabled={down} title={`Team rank ${t.d.rank}, ${officer.name}'s ${skills[skill]?.name ?? t.d.skill} ${officer.sheet.skills[skill] ?? 0}`} onClick={() => rollIt(officer.name, `commands ${t.d.name}`, command)}>Command ({skills[skill]?.name ?? t.d.skill})</button>
+          <CopyRoll text={`/oldroll input:${command.join('')} text:${officer.name} commands ${t.d.name}`} />
+        </>}
+        <button disabled={down} title={`${alone.join('')}: the team without an officer`} onClick={() => rollIt(t.d.name, t.d.skill, alone)}>Team alone</button>
+        {onActed && <button onClick={onActed}>{t.d.acted ? 'Undo acted' : 'Mark acted'}</button>}
+        {onRapport && (['boost', 'setback'] as const).map((k) => (
+          <span key={k} className="stepper">Rapport {k}
+            <button aria-label={`Less rapport ${k} with ${t.d.name}`} disabled={!rapport[k]} onClick={() => onRapport({ ...rapport, [k]: rapport[k] - 1 })}>−</button><b>{rapport[k]}</b>
+            <button aria-label={`More rapport ${k} with ${t.d.name}`} disabled={rapport[k] >= 5} onClick={() => onRapport({ ...rapport, [k]: rapport[k] + 1 })}>+</button></span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function SpecialActions({ info, officer, skills }: { info: StationInfo; officer: Officer; skills: Record<string, SkillInfo> }) {
+  const rollIt = useRoll()
+  return (
+    <section className="panel">
+      <h2>Special actions</h2>
+      {info.actions.map((a) => {
+        const s = skills[a.skill]
+        const dice = officer && s ? commandDice(officer.sheet.chars[s.char], officer.sheet.skills[a.skill] ?? 0, 0) : []
+        return (
+          <div key={a.name} className="team">
+            <div className="team-head"><b>{a.name}</b><span className="muted">{s?.name ?? a.skill}</span></div>
+            <p className="action-effect">{a.effect}</p>
+            {officer && <div className="team-line"><DicePool dice={dice} /><button className="primary" onClick={() => rollIt(officer.name, a.name, dice)}>Roll</button><CopyRoll text={`/oldroll input:${dice.join('')} text:${officer.name} — ${a.name}`} /></div>}
+          </div>
+        )
+      })}
+    </section>
   )
 }
 

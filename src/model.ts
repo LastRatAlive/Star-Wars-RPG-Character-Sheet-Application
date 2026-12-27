@@ -77,6 +77,15 @@ export interface Department {
   skill: string
   rank: number
   acted: boolean
+  commandSkill?: string // key of the skill an officer uses to command them, when it isn't their own
+}
+
+// One officer's station: special actions, and how well each team works with them.
+export interface Rapport { boost: number; setback: number }
+export interface StationInfo {
+  economy: string
+  actions: { name: string; skill: string; effect: string }[]
+  rapport: Record<string, Rapport>
 }
 
 export interface CrewMember {

@@ -38,6 +38,7 @@ beforeEach(async () => {
     await setDoc(doc(db, C, 'members', MATT), { role: 'player', station: 'gunnery', name: 'H4-M3R' })
     await setDoc(doc(db, C, 'members', ENGINEER), { role: 'player', station: 'engineering', name: 'Lucien' })
     await setDoc(doc(db, C, 'ship', 'state'), { hullTrauma: 0, power: { pool: 3, spent: [] } })
+    await setDoc(doc(db, C, 'stations', 'gunnery'), { actions: [], rapport: {} })
     await setDoc(doc(db, C, 'departments', 'turbolasers'), { station: 'gunnery', acted: false, rank: 2 })
     await setDoc(doc(db, C, 'departments', 'damageControl'), { station: 'engineering', acted: false, rank: 2 })
     await setDoc(doc(db, C, 'gm', 'notes'), { secret: 'sample GM note' })
@@ -223,6 +224,15 @@ describe('NPCs', () => {
     await assertSucceeds(getDocs(collection(as(MATT), C, 'npcBios')))
     await assertFails(setDoc(doc(as(MATT), C, 'npcBios', 'officer'), { name: 'Forged' }))
     await assertFails(getDoc(doc(as(STRANGER), C, 'npcBios', 'officer')))
+  })
+})
+
+describe('stations', () => {
+  it('lets players read special actions but not give themselves rapport', async () => {
+    await assertSucceeds(getDoc(doc(as(MATT), C, 'stations', 'gunnery')))
+    await assertFails(updateDoc(doc(as(MATT), C, 'stations', 'gunnery'), { 'rapport.turbolasers': { boost: 3, setback: 0 } }))
+    await assertSucceeds(updateDoc(doc(as(GM), C, 'stations', 'gunnery'), { 'rapport.turbolasers': { boost: 1, setback: 0 } }))
+    await assertFails(getDoc(doc(as(STRANGER), C, 'stations', 'gunnery')))
   })
 })
 

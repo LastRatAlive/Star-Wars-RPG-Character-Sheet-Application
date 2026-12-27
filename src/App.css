@@ -53,7 +53,7 @@ td { border-bottom: 1px solid #18212c; padding: 0.35rem 0.3rem; } tr.offline td 
 .team.acted { opacity: 0.6; }
 .team-head { display: flex; justify-content: space-between; font-size: 0.88rem; }
 .team-line { display: flex; gap: 0.8rem; align-items: center; font-size: 0.75rem; color: var(--muted); margin-top: 0.3rem; flex-wrap: wrap; }
-.team-line .copy { margin-left: auto; padding: 0.15rem 0.5rem; font-size: 0.72rem; }
+.team-line .copy { padding: 0.15rem 0.5rem; font-size: 0.72rem; }
 .status { font-weight: 600; letter-spacing: 0.05em; }
 .s-full-strength { color: var(--ok); } .s-reduced { color: var(--warn); } .s-critical-losses, .s-wiped-out { color: var(--bad); }
 
@@ -84,12 +84,12 @@ button:disabled { opacity: 0.4; cursor: default; }
 .casualties { list-style: none; padding: 0; } .casualties li { display: flex; gap: 0.5rem; align-items: center; margin: 0.3rem 0; } .casualties li span { flex: 1; }
 .gm-combat, .gm-damage { grid-column: span 6; } .gm-systems { grid-column: span 12; }
 .gm-weapons, .gm-crits, .gm-craft, .gm-mobile, .gm-messages { grid-column: span 6; }
-.station-teams { grid-column: span 7; } .station-power, .station-guns { grid-column: span 5; }
+.station-teams { grid-column: span 7; } .station-side { grid-column: span 5; display: grid; gap: 1rem; align-content: start; min-width: 0; }
 .roster { grid-column: span 12; } .roster h2 input { font-size: 0.8rem; text-transform: none; letter-spacing: 0; width: 18rem; }
 .team.big .team-line { font-size: 0.8rem; }
 .team code { font-size: 0.72rem; color: var(--muted); background: #0b0f14; padding: 0.1rem 0.3rem; border-radius: 3px; }
 .power-row button { min-width: 16rem; text-align: left; }
-@container (max-width: 1200px) { .gm-combat, .gm-damage, .gm-weapons, .gm-crits, .gm-craft, .gm-mobile, .gm-messages, .station-teams, .station-power, .station-guns { grid-column: span 12; } }
+@container (max-width: 1200px) { .gm-combat, .gm-damage, .gm-weapons, .gm-crits, .gm-craft, .gm-mobile, .gm-messages, .station-teams, .station-side { grid-column: span 12; } }
 
 .log-fuel { grid-column: span 4; } .log-supplies { grid-column: span 8; } .log-cargo { grid-column: span 7; } .log-brig { grid-column: span 5; }
 .threads { grid-column: span 8; } .my-pick { grid-column: span 4; align-self: start; }
@@ -159,3 +159,4 @@ label.column { margin-top: 0.8rem; }
 .feed { list-style: none; margin: 0.8rem 0 0; padding: 0; font-size: 0.86rem; } .feed li { padding: 0.55rem 0; border-top: 1px solid var(--line); } .feed .pool { display: flex; flex-wrap: wrap; margin: 0.3rem 0; }
 .feed-head { display: flex; justify-content: space-between; color: var(--muted); } .feed .copy { margin: 0.35rem 0.4rem 0 0; padding: 0.1rem 0.5rem; font-size: 0.72rem; } .feed .secret { border-left: 3px solid var(--warn); padding-left: 0.6rem; }
 .roll-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; display: flex; gap: 1rem; border-radius: 0; border-width: 1px 0 0; background: #0e141b; padding: 0.7rem 1.5rem; text-align: left; } .roll-bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-line button { padding: 0.2rem 0.6rem; font-size: 0.76rem; } .action-effect { margin: 0.3rem 0; font-size: 0.8rem; color: var(--muted); } details summary { cursor: pointer; color: var(--muted); margin: 0.6rem 0; }

@@ -106,7 +106,8 @@ function Console({ user }: { user: User }) {
         : current === 'roster' ? <Roster crew={crew} departments={departments} isGM={isGM} who={member.name}
             npcs={npcs ?? {}} bios={bios ?? {}} onStatblock={(c) => { setNpcStart(c); setView('npcs') }} />
         : current === 'station' ? (member.role === 'gm' || member.station
-            ? <Station station={member.role === 'gm' ? gmStation : member.station!} ship={ship} departments={departments} crew={crew} canAct />
+            ? <Station station={member.role === 'gm' ? gmStation : member.station!} ship={ship} departments={departments} crew={crew} canAct
+                isGM={isGM} email={email} members={members ?? {}} bios={bios ?? {}} />
             : <p className="loading">You don't have a station yet. Ask the GM to assign one.</p>)
         : <BridgeBoard ship={ship} departments={departments} crew={crew} craft={craft} />}
     </div>

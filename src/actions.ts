@@ -75,6 +75,8 @@ export const beginCombat = (who: string) => changeShip(startCombat).then(resetAc
 export const advanceRound = (who: string) => changeShip(nextRound).then(resetActed).then(() => log(who, 'Next round'))
 export const finishCombat = (who: string) => changeShip(endCombat).then(resetActed).then(() => log(who, 'Combat ended'))
 
+export const setRapport = (station: string, team: string, r: { boost: number; setback: number }) => updateDoc(doc(db, at(`stations/${station}`)), { [`rapport.${team}`]: r })
+
 // Players: mark their own team acted, and the Engineer spends power tokens.
 export const setActed = (dept: string, acted: boolean) => updateDoc(doc(db, at(`departments/${dept}`)), { acted })
 
@@ -189,7 +191,7 @@ export async function changeThread(who: string, id: string, fn: (t: import('./mo
 }
 
 // Backups: the GM downloads the whole campaign, GM records included, as one JSON file.
-const BACKUP_PARTS = ['members', 'ship', 'departments', 'crew', 'craft', 'logistics', 'cargo', 'captives', 'threads', 'picks', 'messages', 'log', 'characters', 'sheets', 'notes', 'npcs', 'npcBios', 'rolls']
+const BACKUP_PARTS = ['members', 'ship', 'departments', 'crew', 'craft', 'logistics', 'cargo', 'captives', 'threads', 'picks', 'messages', 'log', 'characters', 'sheets', 'notes', 'npcs', 'npcBios', 'rolls', 'stations']
 
 export async function downloadBackup(campaignName: string) {
   const out: Record<string, Record<string, unknown>> = {}

@@ -63,6 +63,12 @@ service cloud.firestore {
           && request.resource.data.acted is bool;
       }
 
+      // Each officer's special actions, and the rapport the GM gives them with each team.
+      match /stations/{station} {
+        allow read: if isMember();
+        allow write: if isGM();
+      }
+
       match /crew/{id} {
         allow read: if isMember();
         allow write: if isGM();
