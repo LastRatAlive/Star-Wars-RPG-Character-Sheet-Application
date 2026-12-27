@@ -1,4 +1,4 @@
-import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signOut, type User } from 'firebase/auth'
+import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut, type User } from 'firebase/auth'
 import { useCallback, useEffect, useState } from 'react'
 import { BridgeBoard } from './BridgeBoard'
 import { Characters } from './Characters'
@@ -10,10 +10,11 @@ import { useRedAlert } from './RedAlert'
 import { RollTable } from './Rolls'
 import { Threads } from './Threads'
 import { Roster } from './Roster'
+import { SignIn } from './SignIn'
 import { Station, STATIONS } from './Station'
 import { useCollection, useDoc, useSyncing } from './data'
 import { at, campaignPath } from './campaign'
-import { auth, db, google, useEmulators } from './firebase'
+import { auth, db, useEmulators } from './firebase'
 import { collection, onSnapshot, query, where } from 'firebase/firestore'
 import type { Bio, Campaign, Captive, Craft, CrewMember, Department, Logistics as LogisticsData, Member, NpcCard, Pick, Ship, StationId, Thread } from './model'
 import type { CargoItem } from './rules/logistics'
@@ -26,7 +27,7 @@ export default function App() {
   if (user === undefined) return <Splash>Connecting…</Splash>
   if (!user) return (
     <Splash>
-      <button className="primary" onClick={() => signInWithPopup(auth, google)}>Sign in with Google</button>
+      <SignIn />
       {useEmulators && <TestLogins />}
     </Splash>
   )
