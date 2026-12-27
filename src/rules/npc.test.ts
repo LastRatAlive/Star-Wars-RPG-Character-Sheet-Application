@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SkillInfo } from './character'
-import { handout, hurt, maxWounds, newNpc, npcDice, npcRank, standing, type Npc } from './npc'
+import { handout, hurt, isHidden, maxWounds, newNpc, npcDice, npcRank, standing, type Npc } from './npc'
 
 const skills: Record<string, SkillInfo> = { RH: { name: 'Ranged (Heavy)', char: 'AG', group: 'Combat' }, COOL: { name: 'Cool', char: 'PR', group: 'General' } }
 const squad: Npc = newNpc(undefined, { kind: 'minion', count: 4, wounds: 5, skills: { RH: 0 }, chars: { BR: 3, AG: 3, INT: 2, CUN: 2, WIL: 3, PR: 1 } })
@@ -52,5 +52,13 @@ describe('new statblocks', () => {
     const copy = newNpc(rival, { name: 'Copy' })
     copy.chars.BR = 6
     expect(rival.chars.BR).toBe(2)
+  })
+})
+
+describe('hidden NPCs', () => {
+  it('counts an NPC as hidden until it is shared or lent to a player', () => {
+    expect(isHidden(newNpc(undefined, { name: 'Spy' }))).toBe(true)
+    expect(isHidden(newNpc(undefined, { name: 'Spy', shared: true }))).toBe(false)
+    expect(isHidden(newNpc(undefined, { name: 'Trooper', player: 'gunner@test.example' }))).toBe(false)
   })
 })

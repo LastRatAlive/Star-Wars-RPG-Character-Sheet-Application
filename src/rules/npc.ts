@@ -31,6 +31,9 @@ export interface Npc extends NpcTemplate {
   blurb: string
 }
 
+// Players don't know this NPC exists: not shared, and nobody has been lent it. Its rolls start out secret.
+export const isHidden = (n: Npc) => !n.shared && !n.player
+
 // A fresh copy for a player to run in one scene.
 export const handout = (n: Npc, email: string, playerName: string): Npc =>
   newNpc(n, { name: `${n.name} (${playerName})`, group: 'Handed out', role: n.role, count: n.count, player: email, temp: true })

@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as act from './actions'
 import { DicePool, type RollIt, useRoll } from './Rolls'
+import type { Die } from './rules/roller'
 import { weaponSound } from './rules/sounds'
 import { CHARACTERISTICS, type CharKey, type SkillInfo, type Weapon } from './rules/character'
-import { handout, maxWounds, newNpc, npcDice, npcRank, standing, type Npc, type NpcKind, type NpcTemplate } from './rules/npc'
+import { handout, isHidden, maxWounds, newNpc, npcDice, npcRank, standing, type Npc, type NpcKind, type NpcTemplate } from './rules/npc'
 import { loadBestiary, useSkills } from './useCharacters'
 import { BLANK_WEAPON, WeaponForm } from './WeaponForm'
 import { useCollection } from './data'
@@ -161,6 +162,9 @@ function Statblock({ id, n, skills, rollIt, run, gm }: {
   // On a narrow screen the statblock sits below the list, so bring it into view.
   useEffect(() => { if (gm && (top.current?.closest('.app')?.clientWidth ?? 1000) <= 900) top.current?.scrollIntoView() }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const up = standing(n), max = maxWounds(n)
+  // Only the GM can open a hidden NPC. Rolling for one mustn't give its name away.
+  const secret = !!gm && isHidden(n)
+  const rollFor = (what: string, dice: Die[], damage?: number, sound?: string) => rollIt(n.name, what, dice, damage, sound, secret)
   const damage = (w: Weapon) => (w.damage === null ? undefined : w.damage + (w.addBrawn ? n.chars.BR : 0))
   const known = Object.keys(n.skills).filter((k) => skills[k]).sort((a, b) => skills[a].name.localeCompare(skills[b].name))
   return (
@@ -168,7 +172,7 @@ function Statblock({ id, n, skills, rollIt, run, gm }: {
       <h2>{n.name}
         {gm && <span className="row tight"><button onClick={gm.onEdit}>Edit</button><button onClick={gm.onCopy}>Copy</button>
           {sure ? <><button className="bad-text" onClick={gm.onDelete}>Delete for good</button><button onClick={() => setSure(false)}>Keep</button></> : <button onClick={() => setSure(true)}>Delete</button>}</span>}</h2>
-      <p className="muted">{[KINDS[n.kind], n.role, n.group].filter(Boolean).join(' · ')}{!gm ? '' : n.shared ? ' · players can see a card with the name, role and blurb' : ' · hidden from players'}</p>
+      <p className="muted">{[KINDS[n.kind], n.role, n.group].filter(Boolean).join(' · ')}{!gm ? '' : n.shared ? ' · players can see a card with the name, role and blurb' : ' · hidden from players'}{secret && ' · rolls are secret until you press Show everyone'}</p>
       {gm && <Lend id={id} n={n} players={gm.players} run={run} />}
       <div className="chars">{(Object.keys(CHARACTERISTICS) as CharKey[]).map((k) => <div key={k} className="char"><b>{n.chars[k]}</b><span>{CHARACTERISTICS[k]}</span></div>)}</div>
       <div className="trackers">
@@ -191,14 +195,14 @@ function Statblock({ id, n, skills, rollIt, run, gm }: {
       <table><tbody>{n.weapons.map((w, i) => (
         <tr key={i}><td><b>{w.name}</b><small className="muted">{[skills[w.skill]?.name ?? 'No skill set', w.range, w.qualities].filter(Boolean).join(' · ')}</small></td>
           <td>{damage(w) ?? '–'} dmg</td><td>crit {w.crit ?? '–'}</td><td><DicePool dice={npcDice(n, w.skill, skills)} /></td>
-          <td><button className="primary" disabled={!skills[w.skill]} onClick={() => rollIt(n.name, w.name, npcDice(n, w.skill, skills), damage(w), weaponSound(w))}>Attack</button></td></tr>
+          <td><button className="primary" disabled={!skills[w.skill]} onClick={() => rollFor(w.name, npcDice(n, w.skill, skills), damage(w), weaponSound(w))}>Attack</button></td></tr>
       ))}</tbody></table>
       <h3>Skills</h3>
       {known.length === 0 && <p className="muted">None listed.</p>}
       <div className="npc-skills">{known.map((k) => (
-        <div key={k} className="skill"><button className="skill-roll" title={`Roll ${skills[k].name}`} onClick={() => rollIt(n.name, skills[k].name, npcDice(n, k, skills))}>{skills[k].name}</button><span className="rank">{npcRank(n, k)}</span><DicePool dice={npcDice(n, k, skills)} /></div>
+        <div key={k} className="skill"><button className="skill-roll" title={`Roll ${skills[k].name}`} onClick={() => rollFor(skills[k].name, npcDice(n, k, skills))}>{skills[k].name}</button><span className="rank">{npcRank(n, k)}</span><DicePool dice={npcDice(n, k, skills)} /></div>
       ))}</div>
-      <label className="row">Any other skill <select value="" onChange={(e) => e.target.value && rollIt(n.name, skills[e.target.value].name, npcDice(n, e.target.value, skills))}>
+      <label className="row">Any other skill <select value="" onChange={(e) => e.target.value && rollFor(skills[e.target.value].name, npcDice(n, e.target.value, skills))}>
         <option value="">Choose one to roll</option>{Object.entries(skills).filter(([k]) => !(k in n.skills)).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}</select></label>
       {n.talents.length > 0 && <><h3>Talents and abilities</h3><ul className="plain">{n.talents.map((t, i) => <li key={i}><b>{t.name}</b>{t.text && `: ${t.text}`}</li>)}</ul></>}
       {n.gear && <><h3>Gear</h3><p>{n.gear}</p></>}
