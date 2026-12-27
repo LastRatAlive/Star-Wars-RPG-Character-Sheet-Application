@@ -8,7 +8,7 @@ const ICONS: Record<string, ReactNode> = {
   bridge: <path d="M12 2 20 20l-8-4-8 4z" />,
   squad: <><circle cx="8" cy="8" r="3" /><circle cx="17" cy="9" r="2.5" /><path d="M2 20c0-4 2.5-6 6-6s6 2 6 6M16 14c3.5 0 6 1.8 6 5" /></>,
   npcs: <><circle cx="8" cy="8" r="3" /><circle cx="17" cy="9" r="2.5" /><path d="M2 20c0-4 2.5-6 6-6s6 2 6 6M16 14c3.5 0 6 1.8 6 5" /></>,
-  combat: <path d="M12 2v6M12 16v6M2 12h6M16 12h6M12 6a6 6 0 1 1 0 12 6 6 0 0 1 0-12" />,
+  combat: <path d="M4 3l13 13M20 3L7 16M14 19l6-6M10 19l-6-6M17 16l4 4M7 16l-4 4" />,
   gm: <path d="M4 7h10M18 7h2M4 17h2M10 17h10M16 4.5v5M8 14.5v5" />,
   dice: <><path d="M12 2 21 7v10l-9 5-9-5V7z" /><path d="M3 7l9 5 9-5M12 12v10" /></>,
   more: <path d="M4 6h16M4 12h16M4 18h16" />,

@@ -37,6 +37,8 @@ export function personFor(who: string, bios: Record<string, { name: string }>, n
   const npc = same.find((id) => npcs[id].player) ?? same[0]
   return npc ? { kind: 'npc', id: npc } : null
 }
+// Changes whenever the turn passes to someone else.
+export const turnKey = (e: Encounter) => { const s = currentSlot(e); return `${e.id} ${e.round} ${s ? `${s.side} ${s.id} ${s.who}` : ''}` }
 export const nextEncounterRound = (e: Encounter): Pick<Encounter, 'round' | 'turns' | 'foeTurns'> => ({ round: e.round + 1, turns: {}, foeTurns: {} })
 
 // How an enemy looks from across the room.

@@ -157,40 +157,28 @@ function Lend({ id, n, players, run }: { id: string; n: Npc; players: [string, M
   )
 }
 
-function Statblock({ id, n, skills, rollIt, run, gm }: {
-  id: string; n: Npc; skills: Record<string, SkillInfo>; rollIt: RollIt; run: (p: Promise<unknown>) => void; gm?: GmTools
+// `brief` is the version for a fight: health, weapons and skills, with the rest folded away.
+export function Statblock({ id, n, skills, rollIt, run, gm, brief }: {
+  id: string; n: Npc; skills: Record<string, SkillInfo>; rollIt: RollIt; run: (p: Promise<unknown>) => void; gm?: GmTools; brief?: { isGM: boolean; onFull: () => void }
 }) {
   const [hit, setHit] = useState(5)
   const [sure, setSure] = useState(false)
   const top = useRef<HTMLElement>(null)
   // On a narrow screen the statblock sits below the list, so bring it into view.
   useEffect(() => { if (gm && (top.current?.closest('.app')?.clientWidth ?? 1000) <= 900) top.current?.scrollIntoView() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const isGM = !!gm || !!brief?.isGM
   const up = standing(n), max = maxWounds(n)
   // Only the GM can open a hidden NPC. Rolling for one mustn't give its name away.
   const { enc, attack } = useEncounter()
   // Once revealed in a fight, it goes by the name the players see.
-  const seen = gm ? enc?.foes[id] : undefined
-  const secret = !!gm && isHidden(n) && !seen
+  const seen = isGM ? enc?.foes[id] : undefined
+  const secret = isGM && isHidden(n) && !seen
   const name = seen?.name ?? n.name
   const rollFor = (what: string, dice: Die[]) => rollIt(name, what, dice, undefined, undefined, secret)
   const now = charsNow(n.chars, n.crits)
   const damage = (w: Weapon) => (w.damage === null ? undefined : w.damage + (w.addBrawn ? now.BR : 0))
   const known = Object.keys(n.skills).filter((k) => skills[k]).sort((a, b) => skills[a].name.localeCompare(skills[b].name))
-  return (
-    <section className="panel" ref={top}>
-      <h2>{n.name}
-        {gm && <span className="row tight"><button onClick={gm.onEdit}>Edit</button><button onClick={gm.onCopy}>Copy</button>
-          {sure ? <><button className="bad-text" onClick={gm.onDelete}>Delete for good</button><button onClick={() => setSure(false)}>Keep</button></> : <button onClick={() => setSure(true)}>Delete</button>}</span>}</h2>
-      <p className="muted">{[KINDS[n.kind], n.role, n.group].filter(Boolean).join(' · ')}{!gm ? '' : n.shared ? ' · players can see a card with the name, role and blurb' : ' · hidden from players'}{secret && ' · rolls are secret until you press Show everyone'}</p>
-      {gm && <Lend id={id} n={n} players={gm.players} run={run} />}
-      <div className="chars">{(Object.keys(CHARACTERISTICS) as CharKey[]).map((k) => <div key={k} className="char"><b className={now[k] < n.chars[k] ? 'bad-text' : ''}>{now[k]}</b><span>{CHARACTERISTICS[k]}</span></div>)}</div>
-      <div className="trackers">
-        <div className="tracker"><span>Soak</span><b>{n.soak}</b></div>
-        <div className="tracker"><span>Defense M / R</span><b>{n.meleeDefense} / {n.rangedDefense}</b></div>
-        <div className="tracker"><span>{n.kind === 'minion' ? `Group wounds (${n.wounds} each)` : 'Wounds'}</span><b>{n.taken} / {max}</b></div>
-        {n.kind === 'nemesis' && <div className="tracker"><span>Strain</span><b>{n.strainTaken} / {n.strain}</b></div>}
-        <div className="tracker"><span>{n.kind === 'minion' ? 'Standing' : 'Status'}</span><b className={up ? '' : 'bad-text'}>{n.kind === 'minion' ? `${up} of ${n.count}` : up ? 'Up' : 'Down'}</b></div>
-      </div>
+  const health = <>
       <div className="row wrap">
         <label>Damage <input type="number" min={0} value={hit} onChange={(e) => setHit(Math.max(0, +e.target.value))} /></label>
         <button className="primary" disabled={!hit} onClick={() => run(act.hurtNpc(id, Math.max(0, hit - n.soak), 0))}>Hit, less soak ({Math.max(0, hit - n.soak)})</button>
@@ -201,12 +189,30 @@ function Statblock({ id, n, skills, rollIt, run, gm }: {
         <button disabled={!n.taken && !n.strainTaken && !n.crits?.length} onClick={() => run(act.healNpc(id))}>Reset</button>
       </div>
       {n.kind !== 'minion' && <Injuries who={name} list={n.crits ?? []} secret={secret} run={run} onChange={(fn, strain) => act.changeNpcInjuries(id, fn, strain)} />}
+  </>
+  return (
+    <section className="panel" ref={top}>
+      <h2>{n.name}
+        {gm && <span className="row tight"><button onClick={gm.onEdit}>Edit</button><button onClick={gm.onCopy}>Copy</button>
+          {sure ? <><button className="bad-text" onClick={gm.onDelete}>Delete for good</button><button onClick={() => setSure(false)}>Keep</button></> : <button onClick={() => setSure(true)}>Delete</button>}</span>}
+        {brief && <button onClick={brief.onFull}>Full statblock</button>}</h2>
+      <p className="muted">{[KINDS[n.kind], n.role, n.group].filter(Boolean).join(' · ')}{!isGM ? '' : seen ? ` · players see ${seen.name === n.name ? 'them' : `"${seen.name}"`} in this fight` : brief ? '' : n.shared ? ' · players can see a card with the name, role and blurb' : ' · players have no card for them'}{secret && ' · rolls are secret until you press Show everyone'}</p>
+      {gm && <Lend id={id} n={n} players={gm.players} run={run} />}
+      {!brief && <div className="chars">{(Object.keys(CHARACTERISTICS) as CharKey[]).map((k) => <div key={k} className="char"><b className={now[k] < n.chars[k] ? 'bad-text' : ''}>{now[k]}</b><span>{CHARACTERISTICS[k]}</span></div>)}</div>}
+      <div className="trackers">
+        <div className="tracker"><span>Soak</span><b>{n.soak}</b></div>
+        <div className="tracker"><span>Defense M / R</span><b>{n.meleeDefense} / {n.rangedDefense}</b></div>
+        <div className="tracker"><span>{n.kind === 'minion' ? `Group wounds (${n.wounds} each)` : 'Wounds'}</span><b>{n.taken} / {max}</b></div>
+        {n.kind === 'nemesis' && <div className="tracker"><span>Strain</span><b>{n.strainTaken} / {n.strain}</b></div>}
+        <div className="tracker"><span>{n.kind === 'minion' ? 'Standing' : 'Status'}</span><b className={up ? '' : 'bad-text'}>{n.kind === 'minion' ? `${up} of ${n.count}` : up ? 'Up' : 'Down'}</b></div>
+      </div>
+      {!brief && health}
       <h3>Weapons</h3>
       {n.weapons.length === 0 && <p className="muted">None listed.</p>}
       <table className="cards"><tbody>{n.weapons.map((w, i) => (
         <tr key={i}><td><b>{w.name}</b><small className="muted">{[skills[w.skill]?.name ?? 'No skill set', w.range, w.qualities].filter(Boolean).join(' · ')}</small></td>
           <td>{damage(w) ?? '–'} dmg</td><td>crit {w.crit ?? '–'}</td><td><DicePool dice={npcDice(n, w.skill, skills)} /></td>
-          <td className="act-cell"><button className="primary" disabled={!skills[w.skill]} onClick={() => attack({ who: name, weapon: w, dice: npcDice(n, w.skill, skills), damage: damage(w), at: gm && !n.player ? 'pc' : 'foe', hidden: secret })}>Attack</button></td></tr>
+          <td className="act-cell"><button className="primary" disabled={!skills[w.skill]} onClick={() => attack({ who: name, weapon: w, dice: npcDice(n, w.skill, skills), damage: damage(w), at: isGM && !n.player ? 'pc' : 'foe', hidden: secret })}>Attack</button></td></tr>
       ))}</tbody></table>
       <h3>Skills</h3>
       {known.length === 0 && <p className="muted">None listed.</p>}
@@ -215,8 +221,9 @@ function Statblock({ id, n, skills, rollIt, run, gm }: {
       ))}</div>
       <label className="row">Any other skill <select value="" onChange={(e) => e.target.value && rollFor(skills[e.target.value].name, npcDice(n, e.target.value, skills))}>
         <option value="">Choose one to roll</option>{Object.entries(skills).filter(([k]) => !(k in n.skills)).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}</select></label>
+      {brief && <details open={(n.crits ?? []).some((c) => !c.healed)}><summary>Wounds and injuries by hand</summary>{health}</details>}
       {n.talents.length > 0 && <><h3>Talents and abilities</h3><ul className="plain">{n.talents.map((t, i) => <li key={i}><b>{t.name}</b>{t.text && `: ${t.text}`}</li>)}</ul></>}
-      {n.gear && <><h3>Gear</h3><p>{n.gear}</p></>}
+      {!brief && n.gear && <><h3>Gear</h3><p>{n.gear}</p></>}
       {gm?.notes && <><h3>GM notes</h3><p className="pre">{gm.notes}</p></>}
     </section>
   )

@@ -2,8 +2,9 @@ import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut, 
 import { useCallback, useEffect, useState } from 'react'
 import { BridgeBoard } from './BridgeBoard'
 import { Characters } from './Characters'
-import { CombatPage, CombatStrip, EncounterProvider } from './Encounter'
-import type { Encounter } from './rules/encounter'
+import { CombatPage, type Focus } from './CombatPage'
+import { CombatStrip, EncounterProvider } from './Encounter'
+import { type Encounter, type Person, turnKey } from './rules/encounter'
 import { GMPanel } from './GMPanel'
 import { Logistics } from './Logistics'
 import { Npcs, Squad } from './Npcs'
@@ -80,11 +81,19 @@ function Console({ user }: { user: User }) {
   const [sheetStart, setSheetStart] = useState<string | null>(null)
   const sheetStarted = useCallback(() => setSheetStart(null), [])
 
+  // In a fight, a name shows that person on the Combat page; "Full" opens their own page.
+  const [focus, setFocus] = useState<Focus | null>(null)
+  const show = (person: Person) => { if (enc) { setFocus({ person, turn: turnKey(enc) }); setView('combat') } }
+  const full = (p: Person) => {
+    setVisit((n) => n + 1)
+    if (p.kind === 'character') { setSheetStart(p.id); setView('characters') } else if (isGM) { setNpcOpen(p.id); setView('npcs') } else setView('squad')
+  }
+
   const lent = isGM ? [] : Object.values(npcs ?? {})
   const views: View[] = [...(shipOn ? ['bridge', 'station', 'roster', 'logistics'] as View[] : []), 'characters', ...(isGM || enc ? ['combat'] as View[] : []), ...(isGM ? ['obligation', 'npcs'] as View[] : lent.length ? ['squad'] as View[] : []), 'notes', 'threads', ...(isGM && shipOn ? ['gm'] as View[] : [])]
   const phone = usePhone()
   // The pages each person uses most get a tab on phones; the rest go under More.
-  const main = (isGM ? GM_TABS : PLAYER_TABS).filter((v) => views.includes(v))
+  const main = (isGM ? GM_TABS : enc ? FIGHT_TABS : PLAYER_TABS).filter((v) => views.includes(v)).slice(0, 4)
   const current: View = view && views.includes(view) ? view : phone ? main[0] ?? views[0] : views[0]
 
   if (member === undefined) return <Splash>Checking clearance…</Splash>
@@ -93,7 +102,7 @@ function Console({ user }: { user: User }) {
   return (
     <RollTable email={email} player={member.name} isGM={isGM} players={Object.values(members ?? {}).filter((m) => m.role === 'player').length}>
     <EncounterProvider enc={enc} isGM={isGM} player={member.name} email={email} npcs={npcs} bios={bios ?? {}} cards={npcCards ?? {}}
-      go={(p) => { setVisit((n) => n + 1); if (p.kind === 'character') { setSheetStart(p.id); setView('characters') } else if (isGM) { setNpcOpen(p.id); setView('npcs') } else setView('squad') }}>
+      go={show}>
     <div className={`app ${phone ? 'phone' : ''}`}>
       <header className="topbar">
         <div className="brand">{phone && shipOn && ship ? ship.name : <>{campaign?.name ?? 'Campaign'} {shipOn && ship && <span>// {ship.name}</span>}</>}</div>
@@ -120,11 +129,11 @@ function Console({ user }: { user: User }) {
       <DestinyCall />
       {enc && <CombatStrip enc={enc} isGM={isGM} player={member.name} email={email} bios={bios ?? {}} lent={isGM ? {} : npcs ?? {}} onOpen={current === 'combat' ? null : () => setView('combat')} />}
       {obligationOn && obligation?.session && <div className="gm-message" role="status"><b>Obligation:</b> {obligation.session}</div>}
-      {lent.length > 0 && current !== 'squad' && <div className="gm-message lent"><span>The GM has put you in charge of <b>{lent.map((n) => n.name).join(', ')}</b>.</span> <button onClick={() => setView('squad')}>Open</button></div>}
+      {lent.length > 0 && current !== 'squad' && !(enc && current === 'combat') && <div className="gm-message lent"><span>The GM has put you in charge of <b>{lent.map((n) => n.name).join(', ')}</b>.</span> <button onClick={() => setView('squad')}>Open</button></div>}
       {campaign === undefined ? <p className="loading">Loading campaign…</p>
         : current === 'threads' ? <Threads threads={threads ?? {}} picks={picks ?? {}} members={members} email={email} isGM={isGM} who={member.name} />
         : current === 'characters' ? <Characters key={visit} start={sheetStart} onStarted={sheetStarted} bios={bios} npcCards={npcCards ?? {}} members={members} email={email} isGM={isGM} who={member.name} obligation={{ on: obligationOn, locked: obligationOn && !!obligation?.locked }} />
-        : current === 'combat' ? <CombatPage enc={enc} isGM={isGM} who={member.name} email={email} npcs={npcs ?? {}} bios={bios ?? {}} members={members ?? {}} onStatblock={(id) => { setNpcOpen(id); setView('npcs') }} />
+        : current === 'combat' ? <CombatPage enc={enc} isGM={isGM} who={member.name} email={email} npcs={npcs ?? {}} bios={bios ?? {}} members={members ?? {}} focus={focus} onShow={show} onFull={full} />
         : current === 'notes' ? <NotesPage email={email} isGM={isGM} who={member.name} members={members} />
         : current === 'obligation' && isGM ? (bios ? <ObligationPage bios={bios} on={obligationOn} email={email} who={member.name} /> : <p className="loading">Loading characters…</p>)
         : current === 'npcs' && isGM ? (npcs ? <Npcs key={`${npcOpen} ${visit}`} first={npcOpen} npcs={npcs} members={members ?? {}} start={npcStart} onStarted={npcStarted} /> : <p className="loading">Loading NPCs…</p>)
@@ -172,6 +181,8 @@ type View = 'bridge' | 'station' | 'roster' | 'logistics' | 'characters' | 'comb
 const VIEW_LABEL: Record<View, string> = { bridge: 'Bridge', station: 'My station', roster: 'Crew roster', logistics: 'Logistics & brig', characters: 'Characters', combat: 'Combat', obligation: 'Obligation', npcs: 'NPCs', squad: 'My squad', notes: 'Notes', threads: 'Downtime threads', gm: 'GM control' }
 const SHORT_LABEL: Partial<Record<View, string>> = { characters: 'Character', station: 'Station', squad: 'Squad', gm: 'GM' }
 const PLAYER_TABS: View[] = ['characters', 'station', 'bridge', 'squad']
+// During a fight, Combat takes a tab and the rest move along to More.
+const FIGHT_TABS: View[] = ['characters', 'combat', 'station', 'squad', 'bridge']
 const GM_TABS: View[] = ['gm', 'combat', 'npcs', 'bridge']
 const ALL_VIEWS = Object.keys(VIEW_LABEL)
 

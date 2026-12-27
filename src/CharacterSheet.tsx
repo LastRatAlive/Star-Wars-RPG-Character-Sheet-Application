@@ -16,6 +16,7 @@ import { addGear, toWeapon } from './rules/catalog'
 import { Injuries } from './Crits'
 import { charsNow } from './rules/crits'
 import { Drives } from './Drives'
+import { Fold } from './Fold'
 import { NotesPage, PlayerNotes } from './Notes'
 import { SheetObligation } from './Obligation'
 import { TalentTree } from './TalentTree'
@@ -204,10 +205,9 @@ function Requests({ locked, id, sheet, data, index, isGM, who, run }: { locked: 
   )
 }
 
-function Actions({ id, name, sheet, data, run }: { id: string; name: string; sheet: Sheet; data: GameData; run: Run }) {
+function Attacks({ name, sheet, data }: { name: string; sheet: Sheet; data: GameData }) {
   const { attack } = useEncounter()
   const damage = (w: Weapon) => (w.damage === null ? undefined : w.damage + (w.addBrawn ? charsNow(sheet.chars, sheet.crits).BR : 0))
-  const active = talentRanks(sheet, data.specs).filter((t) => t.cell.type !== 'Passive')
   return (
     <>
       <h3>Attacks</h3>
@@ -220,6 +220,44 @@ function Actions({ id, name, sheet, data, run }: { id: string; name: string; she
             <td className="act-cell"><button className="primary" disabled={!data.skills[w.skill]} title={data.skills[w.skill] ? '' : 'Choose its skill under Equipment first'} onClick={() => attack({ who: name, weapon: w, dice: skillDice(sheet, w.skill, data), damage: damage(w), at: 'foe', lethal: talentRanks(sheet, data.specs).find((t) => t.cell.name === 'Lethal Blows')?.ranks })}>Attack</button></td></tr>
         ))}</tbody>
       </table>}
+    </>
+  )
+}
+
+// One character in a fight: health, weapons, and the skills they have.
+export function CharacterTurn({ id, name, sheet, run, onFull }: { id: string; name: string; sheet: Sheet; run: Run; onFull: () => void }) {
+  const { data, error } = useGameData(sheet)
+  const phone = usePhone()
+  const rollFor = useRoll()
+  const stats = useMemo(() => data && derive(sheet, data.specs), [sheet, data])
+  if (error) return <section className="panel"><p className="bad-text">Couldn't load the rules data: {error}</p></section>
+  if (!data || !stats || sheet.specs.some((s) => !data.specs[s.key])) return <section className="panel"><p className="muted">Loading {name}…</p></section>
+  const wounds = <Tracker label="Wounds" now={sheet.wounds} max={stats.wounds} over="Incapacitated" onBump={(d) => run(act.bump(id, 'wounds', d))} />
+  const strain = <Tracker label="Strain" now={sheet.strain} max={stats.strain} over="Incapacitated" onBump={(d) => run(act.bump(id, 'strain', d))} />
+  const byName = Object.entries(data.skills).sort(([, a], [, b]) => a.name.localeCompare(b.name))
+  const roll = (key: string) => rollFor(name, data.skills[key].name, skillDice(sheet, key, data))
+  return (
+    <section className="panel">
+      <h2>{name}<button onClick={onFull}>Full sheet</button></h2>
+      {phone ? <><div className="vitals-bar">{wounds}<Stat label="Soak" stat={stats.soak} />{strain}</div><p className="muted small">Melee defense {stats.meleeDefense.value} · Ranged defense {stats.rangedDefense.value}</p></>
+        : <div className="trackers">{wounds}{strain}<Stat label="Soak" stat={stats.soak} /><div className="tracker"><span>Defense M / R</span><b>{stats.meleeDefense.value} / {stats.rangedDefense.value}</b></div></div>}
+      <Attacks name={name} sheet={sheet} data={data} />
+      <Fold title="Skills"><div className="npc-skills">{byName.filter(([k]) => (sheet.skills[k] ?? 0) > 0).map(([k, s]) => (
+        <div key={k} className="skill"><button className="skill-roll" title={`Roll ${s.name}`} onClick={() => roll(k)}>{s.name}</button><span className="rank">{sheet.skills[k]}</span><DicePool dice={skillDice(sheet, k, data)} /></div>
+      ))}</div>
+      <label className="row">Any other skill <select value="" onChange={(e) => e.target.value && roll(e.target.value)}>
+        <option value="">Choose one to roll</option>{byName.filter(([k]) => !((sheet.skills[k] ?? 0) > 0)).map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}</select></label></Fold>
+      <details open={sheet.crits.some((c) => !c.healed)}><summary>Injuries</summary>
+        <Injuries who={name} list={sheet.crits} durable={talentRanks(sheet, data.specs).find((t) => t.cell.name === 'Durable')?.ranks} run={run} onChange={(fn, strain) => act.changeInjuries(id, fn, strain)} /></details>
+    </section>
+  )
+}
+
+function Actions({ id, name, sheet, data, run }: { id: string; name: string; sheet: Sheet; data: GameData; run: Run }) {
+  const active = talentRanks(sheet, data.specs).filter((t) => t.cell.type !== 'Passive')
+  return (
+    <>
+      <Attacks name={name} sheet={sheet} data={data} />
       {(sheet.abilities ?? []).length > 0 && <h3>Species abilities</h3>}
       {(sheet.abilities ?? []).map((a) => <p key={a.name} className="talent-line"><b>{a.name}</b> {a.text}</p>)}
       {(sheet.signatures ?? []).length > 0 && <h3>Signature abilities</h3>}

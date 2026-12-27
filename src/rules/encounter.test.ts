@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CritRow } from './crits'
-import { against, bandsFor, condition, critTriggers, currentSlot, type Encounter, foeFrom, type Hit, hitNpc, hitPc, newEncounter, nextEncounterRound, pastRange, qualities, slots, takeBack, upgradeDifficulty, personFor } from './encounter'
+import { against, bandsFor, condition, critTriggers, currentSlot, type Encounter, foeFrom, type Hit, hitNpc, hitPc, newEncounter, nextEncounterRound, pastRange, qualities, slots, takeBack, upgradeDifficulty, personFor, turnKey } from './encounter'
 import { newNpc, type Npc, type NpcKind, standing } from './npc'
 import { tally } from './roller'
 
@@ -87,6 +87,12 @@ describe('applying a hit', () => {
 })
 
 describe('whose turn it is', () => {
+  it('knows when the turn has moved on', () => {
+    const e = { ...newEncounter('e', { f: foe(2, 0), g: foe(1, 0) }) }
+    expect(turnKey(e)).toBe(turnKey({ ...e, init: { late: { who: 'Zed', s: 0, a: 0 } } }))
+    expect(turnKey(e)).not.toBe(turnKey({ ...e, foeTurns: { f: true } }))
+    expect(turnKey(e)).not.toBe(turnKey({ ...e, round: 2 }))
+  })
   it('finds the character or lent NPC behind a name', () => {
     const bios = { a: { name: 'Ada' } }, npcs = { x: { name: 'Guard', player: '' }, y: { name: 'Guard', player: 'p@test.example' } }
     expect(personFor('Ada', bios, npcs)).toEqual({ kind: 'character', id: 'a' })
