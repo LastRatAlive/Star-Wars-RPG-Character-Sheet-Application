@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react'
 import * as act from './actions'
-import type { CrewMember, Department, DutyStatus } from './model'
+import type { Bio, CrewMember, Department, DutyStatus } from './model'
+import type { Npc } from './rules/npc'
 
 const STATUSES: DutyStatus[] = ['ACTIVE / ON DUTY', 'WOUNDED', 'KIA', 'SWAPPED']
 
 // Everyone aboard, grouped by team. Players read it; only the GM changes Duty Status.
-export function Roster({ crew, departments, isGM, who }: {
+export function Roster({ crew, departments, isGM, who, npcs, bios, onStatblock }: {
   crew: Record<string, CrewMember>; departments: Record<string, Department>; isGM: boolean; who: string
+  npcs: Record<string, Npc>; bios: Record<string, Bio>; onStatblock: (c: CrewMember) => void
 }) {
   const [filter, setFilter] = useState('')
   const [error, setError] = useState('')
@@ -20,6 +22,10 @@ export function Roster({ crew, departments, isGM, who }: {
     for (const list of Object.values(out)) list.sort((a, b) => a.serviceId.localeCompare(b.serviceId))
     return Object.entries(out).sort(([a], [b]) => (a === 'Officers' ? -1 : b === 'Officers' ? 1 : a.localeCompare(b)))
   }, [crew, departments, filter])
+
+  const have = new Set(Object.values(npcs).map((n) => n.crewId))
+  // Player characters are on the roster too, but they already have full sheets.
+  const isPlayer = (c: CrewMember) => Object.values(bios).some((b) => c.name.includes(b.name))
 
   return (
     <div className="board">
@@ -39,6 +45,7 @@ export function Roster({ crew, departments, isGM, who }: {
                           {STATUSES.map((s) => <option key={s}>{s}</option>)}
                         </select>
                       : <em className={c.dutyStatus === 'ACTIVE / ON DUTY' ? 'ok-text' : 'bad-text'}>{c.dutyStatus}</em>}</td>
+                    {isGM && <td>{!isPlayer(c) && <button onClick={() => onStatblock(c)}>{have.has(c.serviceId) ? 'Open statblock' : 'Give a statblock'}</button>}</td>}
                   </tr>
                 ))}
               </tbody>

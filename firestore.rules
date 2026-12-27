@@ -128,6 +128,24 @@ service cloud.firestore {
         allow write: if isMember() && ownsSheet(id);
       }
 
+      // NPC statblocks are the GM's, except one lent to a player to run in a fight: that
+      // player can read it and track its damage. GM notes are kept in /gm instead and are
+      // refused here, so a lent statblock can't carry them. Sharing an NPC with everyone
+      // writes a public card with only its name, role and a line or two.
+      match /npcs/{id} {
+        allow read: if isGM() || (isMember() && resource.data.player == email());
+        allow create, update: if isGM() && !('notes' in request.resource.data);
+        allow delete: if isGM();
+        allow update: if isMember() && resource.data.player == email()
+          && changesOnly(['taken', 'strainTaken'])
+          && request.resource.data.taken is int && request.resource.data.taken >= 0
+          && request.resource.data.strainTaken is int && request.resource.data.strainTaken >= 0;
+      }
+      match /npcBios/{id} {
+        allow read: if isMember();
+        allow write: if isGM();
+      }
+
       // Rules reference: skills, careers and talent trees.
       match /gamedata/{id} {
         allow read: if isMember();

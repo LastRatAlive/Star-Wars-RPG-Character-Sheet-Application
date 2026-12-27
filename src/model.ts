@@ -167,3 +167,6 @@ export interface Bio {
   name: string; rank: string; species: string; career: string; specs: string[]
   appearance: string; background: string; order: number
 }
+
+// What players see of an NPC the GM has shared.
+export interface NpcCard { name: string; role: string; blurb: string }

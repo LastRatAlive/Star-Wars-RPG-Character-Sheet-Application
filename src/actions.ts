@@ -189,7 +189,7 @@ export async function changeThread(who: string, id: string, fn: (t: import('./mo
 }
 
 // Backups: the GM downloads the whole campaign, GM records included, as one JSON file.
-const BACKUP_PARTS = ['members', 'ship', 'departments', 'crew', 'craft', 'logistics', 'cargo', 'captives', 'threads', 'picks', 'messages', 'log']
+const BACKUP_PARTS = ['members', 'ship', 'departments', 'crew', 'craft', 'logistics', 'cargo', 'captives', 'threads', 'picks', 'messages', 'log', 'characters', 'sheets', 'notes', 'npcs', 'npcBios']
 
 export async function downloadBackup(campaignName: string) {
   const out: Record<string, Record<string, unknown>> = {}
@@ -261,3 +261,49 @@ export async function awardXp(who: string, id: string, amount: number) {
 
 export const assignPlayer = (who: string, id: string, email: string) =>
   updateDoc(sheetRef(id), { owner: email }).then(() => log(who, `${id}: sheet ${email ? 'given to a player' : 'unassigned'}`))
+
+// NPC statblocks. Only the GM can read them. Sharing one writes a separate public card with
+// just the name, role and blurb, so nothing else can reach a player.
+type NpcT = import('./rules/npc').Npc
+const npcNote = (id: string) => doc(db, at(`gm/npcNotes/list/${id}`))
+export async function saveNpc(id: string, n: NpcT, notes: string) {
+  const batch = writeBatch(db)
+  batch.set(doc(db, at(`npcs/${id}`)), n)
+  if (notes.trim()) batch.set(npcNote(id), { text: notes })
+  else batch.delete(npcNote(id))
+  const card = doc(db, at(`npcBios/${id}`))
+  if (n.shared) batch.set(card, { name: n.name, role: n.role, blurb: n.blurb })
+  else batch.delete(card)
+  await batch.commit()
+}
+export async function removeNpc(id: string) {
+  const batch = writeBatch(db)
+  batch.delete(doc(db, at(`npcs/${id}`)))
+  batch.delete(npcNote(id))
+  batch.delete(doc(db, at(`npcBios/${id}`)))
+  await batch.commit()
+}
+export const hurtNpc = (id: string, wounds: number, strain: number) =>
+  runTransaction(db, async (tx) => {
+    const { hurt } = await import('./rules/npc')
+    const ref = doc(db, at(`npcs/${id}`))
+    const next = hurt((await tx.get(ref)).data() as NpcT, wounds, strain)
+    tx.update(ref, { taken: next.taken, strainTaken: next.strainTaken })
+  })
+// Lending: one player runs the NPC until the GM takes it back.
+export const lendNpc = (id: string, email: string) => updateDoc(doc(db, at(`npcs/${id}`)), { player: email })
+export async function handOut(copies: NpcT[]) {
+  const batch = writeBatch(db)
+  for (const n of copies) batch.set(doc(collection(db, at('npcs'))), n)
+  await batch.commit()
+}
+// Handed-out copies are deleted; lent originals come back as they are, wounds and all.
+export async function takeBackNpcs(npcs: Record<string, NpcT>) {
+  const batch = writeBatch(db)
+  for (const [id, n] of Object.entries(npcs)) {
+    if (n.temp) batch.delete(doc(db, at(`npcs/${id}`)))
+    else if (n.player) batch.update(doc(db, at(`npcs/${id}`)), { player: '' })
+  }
+  await batch.commit()
+}
+export const healNpc = (id: string) => updateDoc(doc(db, at(`npcs/${id}`)), { taken: 0, strainTaken: 0 })

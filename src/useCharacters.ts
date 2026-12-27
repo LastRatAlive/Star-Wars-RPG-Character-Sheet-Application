@@ -1,8 +1,9 @@
-import { collection, doc, getDoc, onSnapshot, query, where } from 'firebase/firestore'
+import { collection, doc, getDoc, getDocs, onSnapshot, query, where } from 'firebase/firestore'
 import { useEffect, useState } from 'react'
 import { at } from './campaign'
 import { db } from './firebase'
 import type { CareerInfo, GameData, Sheet, SkillInfo, SpecInfo } from './rules/character'
+import type { Npc, NpcTemplate } from './rules/npc'
 
 // The GM gets every sheet. A player asks for only their own; asking for more would be refused.
 export function useSheets(isGM: boolean, email: string) {
@@ -48,4 +49,32 @@ export function useGameData(sheet: Sheet | undefined) {
     return () => { live = false }
   }, [need, ready])
   return { ...state, error }
+}
+
+export function useSkills() {
+  const [skills, setSkills] = useState<Record<string, SkillInfo> | undefined>(undefined)
+  const [error, setError] = useState('')
+  useEffect(() => { load<{ list: Record<string, SkillInfo> }>('skills').then((d) => setSkills(d.list)).catch((e) => setError(e.message)) }, [])
+  return { skills, error }
+}
+
+// The GM's bestiary: a few large records, read only when the GM opens the search.
+let bestiary: Promise<NpcTemplate[]> | undefined
+export function loadBestiary() {
+  bestiary ??= getDocs(collection(db, at('gm/bestiary/parts'))).then((s) => s.docs.flatMap((d) => (d.data() as { list: NpcTemplate[] }).list))
+  bestiary.catch(() => { bestiary = undefined })
+  return bestiary
+}
+
+// The GM gets every NPC; a player gets only those lent to them.
+export function useNpcs(isGM: boolean, email: string, enabled: boolean) {
+  const [data, setData] = useState<Record<string, Npc> | undefined>(undefined)
+  useEffect(() => {
+    if (!enabled) return
+    const all = collection(db, at('npcs'))
+    return onSnapshot(isGM ? all : query(all, where('player', '==', email)), (s) => {
+      setData(Object.fromEntries(s.docs.map((d) => [d.id, d.data() as Npc])))
+    }, () => setData({}))
+  }, [isGM, email, enabled])
+  return data
 }

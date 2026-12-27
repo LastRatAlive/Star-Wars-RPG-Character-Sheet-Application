@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import * as act from './actions'
 import { CharacterSheet } from './CharacterSheet'
-import type { Bio, Member } from './model'
+import type { Bio, Member, NpcCard } from './model'
 import { useSheets } from './useCharacters'
 
 // The party: a public card for each character. A player can open only their own full sheet.
-export function Characters({ bios, members, email, isGM, who }: {
-  bios: Record<string, Bio> | undefined; members: Record<string, Member> | undefined; email: string; isGM: boolean; who: string
+export function Characters({ bios, npcCards, members, email, isGM, who }: {
+  bios: Record<string, Bio> | undefined; npcCards: Record<string, NpcCard>; members: Record<string, Member> | undefined; email: string; isGM: boolean; who: string
 }) {
   const sheets = useSheets(isGM, email)
   const [open, setOpen] = useState<string | null | undefined>(undefined)
@@ -37,6 +37,10 @@ export function Characters({ bios, members, email, isGM, who }: {
             </div>
           </div>
         </section>
+      ))}
+      {Object.keys(npcCards).length > 0 && <h2 className="party-heading">People you know</h2>}
+      {Object.entries(npcCards).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, c]) => (
+        <section key={id} className="panel bio-card"><div className="bio-main"><b>{c.name}</b> <span className="muted">{c.role}</span>{c.blurb && <p>{c.blurb}</p>}</div></section>
       ))}
     </div>
   )

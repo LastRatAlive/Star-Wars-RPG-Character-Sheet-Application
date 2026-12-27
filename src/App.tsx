@@ -1,9 +1,11 @@
 import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signOut, type User } from 'firebase/auth'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { BridgeBoard } from './BridgeBoard'
 import { Characters } from './Characters'
 import { GMPanel } from './GMPanel'
 import { Logistics } from './Logistics'
+import { Npcs, Squad } from './Npcs'
+import { useNpcs } from './useCharacters'
 import { Threads } from './Threads'
 import { Roster } from './Roster'
 import { Station, STATIONS } from './Station'
@@ -11,7 +13,7 @@ import { useCollection, useDoc, useSyncing } from './data'
 import { at, campaignPath } from './campaign'
 import { auth, db, google, useEmulators } from './firebase'
 import { collection, onSnapshot, query, where } from 'firebase/firestore'
-import type { Bio, Campaign, Captive, Craft, CrewMember, Department, Logistics as LogisticsData, Member, Pick, Ship, StationId, Thread } from './model'
+import type { Bio, Campaign, Captive, Craft, CrewMember, Department, Logistics as LogisticsData, Member, NpcCard, Pick, Ship, StationId, Thread } from './model'
 import type { CargoItem } from './rules/logistics'
 import './App.css'
 
@@ -47,6 +49,8 @@ function Console({ user }: { user: User }) {
   const threads = useThreads(isGM, ok)
   const picks = useCollection<Pick>(at('picks'), ok)
   const bios = useCollection<Bio>(at('characters'), ok)
+  const npcs = useNpcs(isGM, email, ok)
+  const npcCards = useCollection<NpcCard>(at('npcBios'), ok)
   const members = useCollection<Member>(at('members'), ok && isGM)
   const syncing = useSyncing(campaignPath, ok)
   const message = useDoc<{ text: string }>(at(`messages/${email || '_'}`), ok && member?.role === 'player')
@@ -54,7 +58,11 @@ function Console({ user }: { user: User }) {
   const [view, setView] = useHashView()
   const [gmStation, setGmStation] = useState<StationId>('gunnery')
 
-  const views: View[] = [...(shipOn ? ['bridge', 'station', 'roster', 'logistics'] as View[] : []), 'characters', 'threads', ...(isGM && shipOn ? ['gm'] as View[] : [])]
+  const [npcStart, setNpcStart] = useState<CrewMember | null>(null)
+  const npcStarted = useCallback(() => setNpcStart(null), [])
+
+  const lent = isGM ? [] : Object.values(npcs ?? {})
+  const views: View[] = [...(shipOn ? ['bridge', 'station', 'roster', 'logistics'] as View[] : []), 'characters', ...(isGM ? ['npcs'] as View[] : lent.length ? ['squad'] as View[] : []), 'threads', ...(isGM && shipOn ? ['gm'] as View[] : [])]
   const current: View = views.includes(view) ? view : views[0]
 
   if (member === undefined) return <Splash>Checking clearance…</Splash>
@@ -83,14 +91,18 @@ function Console({ user }: { user: User }) {
         )}
       </nav>
       {message?.text && <div className="gm-message"><b>Message from the GM:</b> {message.text}</div>}
+      {lent.length > 0 && current !== 'squad' && <div className="gm-message">The GM has put you in charge of <b>{lent.map((n) => n.name).join(', ')}</b>. <button onClick={() => setView('squad')}>Open</button></div>}
       {campaign === undefined ? <p className="loading">Loading campaign…</p>
         : current === 'threads' ? <Threads threads={threads ?? {}} picks={picks ?? {}} members={members} email={email} isGM={isGM} who={member.name} />
-        : current === 'characters' ? <Characters bios={bios} members={members} email={email} isGM={isGM} who={member.name} />
+        : current === 'characters' ? <Characters bios={bios} npcCards={npcCards ?? {}} members={members} email={email} isGM={isGM} who={member.name} />
+        : current === 'npcs' && isGM ? (npcs ? <Npcs npcs={npcs} members={members ?? {}} start={npcStart} onStarted={npcStarted} /> : <p className="loading">Loading NPCs…</p>)
+        : current === 'squad' ? <Squad npcs={npcs ?? {}} />
         : !shipOn ? <p className="loading">This campaign has no ship module switched on.</p>
         : current === 'logistics' ? <Logistics logistics={logistics} cargo={cargo ?? {}} captives={captives ?? {}} isGM={isGM} who={member.name} />
         : !(ship && departments && crew && craft) ? <p className="loading">{ship === null ? 'No ship data yet.' : 'Loading ship status…'}</p>
         : current === 'gm' && isGM ? <GMPanel ship={ship} departments={departments} crew={crew} craft={craft} who={member.name} />
-        : current === 'roster' ? <Roster crew={crew} departments={departments} isGM={member.role === 'gm'} who={member.name} />
+        : current === 'roster' ? <Roster crew={crew} departments={departments} isGM={isGM} who={member.name}
+            npcs={npcs ?? {}} bios={bios ?? {}} onStatblock={(c) => { setNpcStart(c); setView('npcs') }} />
         : current === 'station' ? (member.role === 'gm' || member.station
             ? <Station station={member.role === 'gm' ? gmStation : member.station!} ship={ship} departments={departments} crew={crew} canAct />
             : <p className="loading">You don't have a station yet. Ask the GM to assign one.</p>)
@@ -114,8 +126,8 @@ function TestLogins() {
   )
 }
 
-type View = 'bridge' | 'station' | 'roster' | 'logistics' | 'characters' | 'threads' | 'gm'
-const VIEW_LABEL: Record<View, string> = { bridge: 'Bridge', station: 'My station', roster: 'Crew roster', logistics: 'Logistics & brig', characters: 'Characters', threads: 'Downtime threads', gm: 'GM control' }
+type View = 'bridge' | 'station' | 'roster' | 'logistics' | 'characters' | 'npcs' | 'squad' | 'threads' | 'gm'
+const VIEW_LABEL: Record<View, string> = { bridge: 'Bridge', station: 'My station', roster: 'Crew roster', logistics: 'Logistics & brig', characters: 'Characters', npcs: 'NPCs', squad: 'My squad', threads: 'Downtime threads', gm: 'GM control' }
 const ALL_VIEWS = Object.keys(VIEW_LABEL)
 
 // Players may only read OPEN and RESOLVED threads, so they ask for just those;

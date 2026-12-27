@@ -144,3 +144,9 @@ label.column { margin-top: 0.8rem; }
 .tabs, .topbar, .who { flex-wrap: wrap; }
 .sheet > *, .party > * { min-width: 0; } .party { grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); }
 @media (max-width: 600px) { .sheet, .party, .board { padding-left: 0.7rem; padding-right: 0.7rem; } .topbar { position: static; gap: 0.5rem; } }
+
+.npc-row { display: flex; justify-content: space-between; gap: 0.6rem; width: 100%; text-align: left; background: none; border-color: transparent; border-bottom: 1px solid #18212c; border-radius: 0; }
+.npc-row.active { border-color: var(--accent); color: var(--accent); } .npc-row small { white-space: nowrap; }
+.npcs .chars, .npcs .trackers { margin: 0.6rem 0; } .npc-skills { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); column-gap: 1.2rem; }
+.wide-input { width: 100%; box-sizing: border-box; } .grow { flex: 1; min-width: 0; } .pre { white-space: pre-wrap; } .party-heading { grid-column: 1 / -1; margin: 0.6rem 0 0; }
+.npcs td + td { white-space: nowrap; } .npcs .panel { scroll-margin-top: 4.5rem; }

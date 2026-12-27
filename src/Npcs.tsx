@@ -1,0 +1,261 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import * as act from './actions'
+import { DicePool, type RollIt, useDiceTray } from './DiceTray'
+import { CHARACTERISTICS, type CharKey, type SkillInfo, type Weapon } from './rules/character'
+import { handout, maxWounds, newNpc, npcDice, npcRank, standing, type Npc, type NpcKind, type NpcTemplate } from './rules/npc'
+import { loadBestiary, useSkills } from './useCharacters'
+import { BLANK_WEAPON, WeaponForm } from './WeaponForm'
+import { useCollection } from './data'
+import { at } from './campaign'
+import type { CrewMember, Member } from './model'
+
+const KINDS: Record<NpcKind, string> = { minion: 'Minions', rival: 'Rival', nemesis: 'Nemesis' }
+const newId = () => Math.random().toString(36).slice(2, 12)
+type Editing = { id: string; npc: Npc; notes: string; isNew: boolean }
+
+// The GM's NPCs. Players can't load these, apart from any lent to them (see Squad below).
+// `start` opens a crew member's statblock, or begins one, when the GM arrives from the roster.
+export function Npcs({ npcs, members, start, onStarted }: { npcs: Record<string, Npc>; members: Record<string, Member>; start: CrewMember | null; onStarted: () => void }) {
+  const { skills, error: skillError } = useSkills()
+  const { rollIt, tray } = useDiceTray(true)
+  const notes = useCollection<{ text: string }>(at('gm/npcNotes/list'))
+  const players = Object.entries(members).filter(([, m]) => m.role === 'player')
+  const lent = Object.values(npcs).filter((n) => n.player || n.temp).length
+  const [open, setOpen] = useState<string | null>(null)
+  const [editing, setEditing] = useState<Editing | null>(null)
+  const [picking, setPicking] = useState<Partial<Npc> | null>(null)
+  const [filter, setFilter] = useState('')
+  const [error, setError] = useState('')
+  const run = (p: Promise<unknown>) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }
+
+  useEffect(() => {
+    if (!start) return
+    const found = Object.entries(npcs).find(([, n]) => n.crewId === start.serviceId)
+    setEditing(null); setFilter('')
+    if (found) { setOpen(found[0]); setPicking(null) }
+    else setPicking({ name: start.name, role: start.role, crewId: start.serviceId, group: 'Crew', count: 1 })
+    onStarted()
+  }, [start, npcs, onStarted])
+
+  const groups = useMemo(() => {
+    const f = filter.toLowerCase(), out: Record<string, [string, Npc][]> = {}
+    for (const e of Object.entries(npcs)) if (`${e[1].name} ${e[1].role} ${e[1].group}`.toLowerCase().includes(f)) (out[e[1].group || 'Other'] ??= []).push(e)
+    for (const l of Object.values(out)) l.sort(([, a], [, b]) => a.name.localeCompare(b.name))
+    return Object.entries(out).sort(([a], [b]) => a.localeCompare(b))
+  }, [npcs, filter])
+
+  if (skillError) return <p className="loading">Couldn't load the skill list: {skillError}</p>
+  if (!skills || !notes) return <p className="loading">Loading NPCs…</p>
+  const shown = open ? npcs[open] : undefined
+
+  return (
+    <div className="sheet npcs">
+      {error && <div className="panel error-bar">{error}</div>}
+      <div className="sheet-cols">
+        <section className="panel">
+          <h2>NPCs <button className="primary" onClick={() => { setEditing(null); setPicking({}) }}>New NPC</button></h2>
+          <input className="wide-input" placeholder="Search name, role or group" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          {lent > 0 && <p className="row wrap"><span className="warn-text">{lent} with players</span><button title="Deletes handed-out copies. NPCs you lent directly come back with their wounds." onClick={() => run(act.takeBackNpcs(npcs))}>Take all back</button></p>}
+          {groups.length === 0 && <p className="muted">No NPCs found.</p>}
+          {groups.map(([g, list]) => (
+            <div key={g}>
+              <h3>{g}</h3>
+              {list.map(([id, n]) => (
+                <button key={id} className={`npc-row ${open === id && !editing && !picking ? 'active' : ''}`} onClick={() => { setOpen(id); setEditing(null); setPicking(null) }}>
+                  <span>{n.name} <small className="muted inline">{n.role}</small></span>
+                  <small className={standing(n) ? 'muted inline' : 'bad-text'}>{!standing(n) ? 'Down' : n.kind === 'minion' ? `${standing(n)}/${n.count}` : KINDS[n.kind]}{n.player ? ` · ${members[n.player]?.name ?? n.player}` : ''}{n.shared ? ' · shared' : ''}</small>
+                </button>
+              ))}
+            </div>
+          ))}
+        </section>
+        <div className="sheet-right">
+          {picking ? <Picker over={picking} onCancel={() => setPicking(null)} onPick={(npc) => { setPicking(null); setEditing({ id: newId(), npc, notes: '', isNew: true }) }} />
+            : editing ? <Editor value={editing} skills={skills} groups={[...new Set(Object.values(npcs).map((n) => n.group))]} onCancel={() => setEditing(null)}
+                onSave={(n, text) => {
+                  // Keep any damage dealt while the form was open.
+                  const live = npcs[editing.id]
+                  run(act.saveNpc(editing.id, live ? { ...n, taken: live.taken, strainTaken: live.strainTaken, player: live.player } : n, text).then(() => { setOpen(editing.id); setEditing(null) }))
+                }} />
+            : shown && open ? <>
+                <Statblock key={open} id={open} n={shown} skills={skills} rollIt={rollIt} run={run}
+                  gm={{ players, notes: notes[open]?.text ?? '',
+                  onEdit: () => setEditing({ id: open, npc: structuredClone(shown), notes: notes[open]?.text ?? '', isNew: false }),
+                  onCopy: () => setEditing({ id: newId(), npc: { ...structuredClone(shown), name: `${shown.name} (copy)`, crewId: '', taken: 0, strainTaken: 0, shared: false, player: '', temp: false }, notes: notes[open]?.text ?? '', isNew: true }),
+                  onDelete: () => run(act.removeNpc(open).then(() => setOpen(null))) }} />
+                {tray}
+              </>
+            : <section className="panel"><p className="muted">Choose an NPC, or add one from the bestiary.</p></section>}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// Start from a bestiary entry, or from a blank statblock.
+function Picker({ over, onPick, onCancel }: { over: Partial<Npc>; onPick: (n: Npc) => void; onCancel: () => void }) {
+  const [list, setList] = useState<NpcTemplate[] | null>(null)
+  const [error, setError] = useState('')
+  const [q, setQ] = useState('')
+  const [kind, setKind] = useState<NpcKind | ''>('')
+  useEffect(() => { loadBestiary().then(setList).catch((e) => setError(e.message)) }, [])
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+  const found = (list ?? []).filter((t) => (!kind || t.kind === kind) && words.every((w) => t.name.toLowerCase().includes(w)))
+  return (
+    <section className="panel">
+      <h2>{over.name ? `Statblock for ${over.name}` : 'New NPC'} <button onClick={onCancel}>Cancel</button></h2>
+      <div className="row wrap">
+        <input autoFocus placeholder="Search the bestiary, e.g. naval officer" value={q} onChange={(e) => setQ(e.target.value)} />
+        <select aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value as NpcKind | '')}><option value="">Any kind</option>{Object.entries(KINDS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+        <button onClick={() => onPick(newNpc(undefined, over))}>Start blank</button>
+      </div>
+      {error ? <p className="bad-text">Couldn't load the bestiary: {error}</p> : !list ? <p className="muted">Loading the bestiary…</p> : <p className="muted">{found.length} found{found.length > 40 ? ', showing the first 40' : ''}</p>}
+      {found.slice(0, 40).map((t, i) => (
+        <button key={i} className="npc-row" onClick={() => onPick(newNpc(t, over.name ? { ...over, gear: t.gear } : over))}>
+          <span>{t.name}</span><small className="muted inline">{KINDS[t.kind]} · {Object.values(t.chars).join('/')} · soak {t.soak} · wounds {t.wounds}</small>
+        </button>
+      ))}
+    </section>
+  )
+}
+
+// What a player sees: the NPCs lent to them, ready to roll and take damage.
+export function Squad({ npcs }: { npcs: Record<string, Npc> }) {
+  const { skills, error: skillError } = useSkills()
+  const { rollIt, tray } = useDiceTray(true)
+  const [error, setError] = useState('')
+  const run = (p: Promise<unknown>) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }
+  if (skillError) return <p className="loading">Couldn't load the skill list: {skillError}</p>
+  if (!skills) return <p className="loading">Loading your squad…</p>
+  return (
+    <div className="sheet npcs squad">
+      {error && <div className="panel error-bar">{error}</div>}
+      {tray}
+      {Object.entries(npcs).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, n]) => <Statblock key={id} id={id} n={n} skills={skills} rollIt={rollIt} run={run} />)}
+    </div>
+  )
+}
+
+interface GmTools { players: [string, Member][]; notes: string; onEdit: () => void; onCopy: () => void; onDelete: () => void }
+
+// One player runs this NPC, or several each get a fresh copy for the scene.
+function Lend({ id, n, players, run }: { id: string; n: Npc; players: [string, Member][]; run: (p: Promise<unknown>) => void }) {
+  const [chosen, setChosen] = useState<string[] | null>(null)
+  if (players.length === 0) return <p className="muted">Once players are on the crew list, you can lend them this NPC to run.</p>
+  return (
+    <div className="row wrap">
+      <label>Played by <select value={n.player} onChange={(e) => run(act.lendNpc(id, e.target.value))}><option value="">You (GM)</option>{players.map(([e, m]) => <option key={e} value={e}>{m.name}</option>)}</select></label>
+      {!chosen ? <button onClick={() => setChosen([])}>Hand out copies…</button> : <>
+        {players.map(([e, m]) => <label key={e}><input type="checkbox" checked={chosen.includes(e)} onChange={(x) => setChosen(x.target.checked ? [...chosen, e] : chosen.filter((c) => c !== e))} /> {m.name}</label>)}
+        <button className="primary" disabled={!chosen.length} onClick={() => { run(act.handOut(players.filter(([e]) => chosen.includes(e)).map(([e, m]) => handout(n, e, m.name)))); setChosen(null) }}>Give each a copy</button>
+        <button onClick={() => setChosen(null)}>Cancel</button></>}
+    </div>
+  )
+}
+
+function Statblock({ id, n, skills, rollIt, run, gm }: {
+  id: string; n: Npc; skills: Record<string, SkillInfo>; rollIt: RollIt; run: (p: Promise<unknown>) => void; gm?: GmTools
+}) {
+  const [hit, setHit] = useState(5)
+  const [sure, setSure] = useState(false)
+  const top = useRef<HTMLElement>(null)
+  // On a narrow screen the statblock sits below the list, so bring it into view.
+  useEffect(() => { if (gm && window.innerWidth <= 900) top.current?.scrollIntoView() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const up = standing(n), max = maxWounds(n)
+  const damage = (w: Weapon) => (w.damage === null ? undefined : w.damage + (w.addBrawn ? n.chars.BR : 0))
+  const known = Object.keys(n.skills).filter((k) => skills[k]).sort((a, b) => skills[a].name.localeCompare(skills[b].name))
+  return (
+    <section className="panel" ref={top}>
+      <h2>{n.name}
+        {gm && <span className="row tight"><button onClick={gm.onEdit}>Edit</button><button onClick={gm.onCopy}>Copy</button>
+          {sure ? <><button className="bad-text" onClick={gm.onDelete}>Delete for good</button><button onClick={() => setSure(false)}>Keep</button></> : <button onClick={() => setSure(true)}>Delete</button>}</span>}</h2>
+      <p className="muted">{[KINDS[n.kind], n.role, n.group].filter(Boolean).join(' · ')}{!gm ? '' : n.shared ? ' · players can see a card with the name, role and blurb' : ' · hidden from players'}</p>
+      {gm && <Lend id={id} n={n} players={gm.players} run={run} />}
+      <div className="chars">{(Object.keys(CHARACTERISTICS) as CharKey[]).map((k) => <div key={k} className="char"><b>{n.chars[k]}</b><span>{CHARACTERISTICS[k]}</span></div>)}</div>
+      <div className="trackers">
+        <div className="tracker"><span>Soak</span><b>{n.soak}</b></div>
+        <div className="tracker"><span>Defense M / R</span><b>{n.meleeDefense} / {n.rangedDefense}</b></div>
+        <div className="tracker"><span>{n.kind === 'minion' ? `Group wounds (${n.wounds} each)` : 'Wounds'}</span><b>{n.taken} / {max}</b></div>
+        {n.kind === 'nemesis' && <div className="tracker"><span>Strain</span><b>{n.strainTaken} / {n.strain}</b></div>}
+        <div className="tracker"><span>{n.kind === 'minion' ? 'Standing' : 'Status'}</span><b className={up ? '' : 'bad-text'}>{n.kind === 'minion' ? `${up} of ${n.count}` : up ? 'Up' : 'Down'}</b></div>
+      </div>
+      <div className="row wrap">
+        <label>Damage <input type="number" min={0} value={hit} onChange={(e) => setHit(Math.max(0, +e.target.value))} /></label>
+        <button className="primary" disabled={!hit} onClick={() => run(act.hurtNpc(id, Math.max(0, hit - n.soak), 0))}>Hit, less soak ({Math.max(0, hit - n.soak)})</button>
+        <button disabled={!hit} onClick={() => run(act.hurtNpc(id, hit, 0))}>Wounds, no soak</button>
+        <button disabled={!hit} onClick={() => run(act.hurtNpc(id, 0, hit))} title={n.kind === 'nemesis' ? '' : 'Minions and rivals take strain as wounds'}>Strain, no soak</button>
+        <button disabled={!hit || !n.taken} onClick={() => run(act.hurtNpc(id, -hit, 0))}>Heal wounds</button>
+        <button disabled={!n.taken && !n.strainTaken} onClick={() => run(act.healNpc(id))}>Reset</button>
+      </div>
+      <h3>Weapons</h3>
+      {n.weapons.length === 0 && <p className="muted">None listed.</p>}
+      <table><tbody>{n.weapons.map((w, i) => (
+        <tr key={i}><td><b>{w.name}</b><small className="muted">{[skills[w.skill]?.name ?? 'No skill set', w.range, w.qualities].filter(Boolean).join(' · ')}</small></td>
+          <td>{damage(w) ?? '–'} dmg</td><td>crit {w.crit ?? '–'}</td><td><DicePool dice={npcDice(n, w.skill, skills)} /></td>
+          <td><button className="primary" disabled={!skills[w.skill]} onClick={() => rollIt(n.name, w.name, npcDice(n, w.skill, skills), damage(w))}>Attack</button></td></tr>
+      ))}</tbody></table>
+      <h3>Skills</h3>
+      {known.length === 0 && <p className="muted">None listed.</p>}
+      <div className="npc-skills">{known.map((k) => (
+        <div key={k} className="skill"><button className="skill-roll" title={`Roll ${skills[k].name}`} onClick={() => rollIt(n.name, skills[k].name, npcDice(n, k, skills))}>{skills[k].name}</button><span className="rank">{npcRank(n, k)}</span><DicePool dice={npcDice(n, k, skills)} /></div>
+      ))}</div>
+      <label className="row">Any other skill <select value="" onChange={(e) => e.target.value && rollIt(n.name, skills[e.target.value].name, npcDice(n, e.target.value, skills))}>
+        <option value="">Choose one to roll</option>{Object.entries(skills).filter(([k]) => !(k in n.skills)).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}</select></label>
+      {n.talents.length > 0 && <><h3>Talents and abilities</h3><ul className="plain">{n.talents.map((t, i) => <li key={i}><b>{t.name}</b>{t.text && `: ${t.text}`}</li>)}</ul></>}
+      {n.gear && <><h3>Gear</h3><p>{n.gear}</p></>}
+      {gm?.notes && <><h3>GM notes</h3><p className="pre">{gm.notes}</p></>}
+    </section>
+  )
+}
+
+function Editor({ value, skills, groups, onSave, onCancel }: { value: Editing; skills: Record<string, SkillInfo>; groups: string[]; onSave: (n: Npc, notes: string) => void; onCancel: () => void }) {
+  const [n, setN] = useState(value.npc)
+  const [notes, setNotes] = useState(value.notes)
+  const [weapon, setWeapon] = useState<{ at: number; w: Weapon } | null>(null)
+  const set = (p: Partial<Npc>) => setN({ ...n, ...p })
+  const number = (label: string, key: 'soak' | 'wounds' | 'strain' | 'meleeDefense' | 'rangedDefense' | 'count', min = 0) =>
+    <label>{label} <input type="number" min={min} value={n[key]} onChange={(e) => set({ [key]: Math.max(min, Math.floor(+e.target.value)) })} /></label>
+  return (
+    <section className="panel">
+      <h2>{value.isNew ? 'New NPC' : `Edit ${value.npc.name}`}</h2>
+      <div className="form">
+        <label>Name <input value={n.name} onChange={(e) => set({ name: e.target.value })} /></label>
+        <label>Role <input value={n.role} onChange={(e) => set({ role: e.target.value })} /></label>
+        <label>Group <input list="npc-groups" value={n.group} onChange={(e) => set({ group: e.target.value })} /><datalist id="npc-groups">{groups.map((g) => <option key={g} value={g} />)}</datalist></label>
+        <label>Kind <select value={n.kind} onChange={(e) => set({ kind: e.target.value as NpcKind })}>{Object.entries(KINDS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+        {(Object.keys(CHARACTERISTICS) as CharKey[]).map((k) => <label key={k}>{CHARACTERISTICS[k]} <input type="number" min={0} value={n.chars[k]} onChange={(e) => set({ chars: { ...n.chars, [k]: Math.max(0, Math.floor(+e.target.value)) } })} /></label>)}
+        {number('Soak', 'soak')}{number(n.kind === 'minion' ? 'Wounds each' : 'Wounds', 'wounds', 1)}
+        {n.kind === 'nemesis' && number('Strain', 'strain')}{n.kind === 'minion' && number('Minions in group', 'count', 1)}
+        {number('Melee defense', 'meleeDefense')}{number('Ranged defense', 'rangedDefense')}
+      </div>
+      <h3>{n.kind === 'minion' ? 'Group skills' : 'Skills'}</h3>
+      <div className="row wrap">
+        {Object.keys(n.skills).map((k) => (
+          <span key={k} className="stepper">{skills[k]?.name ?? k}
+            {n.kind !== 'minion' && <input type="number" aria-label={`${skills[k]?.name ?? k} rank`} min={0} max={6} value={n.skills[k]} onChange={(e) => set({ skills: { ...n.skills, [k]: Math.min(6, Math.max(0, Math.floor(+e.target.value))) } })} />}
+            <button aria-label={`Remove ${skills[k]?.name ?? k}`} onClick={() => { const rest = { ...n.skills }; delete rest[k]; set({ skills: rest }) }}>✕</button></span>
+        ))}
+        <select aria-label="Add a skill" value="" onChange={(e) => e.target.value && set({ skills: { ...n.skills, [e.target.value]: 1 } })}>
+          <option value="">Add a skill…</option>{Object.entries(skills).filter(([k]) => !(k in n.skills)).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}</select>
+      </div>
+      <h3>Weapons</h3>
+      {n.weapons.map((w, i) => <div key={i} className="row"><span>{w.name}</span><button onClick={() => setWeapon({ at: i, w })}>Edit</button><button onClick={() => { set({ weapons: n.weapons.filter((_, j) => j !== i) }); setWeapon(null) }}>Remove</button></div>)}
+      {weapon ? <WeaponForm value={weapon.w} skills={skills} onChange={(w) => setWeapon({ ...weapon, w })} onCancel={() => setWeapon(null)}
+        onSave={() => { const list = [...n.weapons]; list[weapon.at] = weapon.w; set({ weapons: list }); setWeapon(null) }} />
+        : <button onClick={() => setWeapon({ at: n.weapons.length, w: BLANK_WEAPON })}>Add weapon</button>}
+      <h3>Talents and abilities</h3>
+      {n.talents.map((t, i) => {
+        const put = (p: Partial<typeof t>) => set({ talents: n.talents.map((x, j) => (j === i ? { ...x, ...p } : x)) })
+        return <div key={i} className="row"><input aria-label="Talent name" value={t.name} onChange={(e) => put({ name: e.target.value })} /><input className="grow" aria-label="What it does" placeholder="What it does" value={t.text} onChange={(e) => put({ text: e.target.value })} /><button onClick={() => set({ talents: n.talents.filter((_, j) => j !== i) })}>Remove</button></div>
+      })}
+      <button onClick={() => set({ talents: [...n.talents, { name: '', text: '' }] })}>Add talent</button>
+      <div className="form">
+        <label className="full">Gear <input value={n.gear} onChange={(e) => set({ gear: e.target.value })} /></label>
+        <label className="full">GM notes (never shown to players) <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
+        <label className="full"><span><input type="checkbox" checked={n.shared} onChange={(e) => set({ shared: e.target.checked })} /> Show players a card with the name, role and this blurb</span></label>
+        {n.shared && <label className="full">Blurb players see <textarea rows={2} value={n.blurb} onChange={(e) => set({ blurb: e.target.value })} /></label>}
+      </div>
+      <div className="row"><button className="primary" disabled={!n.name.trim() || !!weapon} title={weapon ? 'Save or cancel the weapon first' : ''} onClick={() => onSave({ ...n, name: n.name.trim(), talents: n.talents.filter((t) => t.name.trim()) }, notes)}>Save</button><button onClick={onCancel}>Cancel</button></div>
+    </section>
+  )
+}

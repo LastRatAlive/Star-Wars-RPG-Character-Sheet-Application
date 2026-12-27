@@ -3,18 +3,19 @@ import * as act from './actions'
 import { at } from './campaign'
 import { OwnerSelect } from './Characters'
 import { useDoc } from './data'
+import { DicePool, useDiceTray } from './DiceTray'
 import type { Bio, Member } from './model'
 import {
   careerSkills, carried, CHARACTERISTICS, DEDICATION, derive, preview, skillDice, skillPrice, specPrice, talentPrice, talentRanks,
   type CharKey, type Derived, type GameData, type Gear, type Request, type Sheet, type Weapon,
 } from './rules/character'
-import { describe, roll, type Die, type RollResult } from './rules/roller'
+import type { Die } from './rules/roller'
 import { useGameData, type SpecIndex } from './useCharacters'
+import { BLANK_WEAPON, WeaponForm } from './WeaponForm'
 
 type Tab = 'actions' | 'talents' | 'equipment' | 'background' | 'notes'
 const TABS: Record<Tab, string> = { actions: 'Actions', talents: 'Talents', equipment: 'Equipment', background: 'Background', notes: 'Notes' }
 type Run = (p: Promise<unknown>) => void
-interface Rolled { id: number; what: string; result: RollResult; damage?: number; text: string }
 
 export function CharacterSheet({ id, bio, sheet, members, isGM, who, onBack }: {
   id: string; bio: Bio; sheet: Sheet; members: Record<string, Member> | undefined; isGM: boolean; who: string; onBack: () => void
@@ -22,19 +23,14 @@ export function CharacterSheet({ id, bio, sheet, members, isGM, who, onBack }: {
   const { data, index, error: dataError } = useGameData(sheet)
   const [tab, setTab] = useState<Tab>('actions')
   const [error, setError] = useState('')
-  const [extra, setExtra] = useState({ p: 0, r: 0, b: 0, s: 0 })
-  const [rolls, setRolls] = useState<Rolled[]>([])
+  const { rollIt: rollFor, tray } = useDiceTray()
   const run: Run = (p) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }
   const stats = useMemo(() => data && derive(sheet, data.specs), [sheet, data])
   if (dataError) return <p className="loading">Couldn't load the rules data: {dataError}</p>
   // A newly approved specialization's tree may still be on its way.
   if (!data || !index || !stats || sheet.specs.some((s) => !data.specs[s.key])) return <p className="loading">Loading sheet…</p>
 
-  const rollIt = (what: string, dice: Die[], damage?: number) => {
-    const pool = [...dice, ...(Object.keys(extra) as (keyof typeof extra)[]).flatMap((d) => Array<Die>(extra[d]).fill(d))]
-    const text = `/oldroll input: ${pool.join('')} text: ${bio.name} rolls ${what}`
-    setRolls((old) => [{ id: (old[0]?.id ?? 0) + 1, what, result: roll(pool), damage, text }, ...old].slice(0, 6))
-  }
+  const rollIt = (what: string, dice: Die[], damage?: number) => rollFor(bio.name, what, dice, damage)
 
   return (
     <div className="sheet">
@@ -69,25 +65,7 @@ export function CharacterSheet({ id, bio, sheet, members, isGM, who, onBack }: {
       <div className="sheet-cols">
         <Skills id={id} sheet={sheet} data={data} rollIt={rollIt} run={run} />
         <div className="sheet-right">
-          <section className="panel tray">
-            <h2>Dice</h2>
-            <div className="row wrap">
-              {([['p', 'Difficulty'], ['r', 'Challenge'], ['b', 'Boost'], ['s', 'Setback']] as const).map(([d, label]) => (
-                <span key={d} className="stepper"><i className={`die die-${d}`} />{label}
-                  <button aria-label={`Less ${label}`} disabled={extra[d] === 0} onClick={() => setExtra({ ...extra, [d]: extra[d] - 1 })}>−</button><b>{extra[d]}</b>
-                  <button aria-label={`More ${label}`} disabled={extra[d] === 6} onClick={() => setExtra({ ...extra, [d]: extra[d] + 1 })}>+</button></span>
-              ))}
-              <button onClick={() => setExtra({ p: 0, r: 0, b: 0, s: 0 })}>Clear</button>
-            </div>
-            {rolls.length === 0 && <p className="muted">Set the difficulty, then click a skill or weapon to roll it. Rolls show only on this screen for now.</p>}
-            <ul className="rolls">
-              {rolls.map((r) => (
-                <li key={r.id}><b>{r.what}</b> <span className={r.result.succeeded ? 'ok-text' : 'bad-text'}>{r.result.succeeded ? 'Success' : 'Failure'}</span>: {describe(r.result)}
-                  {r.damage !== undefined && r.result.succeeded && <span> · <b>{r.damage + r.result.success} damage</b></span>}
-                  <button className="copy" title={r.text} onClick={() => run(navigator.clipboard.writeText(r.text))}>Copy for Discord</button></li>
-              ))}
-            </ul>
-          </section>
+          {tray}
           <section className="panel">
             <nav className="subtabs">{(Object.keys(TABS) as Tab[]).map((t) => <button key={t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>{TABS[t]}</button>)}</nav>
             {tab === 'actions' && <Actions id={id} sheet={sheet} data={data} rollIt={rollIt} run={run} />}
@@ -124,10 +102,6 @@ function Tracker({ label, now, max, over, onBump }: { label: string; now: number
 function AwardXp({ onAward }: { onAward: (n: number) => void }) {
   const [n, setN] = useState(10)
   return <span className="row tight"><input type="number" aria-label="XP to award" value={n} onChange={(e) => setN(+e.target.value)} /><button disabled={!n} onClick={() => onAward(n)}>Award XP</button></span>
-}
-
-function DicePool({ dice }: { dice: Die[] }) {
-  return <span className="pool" title={dice.join('')}>{dice.map((d, i) => <i key={i} className={`die die-${d}`} />)}</span>
 }
 
 function Skills({ id, sheet, data, rollIt, run }: { id: string; sheet: Sheet; data: GameData; rollIt: (what: string, dice: Die[]) => void; run: Run }) {
@@ -266,7 +240,6 @@ function Talents({ id, sheet, data, index, run }: { id: string; sheet: Sheet; da
   )
 }
 
-const BLANK_WEAPON: Weapon = { name: '', skill: 'RANGLT', damage: 0, addBrawn: false, crit: 3, range: 'Medium', qualities: '', encumbrance: 1 }
 const BLANK_GEAR: Gear = { name: '', quantity: 1, encumbrance: 0, note: '', worn: false, soak: 0, defense: 0 }
 
 function Equipment({ id, sheet, data, limit, run }: { id: string; sheet: Sheet; data: GameData; limit: Derived; run: Run }) {
@@ -274,7 +247,6 @@ function Equipment({ id, sheet, data, limit, run }: { id: string; sheet: Sheet; 
   const [gear, setGear] = useState<{ at: number; g: Gear } | null>(null)
   const load = carried(sheet)
   const put = <T,>(list: T[], i: number, x: T) => (i < list.length ? list.map((y, j) => (j === i ? x : y)) : [...list, x])
-  const num = (v: string) => (v === '' ? null : +v)
   return (
     <>
       <div className="row wrap"><span title={why(limit)}>Encumbrance <b className={load > limit.value ? 'bad-text' : ''}>{load} / {limit.value}</b></span>
@@ -282,18 +254,8 @@ function Equipment({ id, sheet, data, limit, run }: { id: string; sheet: Sheet; 
       <h3>Weapons</h3>
       {sheet.weapons.map((w, i) => <div key={i} className="row item"><span>{w.name}<small className="muted">{[data.skills[w.skill]?.name ?? 'No skill set', w.qualities].filter(Boolean).join(' · ')}</small></span>
         <span className="row tight"><button onClick={() => setWeapon({ at: i, w })}>Edit</button><button onClick={() => run(act.updateSheet(id, { weapons: sheet.weapons.filter((_, j) => j !== i) }))}>Remove</button></span></div>)}
-      {weapon ? <div className="form">
-        <label>Name <input value={weapon.w.name} onChange={(e) => setWeapon({ ...weapon, w: { ...weapon.w, name: e.target.value } })} /></label>
-        <label>Skill <select value={weapon.w.skill} onChange={(e) => setWeapon({ ...weapon, w: { ...weapon.w, skill: e.target.value, addBrawn: ['MELEE', 'BRAWL'].includes(e.target.value) } })}>
-          <option value="">Not set</option>{Object.entries(data.skills).filter(([, s]) => s.group === 'Combat').map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}</select></label>
-        <label>Damage <input type="number" value={weapon.w.damage ?? ''} onChange={(e) => setWeapon({ ...weapon, w: { ...weapon.w, damage: num(e.target.value) } })} /></label>
-        <label><input type="checkbox" checked={weapon.w.addBrawn} onChange={(e) => setWeapon({ ...weapon, w: { ...weapon.w, addBrawn: e.target.checked } })} /> Add Brawn</label>
-        <label>Crit <input type="number" value={weapon.w.crit ?? ''} onChange={(e) => setWeapon({ ...weapon, w: { ...weapon.w, crit: num(e.target.value) } })} /></label>
-        <label>Range <select value={weapon.w.range} onChange={(e) => setWeapon({ ...weapon, w: { ...weapon.w, range: e.target.value } })}><option value="">Not set</option>{['Engaged', 'Short', 'Medium', 'Long', 'Extreme'].map((r) => <option key={r}>{r}</option>)}</select></label>
-        <label>Encumbrance <input type="number" value={weapon.w.encumbrance} onChange={(e) => setWeapon({ ...weapon, w: { ...weapon.w, encumbrance: +e.target.value } })} /></label>
-        <label className="full">Qualities <input value={weapon.w.qualities} onChange={(e) => setWeapon({ ...weapon, w: { ...weapon.w, qualities: e.target.value } })} /></label>
-        <span className="row"><button className="primary" disabled={!weapon.w.name.trim()} onClick={() => { run(act.updateSheet(id, { weapons: put(sheet.weapons, weapon.at, weapon.w) })); setWeapon(null) }}>Save weapon</button><button onClick={() => setWeapon(null)}>Cancel</button></span>
-      </div> : <button onClick={() => setWeapon({ at: sheet.weapons.length, w: BLANK_WEAPON })}>Add weapon</button>}
+      {weapon ? <WeaponForm value={weapon.w} skills={data.skills} onChange={(w) => setWeapon({ ...weapon, w })} onCancel={() => setWeapon(null)}
+        onSave={() => { run(act.updateSheet(id, { weapons: put(sheet.weapons, weapon.at, weapon.w) })); setWeapon(null) }} /> : <button onClick={() => setWeapon({ at: sheet.weapons.length, w: BLANK_WEAPON })}>Add weapon</button>}
 
       <h3>Armor and gear</h3>
       {sheet.gear.map((g, i) => <div key={i} className="row item"><span>{g.name}{g.quantity !== 1 && ` ×${g.quantity}`}{(g.soak > 0 || g.defense > 0) && <em className={g.worn ? 'ok-text' : 'muted'}> {g.worn ? 'worn' : 'not worn'} · soak {g.soak} · defense {g.defense}</em>}<small className="muted">{g.note}</small></span>

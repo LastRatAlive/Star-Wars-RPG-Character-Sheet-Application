@@ -51,6 +51,11 @@ beforeEach(async () => {
     await setDoc(doc(db, C, 'characters', 'gunner'), { name: 'Gunner', background: '' })
     await setDoc(doc(db, C, 'sheets', 'gunner'), { owner: MATT, wounds: 0, xpAvailable: 10, skills: {}, requests: [] })
     await setDoc(doc(db, C, 'sheets', 'unclaimed'), { owner: '', wounds: 0 })
+    await setDoc(doc(db, C, 'npcs', 'officer'), { name: 'Officer', player: '', taken: 0, strainTaken: 0 })
+    await setDoc(doc(db, C, 'npcs', 'squad'), { name: 'Squad', player: MATT, soak: 5, taken: 0, strainTaken: 0 })
+    await setDoc(doc(db, C, 'gm', 'npcNotes', 'list', 'squad'), { text: 'sample GM note' })
+    await setDoc(doc(db, C, 'npcBios', 'officer'), { name: 'Officer' })
+    await setDoc(doc(db, C, 'gm', 'bestiary', 'parts', 'one'), { list: [] })
     await setDoc(doc(db, C, 'notes', 'gunner'), { text: 'private' })
     await setDoc(doc(db, C, 'gamedata', 'skills'), { list: {} })
     await setDoc(doc(db, C, 'captives', 'prisoner'), { name: 'Sample prisoner' })
@@ -181,6 +186,41 @@ describe('character sheets', () => {
     await assertFails(setDoc(doc(as(GM), C, 'notes', 'gunner'), { text: 'edited' }))
     await assertSucceeds(getDoc(doc(as(MATT), C, 'gamedata', 'skills')))
     await assertFails(setDoc(doc(as(MATT), C, 'gamedata', 'skills'), { list: {} }))
+  })
+})
+
+describe('NPCs', () => {
+  it('keeps statblocks and the bestiary from players, one at a time or as a list', async () => {
+    await assertFails(getDoc(doc(as(MATT), C, 'npcs', 'officer')))
+    await assertFails(getDocs(collection(as(MATT), C, 'npcs')))
+    await assertFails(getDocs(collection(as(MATT), C, 'gm', 'bestiary', 'parts')))
+    await assertSucceeds(getDocs(collection(as(GM), C, 'npcs')))
+    await assertSucceeds(getDocs(collection(as(GM), C, 'gm', 'bestiary', 'parts')))
+  })
+  it('lets a player see and track damage on an NPC lent to them, and nothing more', async () => {
+    const squad = doc(as(MATT), C, 'npcs', 'squad')
+    await assertSucceeds(getDoc(squad))
+    await assertSucceeds(getDocs(query(collection(as(MATT), C, 'npcs'), where('player', '==', MATT))))
+    await assertSucceeds(updateDoc(squad, { taken: 6, strainTaken: 0 }))
+    await assertFails(updateDoc(squad, { taken: -1 }))
+    await assertFails(updateDoc(squad, { soak: 9 }))
+    await assertFails(updateDoc(squad, { player: ENGINEER }))
+    await assertFails(getDoc(doc(as(MATT), C, 'gm', 'npcNotes', 'list', 'squad')))
+    await assertFails(getDoc(doc(as(ENGINEER), C, 'npcs', 'squad')))
+    await assertFails(getDocs(query(collection(as(ENGINEER), C, 'npcs'), where('player', '==', MATT))))
+  })
+  it('stops a player seeing an NPC once the GM takes it back', async () => {
+    await assertSucceeds(updateDoc(doc(as(GM), C, 'npcs', 'squad'), { player: '' }))
+    await assertFails(getDoc(doc(as(MATT), C, 'npcs', 'squad')))
+    await assertFails(updateDoc(doc(as(MATT), C, 'npcs', 'squad'), { taken: 1 }))
+  })
+  it('refuses to store GM notes on a statblock', async () => {
+    await assertFails(updateDoc(doc(as(GM), C, 'npcs', 'squad'), { notes: 'sample GM note' }))
+  })
+  it('lets players read shared cards but not change them', async () => {
+    await assertSucceeds(getDocs(collection(as(MATT), C, 'npcBios')))
+    await assertFails(setDoc(doc(as(MATT), C, 'npcBios', 'officer'), { name: 'Forged' }))
+    await assertFails(getDoc(doc(as(STRANGER), C, 'npcBios', 'officer')))
   })
 })
 
