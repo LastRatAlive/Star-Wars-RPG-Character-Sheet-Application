@@ -37,6 +37,11 @@ export interface Crit {
   zone: ZoneId
   effect: string
   repair: string
+  // Rolled ones also carry the effects the app applies (rules/crits.ts).
+  severity?: number; roll?: number; arc?: Arc
+  shields?: { here: number; others: number }; shieldsOut?: boolean; speed?: 'slower' | 'stopped'; halved?: boolean
+  pick?: boolean // still waiting for the GM to pick a system
+  broke?: { zone: ZoneId; id: string } // the system it knocked offline
 }
 
 export interface Ship {
@@ -117,6 +122,7 @@ export interface Craft {
   weapons: string
   launched: boolean
   destroyed: boolean
+  crits?: Crit[]
 }
 
 // A captured ship can be on the books before anyone has worked out its stats.

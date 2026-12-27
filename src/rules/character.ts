@@ -1,3 +1,4 @@
+import { charsNow, type Injury } from './crits'
 import { type OwnedSignature, type SignatureInfo, signaturePrice, upgradePrice } from './signature'
 import type { Drive } from './drives'
 import type { Obligation, ObligationChange, ObligationNow, ObligationRequest } from './obligation'
@@ -56,7 +57,7 @@ export interface Sheet {
   skills: Record<string, number>
   wounds: number
   strain: number
-  crits: { name: string; effect: string }[]
+  crits: Injury[]
   weapons: Weapon[]
   gear: Gear[]
   adjustments: Adjustment[]
@@ -97,15 +98,15 @@ export function talentRanks(sheet: Sheet, specs: Record<string, SpecInfo>) {
 }
 
 export function derive(sheet: Sheet, specs: Record<string, SpecInfo>): Record<StatKey, Derived> {
-  const worn = sheet.gear.filter((g) => g.worn)
+  const worn = sheet.gear.filter((g) => g.worn), chars = charsNow(sheet.chars, sheet.crits)
   const best = (key: 'soak' | 'defense') => worn.reduce((m, g) => (g[key] > m.amount ? { label: g.name, amount: g[key] } : m), { label: '', amount: 0 })
   const base: Record<StatKey, Derived['parts']> = {
     wounds: [{ label: 'Species', amount: sheet.species.wounds }, { label: 'Starting Brawn', amount: sheet.startBrawn }],
     strain: [{ label: 'Species', amount: sheet.species.strain }, { label: 'Starting Willpower', amount: sheet.startWillpower }, { label: 'Obligation this session', amount: -(sheet.obligationNow?.strain ?? 0) }],
-    soak: [{ label: 'Brawn', amount: sheet.chars.BR }, best('soak')], // armor doesn't stack: the best worn piece counts
+    soak: [{ label: 'Brawn', amount: chars.BR }, best('soak')], // armor doesn't stack: the best worn piece counts
     meleeDefense: [best('defense')],
     rangedDefense: [best('defense')],
-    encumbrance: [{ label: 'Base', amount: 5 }, { label: 'Brawn', amount: sheet.chars.BR }],
+    encumbrance: [{ label: 'Base', amount: 5 }, { label: 'Brawn', amount: chars.BR }],
     forceRating: [{ label: 'Base', amount: sheet.forceRating }],
   }
   const talents = talentRanks(sheet, specs)
@@ -138,7 +139,7 @@ export function careerSkills(sheet: Sheet, data: GameData) {
 export function skillDice(sheet: Sheet, skill: string, data: GameData): Die[] {
   const info = data.skills[skill]
   if (!info) return []
-  const { yellow, green } = dicePool(sheet.chars[info.char], sheet.skills[skill] ?? 0)
+  const { yellow, green } = dicePool(charsNow(sheet.chars, sheet.crits)[info.char], sheet.skills[skill] ?? 0)
   return [...Array<Die>(yellow).fill('y'), ...Array<Die>(green).fill('g')]
 }
 

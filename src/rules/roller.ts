@@ -69,6 +69,7 @@ export const usesDice = (faces: { die: Die }[], dice: string) => faces.some((f) 
 // One line for the roll feed. Damage is the weapon's, plus one for each net success, on a hit.
 // A roll of only Force dice has no success or failure.
 export function summary(r: RollResult, damage: number | null) {
+  if (r.faces.length === 0) return '' // a table result: its title says it all
   if (!usesDice(r.faces, 'gyprbs')) return describe(r)
   return `${r.succeeded ? 'Success' : 'Failure'}: ${describe(r)}${r.succeeded && damage !== null ? ` · ${damage + r.success} damage` : ''}`
 }

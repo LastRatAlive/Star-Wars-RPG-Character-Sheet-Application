@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { at } from './campaign'
 import { db } from './firebase'
 import { type Armory, EMPTY_ARMORY } from './rules/catalog'
+import type { CritTables } from './rules/crits'
 import type { CareerInfo, GameData, Sheet, SkillInfo, SpecInfo } from './rules/character'
 import type { CreationInfo, Draft, SpeciesInfo } from './rules/creation'
 import type { DriveKind } from './rules/drives'
@@ -38,6 +39,8 @@ function load<T>(id: string): Promise<T> {
 
 // A campaign that hasn't loaded these yet simply has none.
 const loadSignatures = () => load<{ list: Record<string, SignatureInfo> }>('signatures').then((d) => d.list, (e) => { if (/is missing/.test(e.message)) return {}; throw e })
+
+export const loadCrits = () => load<CritTables>('crits').catch((e) => { if (/is missing/.test(e.message)) return null; throw e })
 
 export const loadSpec = (key: string) => load<SpecInfo>(`spec-${key}`)
 

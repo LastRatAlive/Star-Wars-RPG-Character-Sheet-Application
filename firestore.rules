@@ -190,7 +190,8 @@ service cloud.firestore {
         allow create, update: if isGM() && !('notes' in request.resource.data);
         allow delete: if isGM();
         allow update: if isMember() && resource.data.player == email()
-          && changesOnly(['taken', 'strainTaken'])
+          && changesOnly(['taken', 'strainTaken', 'crits'])
+          && request.resource.data.get('crits', []) is list && request.resource.data.get('crits', []).size() <= 50
           && request.resource.data.taken is int && request.resource.data.taken >= 0
           && request.resource.data.strainTaken is int && request.resource.data.strainTaken >= 0;
       }

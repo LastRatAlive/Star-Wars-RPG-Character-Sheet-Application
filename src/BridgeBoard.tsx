@@ -6,6 +6,8 @@ import { crewSetback, teamStatus, teamStrength } from './rules/crew'
 import { teamRoll } from './rules/dice'
 import { weaponReady } from './rules/combat'
 import { tokensSpent } from './rules/power'
+import { CritLine } from './Crits'
+import { hullLimit, shieldsNow, speedNow, strainLimit } from './rules/crits'
 import { netDefense } from './rules/zones'
 import { Fold, WideOnly } from './Fold'
 import { usePhone } from './usePhone'
@@ -55,7 +57,8 @@ export function BridgeBoard({ ship, departments, crew, craft }: {
 
   const stations = (Object.keys(STATION_LABEL) as StationId[]).filter((st) => teams.some((t) => t.d.station === st))
   const phone = usePhone()
-  const hullLeft = ship.hullThreshold - ship.hullTrauma
+  const hullMax = hullLimit(ship), strainMax = strainLimit(ship)
+  const hullLeft = hullMax - ship.hullTrauma
   const arcs: Arc[] = ['fore', 'port', 'starboard', 'aft']
 
   const others = Object.values(craft).filter((c) => !hasStats(c)).sort((a, b) => a.name.localeCompare(b.name))
@@ -64,16 +67,16 @@ export function BridgeBoard({ ship, departments, crew, craft }: {
       <section className="panel vitals">
         <h2>Ship vitals</h2>
         <div className="vital">
-          <div className="vital-head"><span>Hull trauma</span><b>{ship.hullTrauma} / {ship.hullThreshold}</b></div>
-          <Bar value={ship.hullTrauma} max={ship.hullThreshold} invert />
+          <div className="vital-head"><span>Hull trauma</span><b>{ship.hullTrauma} / {hullMax}</b></div>
+          <Bar value={ship.hullTrauma} max={hullMax} invert />
           <small>{hullLeft > 0 ? `${hullLeft} before the ship is lost` : 'HULL BREACHED: SHIP LOST'}</small>
         </div>
         <div className="vital">
-          <div className="vital-head"><span>System strain</span><b>{ship.systemStrain} / {ship.strainThreshold}</b></div>
-          <Bar value={ship.systemStrain} max={ship.strainThreshold} invert />
+          <div className="vital-head"><span>System strain</span><b>{ship.systemStrain} / {strainMax}</b></div>
+          <Bar value={ship.systemStrain} max={strainMax} invert />
         </div>
         <dl className="stats">
-          <div><dt>Speed</dt><dd>{ship.speed}</dd></div>
+          <div><dt>Speed</dt><dd className={speedNow(ship) < ship.speed ? 'bad-text' : ''} title={`Undamaged: ${ship.speed}`}>{speedNow(ship)}</dd></div>
           <div><dt>Handling</dt><dd>{ship.handling}</dd></div>
           <div><dt>Armor</dt><dd>{ship.armor}</dd></div>
           <div><dt>Silhouette</dt><dd>{ship.silhouette}</dd></div>
@@ -90,7 +93,7 @@ export function BridgeBoard({ ship, departments, crew, craft }: {
                 <span>{a}</span>
                 <b>{net}</b>
                 {net > ship.baseDefense[a] && <small>+{net - ship.baseDefense[a]} angled</small>}
-                {net < ship.baseDefense[a] && <small className="bad-text">deflectors down</small>}
+                {net < ship.baseDefense[a] && <small className="bad-text">{net ? 'weakened' : 'deflectors down'}</small>}
               </div>
             )
           })}
@@ -139,7 +142,7 @@ export function BridgeBoard({ ship, departments, crew, craft }: {
         </table>
         <h3>Critical hits</h3>
         {ship.crits.length === 0 ? <p className="muted">No active critical hits.</p> : (
-          <ul className="crits">{ship.crits.map((c, i) => <li key={i}><b>{c.name}</b> ({c.zone}): {c.effect} <span className="muted">Repair: {c.repair}</span></li>)}</ul>
+          <ul className="crits">{ship.crits.map((c, i) => <li key={i}><CritLine c={c} ship={ship} /></li>)}</ul>
         )}
       </section>
 
@@ -150,12 +153,13 @@ export function BridgeBoard({ ship, departments, crew, craft }: {
             <div key={id} className={`craft-card ${c.destroyed ? 'down' : ''}`}>
               <div className="vital-head"><span>{c.name}</span><em className={c.launched ? 'ok-text' : 'muted'}>{c.destroyed ? 'DESTROYED' : c.launched ? 'LAUNCHED' : 'IN HANGAR'}</em></div>
               <small className="muted">{c.pilot}</small>
-              <div className="vital-head"><span>Hull</span><b>{c.hullTrauma} / {c.hullThreshold}</b></div>
-              <Bar value={c.hullTrauma} max={c.hullThreshold} invert />
-              <div className="vital-head"><span>Strain</span><b>{c.systemStrain} / {c.strainThreshold}</b></div>
-              <Bar value={c.systemStrain} max={c.strainThreshold} invert />
-              <small>Speed {c.speed} · Handling {c.handling} · Armor {c.armor}{c.defense && ` · Def ${c.defense.fore}/${c.defense.aft}`}</small>
+              <div className="vital-head"><span>Hull</span><b>{c.hullTrauma} / {hullLimit(c)}</b></div>
+              <Bar value={c.hullTrauma} max={hullLimit(c)} invert />
+              <div className="vital-head"><span>Strain</span><b>{c.systemStrain} / {strainLimit(c)}</b></div>
+              <Bar value={c.systemStrain} max={strainLimit(c)} invert />
+              <small>Speed {speedNow(c)} · Handling {c.handling} · Armor {c.armor}{c.defense && ` · Def ${shieldsNow(c, c.defense.fore, 'fore')}/${shieldsNow(c, c.defense.aft, 'aft')}`}</small>
               <small className="muted">{c.weapons}</small>
+              {(c.crits ?? []).map((x, i) => <small key={i}><CritLine c={x} /></small>)}
             </div>
           ))}
         </div>

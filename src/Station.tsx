@@ -13,6 +13,7 @@ import { WideOnly } from './Fold'
 import { teamSound } from './rules/sounds'
 import { canSpend, POWER_ACTIONS, tokensSpent } from './rules/power'
 import { weaponReady } from './rules/combat'
+import { charsNow } from './rules/crits'
 import { netDefense } from './rules/zones'
 
 export const STATIONS: Record<StationId, string> = {
@@ -133,7 +134,7 @@ function SpecialActions({ info, officer, skills }: { info: StationInfo; officer:
       <h2>Special actions</h2>
       {info.actions.map((a) => {
         const s = skills[a.skill]
-        const dice = officer && s ? commandDice(officer.sheet.chars[s.char], officer.sheet.skills[a.skill] ?? 0, 0) : []
+        const dice = officer && s ? commandDice(charsNow(officer.sheet.chars, officer.sheet.crits)[s.char], officer.sheet.skills[a.skill] ?? 0, 0) : []
         return (
           <div key={a.name} className="team">
             <div className="team-head"><b>{a.name}</b><span className="muted">{s?.name ?? a.skill}</span></div>

@@ -13,6 +13,8 @@ import { useGameData, type SpecIndex } from './useCharacters'
 import { usePhone } from './usePhone'
 import { GearCatalog, RulesLink, WeaponCatalog } from './Catalog'
 import { addGear, toWeapon } from './rules/catalog'
+import { Injuries } from './Crits'
+import { charsNow } from './rules/crits'
 import { Drives } from './Drives'
 import { NotesPage, PlayerNotes } from './Notes'
 import { SheetObligation } from './Obligation'
@@ -46,15 +48,16 @@ export function CharacterSheet({ id, bio, sheet, members, isGM, who, obligation,
   const rollIt = (what: string, dice: Die[], damage?: number, sound?: string) => rollFor(bio.name, what, dice, damage, sound)
 
   const section = <>
-    {tab === 'actions' && <Actions id={id} sheet={sheet} data={data} rollIt={rollIt} run={run} />}
+    {tab === 'actions' && <Actions id={id} name={bio.name} sheet={sheet} data={data} rollIt={rollIt} run={run} />}
     {tab === 'talents' && <Talents id={id} sheet={sheet} data={data} index={index} locked={obligation.locked} run={run} />}
     {tab === 'equipment' && <Equipment id={id} sheet={sheet} data={data} limit={stats.encumbrance} isGM={isGM} who={who} run={run} />}
     {tab === 'background' && <Background id={id} bio={bio} sheet={sheet} isGM={isGM} who={who} obligationOn={obligation.on} run={run} />}
     {tab === 'notes' && (isGM ? <PlayerNotes owner={sheet.owner} /> : <NotesPage email={sheet.owner} isGM={false} who={who} members={members} />)}
   </>
+  const now = charsNow(sheet.chars, sheet.crits)
   const chars = (
     <div className="chars">
-      {(Object.keys(CHARACTERISTICS) as CharKey[]).map((k) => <div key={k} className="char"><b>{sheet.chars[k]}</b><span>{CHARACTERISTICS[k]}</span></div>)}
+      {(Object.keys(CHARACTERISTICS) as CharKey[]).map((k) => <div key={k} className="char"><b className={now[k] < sheet.chars[k] ? 'bad-text' : ''} title={now[k] < sheet.chars[k] ? `${sheet.chars[k]} before injuries` : ''}>{now[k]}</b><span>{CHARACTERISTICS[k]}</span></div>)}
     </div>
   )
   const wounds = <Tracker label="Wounds" now={sheet.wounds} max={stats.wounds} over="Incapacitated" onBump={(d) => run(act.bump(id, 'wounds', d))} />
@@ -201,9 +204,8 @@ function Requests({ locked, id, sheet, data, index, isGM, who, run }: { locked: 
   )
 }
 
-function Actions({ id, sheet, data, rollIt, run }: { id: string; sheet: Sheet; data: GameData; rollIt: (what: string, dice: Die[], damage?: number, sound?: string) => void; run: Run }) {
-  const [crit, setCrit] = useState('')
-  const damage = (w: Weapon) => (w.damage === null ? undefined : w.damage + (w.addBrawn ? sheet.chars.BR : 0))
+function Actions({ id, name, sheet, data, rollIt, run }: { id: string; name: string; sheet: Sheet; data: GameData; rollIt: (what: string, dice: Die[], damage?: number, sound?: string) => void; run: Run }) {
+  const damage = (w: Weapon) => (w.damage === null ? undefined : w.damage + (w.addBrawn ? charsNow(sheet.chars, sheet.crits).BR : 0))
   const active = talentRanks(sheet, data.specs).filter((t) => t.cell.type !== 'Passive')
   return (
     <>
@@ -224,10 +226,7 @@ function Actions({ id, sheet, data, rollIt, run }: { id: string; sheet: Sheet; d
         {s.bought.length > 0 && <ul>{s.bought.map((i) => <li key={i}><b>{info.cells[i].name}</b> {info.cells[i].text}</li>)}</ul>}</div> })}
       {active.length > 0 && <h3>Active talents</h3>}
       {active.map(({ cell, ranks }) => <p key={cell.key} className="talent-line"><b>{cell.name}{ranks > 1 && ` ${ranks}`}</b> <em className="muted">{cell.type}</em> {cell.text}</p>)}
-      <h3>Critical injuries</h3>
-      {sheet.crits.map((c, i) => <div key={i} className="row"><span>{c.name}</span><button onClick={() => run(act.updateSheet(id, { crits: sheet.crits.filter((_, j) => j !== i) }))}>Healed</button></div>)}
-      <div className="row"><input placeholder="Injury and its effect" value={crit} onChange={(e) => setCrit(e.target.value)} />
-        <button disabled={!crit.trim()} onClick={() => { run(act.updateSheet(id, { crits: [...sheet.crits, { name: crit.trim(), effect: '' }] })); setCrit('') }}>Add</button></div>
+      <Injuries who={name} list={sheet.crits} durable={talentRanks(sheet, data.specs).find((t) => t.cell.name === 'Durable')?.ranks} run={run} onChange={(fn, strain) => act.changeInjuries(id, fn, strain)} />
     </>
   )
 }

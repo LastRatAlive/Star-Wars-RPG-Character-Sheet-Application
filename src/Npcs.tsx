@@ -5,6 +5,8 @@ import type { Die } from './rules/roller'
 import { weaponSound } from './rules/sounds'
 import { CHARACTERISTICS, type CharKey, type SkillInfo, type Weapon } from './rules/character'
 import { handout, isHidden, maxWounds, newNpc, npcDice, npcRank, standing, type Npc, type NpcKind, type NpcTemplate } from './rules/npc'
+import { Injuries } from './Crits'
+import { charsNow } from './rules/crits'
 import { loadBestiary, useSkills } from './useCharacters'
 import { WeaponCatalog } from './Catalog'
 import { toWeapon } from './rules/catalog'
@@ -79,7 +81,7 @@ export function Npcs({ npcs, members, start, onStarted }: { npcs: Record<string,
                 onSave={(n, text) => {
                   // Keep any damage dealt while the form was open.
                   const live = npcs[editing.id]
-                  run(act.saveNpc(editing.id, live ? { ...n, taken: live.taken, strainTaken: live.strainTaken, player: live.player } : n, text).then(() => { setOpen(editing.id); setEditing(null) }))
+                  run(act.saveNpc(editing.id, live ? { ...n, taken: live.taken, strainTaken: live.strainTaken, crits: live.crits ?? [], player: live.player } : n, text).then(() => { setOpen(editing.id); setEditing(null) }))
                 }} />
             : shown && open ? <>
                 <Statblock key={open} id={open} n={shown} skills={skills} rollIt={rollIt} run={run}
@@ -167,7 +169,8 @@ function Statblock({ id, n, skills, rollIt, run, gm }: {
   // Only the GM can open a hidden NPC. Rolling for one mustn't give its name away.
   const secret = !!gm && isHidden(n)
   const rollFor = (what: string, dice: Die[], damage?: number, sound?: string) => rollIt(n.name, what, dice, damage, sound, secret)
-  const damage = (w: Weapon) => (w.damage === null ? undefined : w.damage + (w.addBrawn ? n.chars.BR : 0))
+  const now = charsNow(n.chars, n.crits)
+  const damage = (w: Weapon) => (w.damage === null ? undefined : w.damage + (w.addBrawn ? now.BR : 0))
   const known = Object.keys(n.skills).filter((k) => skills[k]).sort((a, b) => skills[a].name.localeCompare(skills[b].name))
   return (
     <section className="panel" ref={top}>
@@ -176,7 +179,7 @@ function Statblock({ id, n, skills, rollIt, run, gm }: {
           {sure ? <><button className="bad-text" onClick={gm.onDelete}>Delete for good</button><button onClick={() => setSure(false)}>Keep</button></> : <button onClick={() => setSure(true)}>Delete</button>}</span>}</h2>
       <p className="muted">{[KINDS[n.kind], n.role, n.group].filter(Boolean).join(' · ')}{!gm ? '' : n.shared ? ' · players can see a card with the name, role and blurb' : ' · hidden from players'}{secret && ' · rolls are secret until you press Show everyone'}</p>
       {gm && <Lend id={id} n={n} players={gm.players} run={run} />}
-      <div className="chars">{(Object.keys(CHARACTERISTICS) as CharKey[]).map((k) => <div key={k} className="char"><b>{n.chars[k]}</b><span>{CHARACTERISTICS[k]}</span></div>)}</div>
+      <div className="chars">{(Object.keys(CHARACTERISTICS) as CharKey[]).map((k) => <div key={k} className="char"><b className={now[k] < n.chars[k] ? 'bad-text' : ''}>{now[k]}</b><span>{CHARACTERISTICS[k]}</span></div>)}</div>
       <div className="trackers">
         <div className="tracker"><span>Soak</span><b>{n.soak}</b></div>
         <div className="tracker"><span>Defense M / R</span><b>{n.meleeDefense} / {n.rangedDefense}</b></div>
@@ -189,9 +192,11 @@ function Statblock({ id, n, skills, rollIt, run, gm }: {
         <button className="primary" disabled={!hit} onClick={() => run(act.hurtNpc(id, Math.max(0, hit - n.soak), 0))}>Hit, less soak ({Math.max(0, hit - n.soak)})</button>
         <button disabled={!hit} onClick={() => run(act.hurtNpc(id, hit, 0))}>Wounds, no soak</button>
         <button disabled={!hit} onClick={() => run(act.hurtNpc(id, 0, hit))} title={n.kind === 'nemesis' ? '' : 'Minions and rivals take strain as wounds'}>Strain, no soak</button>
+        {n.kind === 'minion' && <button disabled={!up} title="A critical injury takes out one minion" onClick={() => run(act.dropOne(id))}>Critical: drop one</button>}
         <button disabled={!hit || !n.taken} onClick={() => run(act.hurtNpc(id, -hit, 0))}>Heal wounds</button>
-        <button disabled={!n.taken && !n.strainTaken} onClick={() => run(act.healNpc(id))}>Reset</button>
+        <button disabled={!n.taken && !n.strainTaken && !n.crits?.length} onClick={() => run(act.healNpc(id))}>Reset</button>
       </div>
+      {n.kind !== 'minion' && <Injuries who={n.name} list={n.crits ?? []} secret={secret} run={run} onChange={(fn, strain) => act.changeNpcInjuries(id, fn, strain)} />}
       <h3>Weapons</h3>
       {n.weapons.length === 0 && <p className="muted">None listed.</p>}
       <table className="cards"><tbody>{n.weapons.map((w, i) => (

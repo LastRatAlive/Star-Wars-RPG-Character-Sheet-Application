@@ -6,7 +6,8 @@ import {
 import { at, campaignPath } from './campaign'
 import { effect, type GmObligation, isD100, isLocked, NO_SECRETS, type Obligation, type ObligationChange, type ObligationRequest, partyTotal, requested, resolve, type SecretObligation, setValue, table } from './rules/obligation'
 import { db } from './firebase'
-import type { Craft, Crit, DutyStatus, PowerSpend, Ship, ZoneId } from './model'
+import { breakSystem, critCraft, type CritRow, critShip, healInjury, type Injury, repairCrit } from './rules/crits'
+import type { Arc, Craft, Crit, DutyStatus, PowerSpend, Ship, ZoneId } from './model'
 import { playSound } from './sound'
 import { adjust, endCombat, hitCraft, nextRound, repairZone, startCombat } from './rules/combat'
 import { canSpend } from './rules/power'
@@ -65,9 +66,17 @@ export const adjustAmmo = (id: string, delta: number) =>
 
 export const addCrit = (who: string, crit: Crit) =>
   changeShip((s) => ({ ...s, crits: [...s.crits, crit] })).then(() => log(who, `Critical hit: ${crit.name}`))
+export const rollShipCrit = (who: string, row: CritRow, total: number, zone: ZoneId, arc: Arc) =>
+  changeShip((s) => critShip(s, row, total, zone, arc)).then(() => log(who, `Critical hit on ${zone}: ${row.name} (${total})`))
+export const breakShipSystem = (who: string, at: number, zone: ZoneId, id: string) =>
+  changeShip((s) => breakSystem(s, at, zone, id)).then(() => log(who, `Critical hit took ${id} offline`))
+export const addCraftCrit = (who: string, id: string, row: CritRow, total: number, arc: Arc) =>
+  changeCraft(who, id, (c) => critCraft(c, row, total, arc), `critical hit, ${row.name} (${total})`)
+export const removeCraftCrit = (who: string, id: string, at: number) =>
+  changeCraft(who, id, (c) => ({ ...c, crits: (c.crits ?? []).filter((_, i) => i !== at) }), 'critical hit repaired')
 
 export const removeCrit = (who: string, index: number) =>
-  changeShip((s) => ({ ...s, crits: s.crits.filter((_, i) => i !== index) })).then(() => log(who, 'Critical hit repaired'))
+  changeShip((s) => repairCrit(s, index)).then(() => log(who, 'Critical hit repaired'))
 
 export const setPowerPool = (pool: number) =>
   changeShip((s) => ({ ...s, power: { pool: Math.max(0, pool), spent: s.power.spent } }))
@@ -229,6 +238,24 @@ export type OwnFields = Partial<Pick<SheetT, 'wounds' | 'strain' | 'crits' | 'cr
 const sheetRef = (id: string) => doc(db, at(`sheets/${id}`))
 
 export const updateSheet = (id: string, fields: OwnFields) => updateDoc(sheetRef(id), fields)
+// Injuries are changed on the saved copy, so the GM and the player can't undo each other's.
+type InjuryChange = (list: Injury[]) => Injury[]
+export const changeInjuries = (id: string, fn: InjuryChange, strain = 0) => runTransaction(db, async (tx) => {
+  const s = (await tx.get(sheetRef(id))).data() as SheetT
+  tx.update(sheetRef(id), { crits: fn(s.crits), ...(strain && { strain: s.strain + strain }) })
+})
+export const changeNpcInjuries = (id: string, fn: InjuryChange, strain = 0) => runTransaction(db, async (tx) => {
+  const { hurt } = await import('./rules/npc')
+  const ref = doc(db, at(`npcs/${id}`)), n = (await tx.get(ref)).data() as NpcT, next = hurt(n, 0, strain)
+  tx.update(ref, { crits: fn(n.crits ?? []), taken: next.taken, strainTaken: next.strainTaken })
+})
+// Heals the injury that was on screen, even if the list has changed since.
+export const healOne = (change: (fn: InjuryChange) => Promise<unknown>, i: number, shown: Injury) =>
+  change((list) => {
+    const same = (x: Injury | undefined) => !!x && x.name === shown.name && x.roll === shown.roll && !!x.healed === !!shown.healed
+    const found = same(list[i]) ? i : list.findIndex(same)
+    return found < 0 ? list : healInjury(list, found)
+  })
 export const updateBio = (id: string, fields: { appearance?: string; background?: string }) => updateDoc(doc(db, at(`characters/${id}`)), fields)
 
 // Notes. Private ones belong to a player; sharing one moves it to where everyone can read it.
@@ -350,7 +377,14 @@ export async function takeBackNpcs(npcs: Record<string, NpcT>) {
   }
   await batch.commit()
 }
-export const healNpc = (id: string) => updateDoc(doc(db, at(`npcs/${id}`)), { taken: 0, strainTaken: 0 })
+export const dropOne = (id: string) =>
+  runTransaction(db, async (tx) => {
+    const { dropMinion } = await import('./rules/npc')
+    const ref = doc(db, at(`npcs/${id}`))
+    tx.update(ref, { taken: dropMinion((await tx.get(ref)).data() as NpcT).taken })
+  })
+
+export const healNpc = (id: string) => updateDoc(doc(db, at(`npcs/${id}`)), { taken: 0, strainTaken: 0, crits: [] })
 
 // What players can take without paying. Only the GM may write settings.
 export async function setInArmory(who: string, part: 'weapons' | 'gear', name: string, on: boolean) {

@@ -332,6 +332,8 @@ describe('NPCs', () => {
     await assertSucceeds(getDoc(squad))
     await assertSucceeds(getDocs(query(collection(as(MATT), C, 'npcs'), where('player', '==', MATT))))
     await assertSucceeds(updateDoc(squad, { taken: 6, strainTaken: 0 }))
+    await assertSucceeds(updateDoc(squad, { crits: [{ name: 'Stunned', effect: '' }] }))
+    await assertFails(updateDoc(squad, { crits: 'none' }))
     await assertFails(updateDoc(squad, { taken: -1 }))
     await assertFails(updateDoc(squad, { soak: 9 }))
     await assertFails(updateDoc(squad, { player: ENGINEER }))

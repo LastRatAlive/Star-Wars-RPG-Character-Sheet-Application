@@ -20,6 +20,10 @@ export type RollIt = (who: string, what: string, dice: Die[], damage?: number, s
 
 const SHOWN = 30
 const DOCK_WIDTH = 1200
+// Tells the table about something rolled another way, such as a critical injury.
+type Announce = (who: string, what: string, hidden?: boolean) => void
+const AnnounceContext = createContext<Announce>(() => {})
+export const useAnnounce = () => useContext(AnnounceContext)
 const RollContext = createContext<RollIt>(() => {})
 export const useRoll = () => useContext(RollContext)
 const TrayContext = createContext<{ setOpen: (open: boolean) => void; extra: number; destiny: (() => void) | null }>({ setOpen: () => {}, extra: 0, destiny: null })
@@ -84,6 +88,11 @@ export function RollTable({ email, player, isGM, players, children }: { email: s
     if (armed && all.some((d) => d === 'g' || d === 'y')) { setArm(false); run(spendDestiny(side, player).then(() => finish(upgrade(all), `${what} (destiny)`))) }
     else finish(all, what)
   }
+  const announce: Announce = (who, what, hidden) => {
+    const hide = isGM && (secret || !!hidden)
+    setMine({ title: `${who}: ${what}`, result: tally([]), damage: null, secret: hide }); setPop(true)
+    run(addDoc(collection(db, at(hide ? 'gm/rolls/list' : 'rolls')), { at: serverTimestamp(), by: email, player, who, what: what.slice(0, 200), faces: [], damage: null }))
+  }
   const reveal = (r: Shown) => {
     const batch = writeBatch(db)
     batch.set(doc(db, at(`rolls/${r.id}`)), { at: serverTimestamp(), by: r.by, player: r.player, who: r.who, what: r.what, faces: r.faces, damage: r.damage })
@@ -111,7 +120,7 @@ export function RollTable({ email, player, isGM, players, children }: { email: s
           <b>{title(r)}</b>
           <span className="pool">{r.faces.map((f, i) => <i key={i} className={`die die-${f.die}`} title={f.face ? describe(tally([f])) : 'blank'} />)}</span>
           <div className={tone(r)}>{summary(r.result, r.damage)}</div>
-          <button className="copy" onClick={() => navigator.clipboard.writeText(`${r.player} rolled ${title(r)}. ${summary(r.result, r.damage)}`).then(() => setCopied(r.id), () => {})}>{copied === r.id ? 'Copied' : 'Copy result'}</button>
+          <button className="copy" onClick={() => navigator.clipboard.writeText(`${r.player} ${r.faces.length ? `rolled ${title(r)}. ${summary(r.result, r.damage)}` : `· ${title(r)}`}`).then(() => setCopied(r.id), () => {})}>{copied === r.id ? 'Copied' : 'Copy result'}</button>
           {r.secret && <><button className="copy" onClick={() => reveal(r)}>Show everyone</button><button className="copy" onClick={() => run(deleteDoc(doc(db, at(`gm/rolls/list/${r.id}`))))}>Delete</button></>}
         </li>
       ))}
@@ -122,6 +131,7 @@ export function RollTable({ email, player, isGM, players, children }: { email: s
 
   return (
     <RollContext.Provider value={rollIt}>
+     <AnnounceContext.Provider value={announce}>
      <TrayContext.Provider value={tray}>
       <div className={`shell ${phone ? 'on-phone' : open ? 'docked' : 'with-bar'}`}>{children}</div>
       {phone && !open && (pop || error
@@ -133,7 +143,7 @@ export function RollTable({ email, player, isGM, players, children }: { email: s
         : (latest || pool.length > 0 || armed) && (
           <button className="roll-strip" onClick={() => setOpen(true)}>
             {pool.length > 0 && <b>+{pool.length} dice</b>}{armed && <b className="ok-text">DESTINY</b>}{isGM && secret && <b className="warn-text">SECRET</b>}
-            {latest && <span><em className={tone(latest)}>{summary(latest.result, latest.damage)}</em> · {title(latest)}</span>}
+            {latest && <span>{latest.faces.length > 0 && <><em className={tone(latest)}>{summary(latest.result, latest.damage)}</em> · </>}{title(latest)}</span>}
           </button>))}
       {phone && open && (
         <BottomSheet title="Dice" onClose={() => setOpen(false)} footer={<>
@@ -160,7 +170,7 @@ export function RollTable({ email, player, isGM, players, children }: { email: s
       {!phone && !open && (
         <button className="roll-bar" onClick={() => setOpen(true)}>
           <b>Rolls{pool.length > 0 && ` · ${pool.length} extra dice set`}{armed && ' · DESTINY'}{isGM && secret && ' · SECRET'}</b>
-          {latest && <span>{title(latest)}: <em className={tone(latest)}>{summary(latest.result, latest.damage)}</em></span>}
+          {latest && <span>{title(latest)}{latest.faces.length > 0 && ': '}<em className={tone(latest)}>{summary(latest.result, latest.damage)}</em></span>}
         </button>
       )}
       {!phone && open && (
@@ -183,6 +193,7 @@ export function RollTable({ email, player, isGM, players, children }: { email: s
         </aside>
       )}
      </TrayContext.Provider>
+     </AnnounceContext.Provider>
     </RollContext.Provider>
   )
 }
@@ -190,6 +201,7 @@ export function RollTable({ email, player, isGM, players, children }: { email: s
 // Your own roll, large enough to read across a table.
 function BigResult({ r }: { r: Mine }) {
   const force = !usesDice(r.result.faces, 'gyprbs')
+  if (!r.result.faces.length) return <span className="big-result">{r.secret && <small>SECRET</small>}<strong>{r.title}</strong></span>
   return (
     <span className="big-result">
       <small>{r.title}{r.secret && ' · SECRET'}</small>

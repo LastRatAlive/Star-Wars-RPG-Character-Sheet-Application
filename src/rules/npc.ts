@@ -1,4 +1,5 @@
 import type { CharKey, SkillInfo, Weapon } from './character'
+import { charsNow, type Injury } from './crits'
 import { dicePool } from './dice'
 import type { Die } from './roller'
 
@@ -25,6 +26,7 @@ export interface Npc extends NpcTemplate {
   count: number // minions in the group
   taken: number // wounds suffered so far
   strainTaken: number
+  crits?: Injury[]
   player: string // email of the player running it for now, or ''
   temp: boolean // a copy handed out for one scene; deleted when the GM takes it back
   shared: boolean // players see a bio card with the name, role and blurb, and nothing else
@@ -56,9 +58,12 @@ export function npcRank(n: Npc, skill: string) {
 export function npcDice(n: Npc, skill: string, skills: Record<string, SkillInfo>): Die[] {
   const info = skills[skill]
   if (!info) return []
-  const { yellow, green } = dicePool(n.chars[info.char], npcRank(n, skill))
+  const { yellow, green } = dicePool(charsNow(n.chars, n.crits)[info.char], npcRank(n, skill))
   return [...Array<Die>(yellow).fill('y'), ...Array<Die>(green).fill('g')]
 }
+
+// A critical injury kills one minion outright.
+export const dropMinion = (n: Npc): Npc => ({ ...n, taken: Math.min(maxWounds(n) + 1, n.taken > 0 ? n.taken + n.wounds : n.wounds + 1) })
 
 export function hurt(n: Npc, wounds: number, strain = 0): Npc {
   const asWounds = n.kind === 'nemesis' ? 0 : strain
@@ -75,5 +80,5 @@ const BLANK: NpcTemplate = {
   meleeDefense: 0, rangedDefense: 0, talents: [], weapons: [], gear: '',
 }
 export function newNpc(from: NpcTemplate = BLANK, over: Partial<Npc> = {}): Npc {
-  return { ...structuredClone(from), group: 'Other', role: '', crewId: '', count: from.kind === 'minion' ? 3 : 1, taken: 0, strainTaken: 0, player: '', temp: false, shared: false, blurb: '', ...over }
+  return { ...structuredClone(from), group: 'Other', role: '', crewId: '', count: from.kind === 'minion' ? 3 : 1, taken: 0, strainTaken: 0, crits: [], player: '', temp: false, shared: false, blurb: '', ...over }
 }

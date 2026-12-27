@@ -1,4 +1,5 @@
 import type { Craft, Ship } from '../model'
+import { hullLimit } from './crits'
 
 // Combat rounds. Starting combat or moving to the next round clears the power tokens spent
 // (they last one round) and, through resetActed, every team's "acted" flag.
@@ -47,5 +48,5 @@ export function adjust(value: number, delta: number, max: number) {
 export function hitCraft(craft: Craft, damage: number, strain = 0): Craft {
   const hullTrauma = Math.max(0, craft.hullTrauma + damage)
   const systemStrain = Math.max(0, craft.systemStrain + strain)
-  return { ...craft, hullTrauma, systemStrain, destroyed: craft.destroyed || hullTrauma > craft.hullThreshold }
+  return { ...craft, hullTrauma, systemStrain, destroyed: craft.destroyed || hullTrauma > hullLimit(craft) }
 }

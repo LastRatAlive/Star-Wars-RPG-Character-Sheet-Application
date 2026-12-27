@@ -10,6 +10,8 @@ import { hasStats } from './model'
 import type { Craft, CrewMember, Department, Member, Ship, ZoneId } from './model'
 import { suggestCasualties } from './rules/casualties'
 import { weaponReady } from './rules/combat'
+import { ShipCrits } from './Crits'
+import { hullLimit, strainLimit } from './rules/crits'
 import { RedAlertSwitch } from './RedAlert'
 import { SOUNDS } from './rules/sounds'
 import { feedPath, playSound, startSounds, stopSounds, useSoundFeed } from './sound'
@@ -36,7 +38,7 @@ export function GMPanel({ ship, departments, crew, craft, who }: {
       <DamageEntry ship={ship} departments={departments} crew={crew} run={run} who={who} />
       <SystemsControl ship={ship} run={run} who={who} />
       <WeaponsControl ship={ship} run={run} who={who} />
-      <CritsControl ship={ship} run={run} who={who} />
+      <ShipCrits ship={ship} craft={craft} run={run} who={who} />
       <CraftControl craft={craft} run={run} who={who} />
       <MobileTeams departments={departments} run={run} />
       <Messages run={run} />
@@ -68,10 +70,10 @@ function CombatControls({ ship, drill, run, who }: { ship: Ship; drill: boolean;
         <button onClick={() => run(act.setPowerPool(ship.power.pool + 1))}>+</button>
       </div>
       <div className="row">
-        <span>Hull {ship.hullTrauma}/{ship.hullThreshold}</span>
+        <span>Hull {ship.hullTrauma}/{hullLimit(ship)}</span>
         <button onClick={() => run(act.adjustHull(who, -1))}>Repair 1</button>
         <button onClick={() => run(act.adjustHull(who, -3))}>Repair 3</button>
-        <span>Strain {ship.systemStrain}/{ship.strainThreshold}</span>
+        <span>Strain {ship.systemStrain}/{strainLimit(ship)}</span>
         <button onClick={() => run(act.adjustStrain(who, 1))}>+1</button>
         <button onClick={() => run(act.adjustStrain(who, -1))}>−1</button>
       </div>
@@ -104,7 +106,7 @@ function DamageEntry({ ship, departments, crew, run, who }: {
   }, [departments])
 
   const hit = () => run(act.recordHit(who, zone, damage).then((r) => {
-    setNote(`${ship.zones[zone].name} took ${damage}. Hull ${r.ship.hullTrauma}/${r.ship.hullThreshold}.${r.zoneDisabled ? ` ${ship.zones[zone].name} zone knocked out: its systems are offline.` : ''}${r.shipLost ? ' HULL TRAUMA PAST THRESHOLD: SHIP LOST.' : ''}`)
+    setNote(`${ship.zones[zone].name} took ${damage}. Hull ${r.ship.hullTrauma}/${hullLimit(r.ship)}.${r.zoneDisabled ? ` ${ship.zones[zone].name} zone knocked out: its systems are offline.` : ''}${r.shipLost ? ' HULL TRAUMA PAST THRESHOLD: SHIP LOST.' : ''}`)
     setSuggested([])
   }))
 
@@ -187,28 +189,6 @@ function WeaponsControl({ ship, run, who }: { ship: Ship; run: Run; who: string 
   )
 }
 
-function CritsControl({ ship, run, who }: { ship: Ship; run: Run; who: string }) {
-  const [name, setName] = useState('')
-  const [zone, setZone] = useState<ZoneId>('core')
-  const [effect, setEffect] = useState('')
-  const [repair, setRepair] = useState('Mechanics (Average)')
-  return (
-    <section className="panel gm-crits">
-      <h2>Critical hits</h2>
-      <ul className="crits">
-        {ship.crits.map((c, i) => <li key={i}><b>{c.name}</b> ({c.zone}): {c.effect} <button onClick={() => run(act.removeCrit(who, i))}>Repaired</button></li>)}
-      </ul>
-      <div className="row wrap">
-        <input placeholder="Critical hit" value={name} onChange={(e) => setName(e.target.value)} />
-        <select value={zone} onChange={(e) => setZone(e.target.value as ZoneId)}>{ZONES.map((z) => <option key={z}>{z}</option>)}</select>
-        <input placeholder="Effect" value={effect} onChange={(e) => setEffect(e.target.value)} />
-        <input placeholder="Repair check" value={repair} onChange={(e) => setRepair(e.target.value)} />
-        <button disabled={!name} onClick={() => run(act.addCrit(who, { name, zone, effect, repair }).then(() => { setName(''); setEffect('') }))}>Add</button>
-      </div>
-    </section>
-  )
-}
-
 function CraftControl({ craft, run, who }: { craft: Record<string, Craft>; run: Run; who: string }) {
   return (
     <section className="panel gm-craft">
@@ -216,7 +196,7 @@ function CraftControl({ craft, run, who }: { craft: Record<string, Craft>; run: 
       {Object.entries(craft).filter(([, c]) => hasStats(c)).sort(([a], [b]) => a.localeCompare(b)).map(([id, c]) => (
         <div key={id} className="row wrap craft-row">
           <b>{c.name}</b>
-          <span className="muted">HT {c.hullTrauma}/{c.hullThreshold} · SS {c.systemStrain}/{c.strainThreshold}{c.destroyed && ' · DESTROYED'}</span>
+          <span className="muted">HT {c.hullTrauma}/{hullLimit(c)} · SS {c.systemStrain}/{strainLimit(c)}{c.destroyed && ' · DESTROYED'}</span>
           <button onClick={() => run(act.changeCraft(who, id, (x) => ({ ...x, launched: !x.launched }), c.launched ? 'docked' : 'launched'))}>{c.launched ? 'Dock' : 'Launch'}</button>
           <button onClick={() => run(act.damageCraft(who, id, 1, 0))}>Hull +1</button>
           <button onClick={() => run(act.damageCraft(who, id, -1, 0))}>Hull −1</button>
