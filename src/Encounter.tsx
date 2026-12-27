@@ -181,7 +181,7 @@ function Reply({ id }: { id: string }) {
 }
 
 // Rolls Cool or Vigilance for one player's slot, as any character or lent NPC they have.
-export function Initiative({ player, sheets, bios, lent, run }: { player: string; sheets: Record<string, Sheet>; bios: Record<string, Bio>; lent: Record<string, Npc>; run: Run }) {
+export function Initiative({ player, sheets, bios, lent, run, save = act.playerInitiative }: { save?: typeof act.playerInitiative; player: string; sheets: Record<string, Sheet>; bios: Record<string, Bio>; lent: Record<string, Npc>; run: Run }) {
   const rollIt = useRoll()
   const actors = [...Object.keys(sheets).map((id) => ({ id, npc: false, name: bios[id]?.name ?? 'Character' })), ...Object.entries(lent).map(([id, n]) => ({ id, npc: true, name: n.name }))]
   const [picked, setPicked] = useState('')
@@ -195,7 +195,7 @@ export function Initiative({ player, sheets, bios, lent, run }: { player: string
   const go = (skill: 'COOL' | 'VIGIL', label: string) => {
     setBusy(true); setTimeout(() => setBusy(false), 3000)
     rollIt(a.name, `Initiative (${label})`, a.npc ? npcDice(lent[a.id], skill, skills!) : skillDice(sheet!, skill, data!), undefined, undefined, undefined,
-      (r) => run(act.playerInitiative(player, a.name, { s: Math.max(0, r.success), a: r.advantage })))
+      (r) => run(save(player, a.name, { s: Math.max(0, r.success), a: r.advantage })))
   }
   return <span className="row wrap tight">
     {actors.length > 1 && <select aria-label="Roll as" value={a.id} onChange={(e) => setPicked(e.target.value)}>{actors.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}

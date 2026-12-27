@@ -4,6 +4,9 @@ import { BridgeBoard } from './BridgeBoard'
 import { Characters } from './Characters'
 import { CombatPage, type Focus } from './CombatPage'
 import { CombatStrip, EncounterProvider } from './Encounter'
+import { RepairEngine, ShipPage, ShipStrip } from './ShipCombat'
+import { startShip } from './shipRoundActions'
+import type { ShipRound } from './rules/shipRound'
 import { type Encounter, type Person, turnKey } from './rules/encounter'
 import { GMPanel } from './GMPanel'
 import { Logistics } from './Logistics'
@@ -69,7 +72,12 @@ function Console({ user }: { user: User }) {
   const message = useDoc<{ text: string }>(at(`messages/${email || '_'}`), ok && member?.role === 'player')
   const drill = useDoc<{ active: boolean }>(at('gm/drill'), ok && member?.role === 'gm')
   const enc = useDoc<Encounter>(at('combat/state'), ok) ?? null
+  const round = useDoc<ShipRound>(at('combat/ship'), shipOn) ?? null
   const [view, setView] = useHashView()
+  // Which fight the Combat page shows, when there's a choice.
+  const [scale, setScale] = useState<'people' | 'ship' | null>(null)
+  const shipFight = scale ? scale === 'ship' && (isGM || !!round) : !!round && !enc
+  const openFight = (s: 'people' | 'ship') => { setScale(s); setView('combat') }
   useRedAlert(!!ship?.redAlert)
   const [gmStation, setGmStation] = useState<StationId>('gunnery')
 
@@ -83,22 +91,23 @@ function Console({ user }: { user: User }) {
 
   // In a fight, a name shows that person on the Combat page; "Full" opens their own page.
   const [focus, setFocus] = useState<Focus | null>(null)
-  const show = (person: Person) => { if (enc) { setFocus({ person, turn: turnKey(enc) }); setView('combat') } }
+  const show = (person: Person) => { if (enc) { setFocus({ person, turn: turnKey(enc) }); openFight('people') } }
   const full = (p: Person) => {
     setVisit((n) => n + 1)
     if (p.kind === 'character') { setSheetStart(p.id); setView('characters') } else if (isGM) { setNpcOpen(p.id); setView('npcs') } else setView('squad')
   }
 
   const lent = isGM ? [] : Object.values(npcs ?? {})
-  const views: View[] = [...(shipOn ? ['bridge', 'station', 'roster', 'logistics'] as View[] : []), 'characters', ...(isGM || enc ? ['combat'] as View[] : []), ...(isGM ? ['obligation', 'npcs'] as View[] : lent.length ? ['squad'] as View[] : []), 'notes', 'threads', ...(isGM && shipOn ? ['gm'] as View[] : [])]
+  const views: View[] = [...(shipOn ? ['bridge', 'station', 'roster', 'logistics'] as View[] : []), 'characters', ...(isGM || enc || round ? ['combat'] as View[] : []), ...(isGM ? ['obligation', 'npcs'] as View[] : lent.length ? ['squad'] as View[] : []), 'notes', 'threads', ...(isGM && shipOn ? ['gm'] as View[] : [])]
   const phone = usePhone()
   // The pages each person uses most get a tab on phones; the rest go under More.
-  const main = (isGM ? GM_TABS : enc ? FIGHT_TABS : PLAYER_TABS).filter((v) => views.includes(v)).slice(0, 4)
+  const main = (isGM ? GM_TABS : enc || round ? FIGHT_TABS : PLAYER_TABS).filter((v) => views.includes(v)).slice(0, 4)
   const current: View = view && views.includes(view) ? view : phone ? main[0] ?? views[0] : views[0]
 
   if (member === undefined) return <Splash>Checking clearance…</Splash>
   if (!member) return <Splash><p>{user.email} isn't on the crew list. Ask the GM to add you.</p><button onClick={() => signOut(auth)}>Sign out</button></Splash>
 
+  const me = { isGM, name: member.name, email, station: member.station ?? '' as const }
   return (
     <RollTable email={email} player={member.name} isGM={isGM} players={Object.values(members ?? {}).filter((m) => m.role === 'player').length}>
     <EncounterProvider enc={enc} isGM={isGM} player={member.name} email={email} npcs={npcs} bios={bios ?? {}} cards={npcCards ?? {}}
@@ -127,12 +136,17 @@ function Console({ user }: { user: User }) {
       </nav>
       {message?.text && <div className="gm-message"><b>Message from the GM:</b> {message.text}</div>}
       <DestinyCall />
-      {enc && <CombatStrip enc={enc} isGM={isGM} player={member.name} email={email} bios={bios ?? {}} lent={isGM ? {} : npcs ?? {}} onOpen={current === 'combat' ? null : () => setView('combat')} />}
+      {enc && <CombatStrip enc={enc} isGM={isGM} player={member.name} email={email} bios={bios ?? {}} lent={isGM ? {} : npcs ?? {}} onOpen={current === 'combat' && !shipFight ? null : () => openFight('people')} />}
+      {round && <ShipStrip round={round} me={me} bios={bios ?? {}} onOpen={current === 'combat' && shipFight ? null : () => openFight('ship')} />}
+      {round && isGM && <RepairEngine round={round} />}
+      {current === 'combat' && shipOn && (isGM || (enc && round)) && <nav className="tabs scale" aria-label="Kind of fight"><button className={shipFight ? '' : 'active'} onClick={() => setScale('people')}>People</button><button className={shipFight ? 'active' : ''} onClick={() => setScale('ship')}>Ships</button></nav>}
       {obligationOn && obligation?.session && <div className="gm-message" role="status"><b>Obligation:</b> {obligation.session}</div>}
       {lent.length > 0 && current !== 'squad' && !(enc && current === 'combat') && <div className="gm-message lent"><span>The GM has put you in charge of <b>{lent.map((n) => n.name).join(', ')}</b>.</span> <button onClick={() => setView('squad')}>Open</button></div>}
       {campaign === undefined ? <p className="loading">Loading campaign…</p>
         : current === 'threads' ? <Threads threads={threads ?? {}} picks={picks ?? {}} members={members} email={email} isGM={isGM} who={member.name} />
         : current === 'characters' ? <Characters key={visit} start={sheetStart} onStarted={sheetStarted} bios={bios} npcCards={npcCards ?? {}} members={members} email={email} isGM={isGM} who={member.name} obligation={{ on: obligationOn, locked: obligationOn && !!obligation?.locked }} />
+        : current === 'combat' && shipFight ? (!round ? <div className="sheet"><section className="panel"><h2>Ship combat</h2><p className="muted">Officers take turns giving two orders each, and the teams carry them out. This starts the ship's round counter and clears the power tokens spent.</p><button className="primary" onClick={() => { startShip(member.name).catch((e) => alert(e.message)) }}>Start ship combat</button></section></div>
+          : ship && departments && crew ? <ShipPage round={round} ship={ship} departments={departments} crew={crew} bios={bios ?? {}} members={members ?? {}} me={me} /> : <p className="loading">Loading ship status…</p>)
         : current === 'combat' ? <CombatPage enc={enc} isGM={isGM} who={member.name} email={email} npcs={npcs ?? {}} bios={bios ?? {}} members={members ?? {}} focus={focus} onShow={show} onFull={full} />
         : current === 'notes' ? <NotesPage email={email} isGM={isGM} who={member.name} members={members} />
         : current === 'obligation' && isGM ? (bios ? <ObligationPage bios={bios} on={obligationOn} email={email} who={member.name} /> : <p className="loading">Loading characters…</p>)
@@ -145,7 +159,7 @@ function Console({ user }: { user: User }) {
         : current === 'roster' ? <RosterPage email={email} crew={crew} departments={departments} isGM={isGM} who={member.name}
             npcs={npcs ?? {}} bios={bios ?? {}} cards={npcCards ?? {}} onSheet={(id) => { setSheetStart(id); setView('characters') }} onStatblock={(c) => { setNpcStart(c); setView('npcs') }} />
         : current === 'station' ? (member.role === 'gm' || member.station
-            ? <Station station={member.role === 'gm' ? gmStation : member.station!} ship={ship} departments={departments} crew={crew} canAct
+            ? <Station station={member.role === 'gm' ? gmStation : member.station!} ship={ship} departments={departments} crew={crew} canAct onOrders={round ? () => openFight('ship') : undefined}
                 isGM={isGM} email={email} members={members ?? {}} bios={bios ?? {}} />
             : <p className="loading">You don't have a station yet. Ask the GM to assign one.</p>)
         : <BridgeBoard ship={ship} departments={departments} crew={crew} craft={craft} />}

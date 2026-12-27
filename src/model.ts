@@ -1,5 +1,7 @@
 // Shapes of the records the console stores (design plan, section 6).
 
+import type { Gives } from './rules/shipRound'
+
 export type ZoneId = 'bridge' | 'fore' | 'aft' | 'port' | 'starboard' | 'core'
 export type Arc = 'fore' | 'aft' | 'port' | 'starboard'
 export type DutyStatus = 'ACTIVE / ON DUTY' | 'WOUNDED' | 'KIA' | 'SWAPPED' | (string & {})
@@ -84,6 +86,7 @@ export interface Department {
   rank: number
   acted: boolean
   commandSkill?: string // key of the skill an officer uses to command them, when it isn't their own
+  gives?: Gives // what their success does in a ship fight
 }
 
 // One officer's station: special actions, and how well each team works with them.
@@ -92,6 +95,7 @@ export interface StationInfo {
   economy: string
   actions: { name: string; skill: string; effect: string }[]
   rapport: Record<string, Rapport>
+  gives?: Record<string, Gives> // what an action's success does, by its place in the list
 }
 
 export interface CrewMember {

@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest'
+import type { Ship } from '../model'
+import { currentSlot, turnKey } from './encounter'
+import { applyDue, canOrder, type Effect, effectText, enemyShip, type Gives, helping, newShipRound, nextShipRound, type Order, outcome, powerEffects, type ShipRound, undoDue, usedBy, withEffects } from './shipRound'
+
+const order = (kind: Order['kind'], team?: string): Order => ({ id: 'o', kind, name: '', said: '', result: '', ...(team && { team }) })
+const eff = (over: Partial<Effect>): Effect => ({ id: 'e', order: 'e', name: 'E', boost: 0, setback: 0, upgrade: 0, calm: 0, next: false, note: '', ...over })
+const hit = (success: number) => ({ success, succeeded: success > 0 })
+const round = (over: Partial<ShipRound> = {}): ShipRound => ({ ...newShipRound('r'), ...over })
+
+describe('orders in a turn', () => {
+  it('allows one special action and one command, or two commands', () => {
+    expect(canOrder([], 'action')).toBe(true)
+    expect(canOrder([order('action')], 'action')).toBe(false)
+    expect(canOrder([order('action')], 'team')).toBe(true)
+    expect(canOrder([order('team')], 'team')).toBe(true)
+    expect(canOrder([order('team')], 'action')).toBe(true)
+    expect(canOrder([order('move'), order('team')], 'team')).toBe(false)
+  })
+  it('lets each team act once a round, whoever orders it', () => {
+    const r = round({ turns: { A: { who: 'Ada', by: 'A', station: 'command', done: true, orders: [order('move', 'dc'), order('team', 'guns')] } }, alone: { medical: 'x' } })
+    expect([usedBy(r, 'guns'), usedBy(r, 'dc'), usedBy(r, 'medical')]).toEqual(['for Ada', '', 'on their own'])
+    expect(usedBy({ ...r, ...nextShipRound(r) }, 'guns')).toBe('')
+  })
+  it('shares its turn order with enemy ships', () => {
+    const r = round({ init: { A: { who: 'Ada', s: 1, a: 0 } }, foes: { x: enemyShip('Corvette', { s: 2, a: 0 }) } })
+    expect(currentSlot(r)?.name).toBe('Corvette')
+    const after = { ...r, foeTurns: { x: true } }
+    expect(currentSlot(after)?.id).toBe('A')
+    expect(turnKey(after)).not.toBe(turnKey(r))
+  })
+})
+
+describe('what an order leaves behind', () => {
+  it('counts one per success or a flat amount, and nothing on a failure', () => {
+    const gives: Gives = { teams: ['guns'], boost: 'each', until: 'next' }
+    expect(outcome('1', 'Salvo', gives, hit(3)).effect).toMatchObject({ boost: 3, teams: ['guns'], next: true })
+    expect(outcome('1', 'Salvo', { ...gives, boost: 1 }, hit(3)).effect?.boost).toBe(1)
+    expect(outcome('1', 'Salvo', gives, hit(0))).toEqual({ effect: null, due: null })
+    expect(outcome('1', 'Hail', undefined, hit(2))).toEqual({ effect: null, due: null })
+  })
+  it('aims at the team or zone picked', () => {
+    expect(outcome('1', 'Reroute', { pick: 'team', boost: 1 }, hit(1), { team: 'helm' }).effect?.teams).toEqual(['helm'])
+    expect(outcome('1', 'Shields', { pick: 'zone', note: '+1 defense, {zone}' }, hit(1), { zone: 'port' }).effect?.note).toBe('+1 defense, port')
+    expect(outcome('1', 'Patch', { pick: 'zone', hull: 'each' }, hit(2), { zone: 'aft' })).toEqual({ effect: null, due: { id: '1', text: 'Patch', strain: 0, hull: 2, zone: 'aft' } })
+  })
+  it('keeps unused "next check" effects into the next round and drops the rest', () => {
+    const r = round({ effects: [eff({ id: 'a', next: true }), eff({ id: 'b' })] })
+    expect(nextShipRound(r).effects.map((e) => e.id)).toEqual(['a'])
+  })
+})
+
+describe('effects on a check', () => {
+  const list = [eff({ id: 'team', teams: ['guns'] }), eff({ id: 'skill', skills: ['GUNN'] }), eff({ id: 'teams', all: 'teams' }), eff({ id: 'bridge', all: 'officers' }), eff({ id: 'enemy', enemy: true, teams: ['guns'] })]
+  it('finds those that apply', () => {
+    expect(helping(list, { team: 'guns', skill: 'GUNN', officer: true }).map((e) => e.id)).toEqual(['team', 'skill', 'teams', 'bridge'])
+    expect(helping(list, { skill: 'GUNN', officer: true }).map((e) => e.id)).toEqual(['skill', 'bridge'])
+    expect(helping(list, { skill: 'LEAD', officer: true }).map((e) => e.id)).toEqual(['bridge'])
+    expect(helping(list, { team: 'medical', skill: 'MED', officer: false }).map((e) => e.id)).toEqual(['teams'])
+  })
+  it('adds boosts and upgrades, and removes setback', () => {
+    expect(withEffects(['g', 'g', 's', 's'], [eff({ boost: 2, upgrade: 1 }), eff({ calm: 1 })]).join('')).toBe('ygbbs')
+    expect(withEffects(['y'], [eff({ upgrade: 1, calm: 2 })]).join('')).toBe('yg')
+  })
+  it('reads clearly', () => {
+    expect(effectText(eff({ enemy: true, upgrade: 1 }), {}, {})).toBe('Attacks on the ship: difficulty upgraded once')
+    expect(effectText(eff({ teams: ['g'], boost: 2, next: true }), { g: { name: 'Guns' } }, {})).toBe('Guns: +2 boost, next check only')
+  })
+})
+
+describe('power tokens', () => {
+  it('upgrade the forward guns and describe the rest', () => {
+    const ship = { power: { pool: 3, spent: [{ action: 'concentrateForwardFirepower' }, { action: 'angleDeflectors', zone: 'aft' }] } } as unknown as Ship
+    const [guns, shields] = powerEffects(ship, { pd: { zone: 'fore', commandSkill: 'GUNN' }, deck: { zone: 'fore', commandSkill: 'MECH' } })
+    expect(guns).toMatchObject({ teams: ['pd'], upgrade: 1 })
+    expect(shields.note).toContain('aft')
+  })
+})
+
+describe('repairs', () => {
+  const ship = { hullTrauma: 5, systemStrain: 1, zones: { aft: { integrity: 9, maxIntegrity: 10 } } } as unknown as Ship
+  it('stops at the limits and undoes only what it did', () => {
+    const { ship: after, did } = applyDue(ship, { id: '1', text: '', strain: 3, hull: 2, zone: 'aft' })
+    expect([after.hullTrauma, after.systemStrain, after.zones.aft.integrity]).toEqual([3, 0, 10])
+    expect(did).toEqual({ strain: 1, hull: 2, zone: 'aft', integrity: 1 })
+    expect(undoDue(after, did)).toEqual(ship)
+  })
+  it('ignores a request to make things worse', () => {
+    expect(applyDue(ship, { id: '1', text: '', strain: -4, hull: -4, zone: '' }).ship).toEqual(ship)
+  })
+})

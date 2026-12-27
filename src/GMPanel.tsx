@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { byName } from './rules/order'
 import * as act from './actions'
+import { endShip, nextShip, startShip } from './shipRoundActions'
 import { useCollection, useDoc } from './data'
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore'
 import { useEffect } from 'react'
@@ -58,9 +59,9 @@ function CombatControls({ ship, drill, run, who }: { ship: Ship; drill: boolean;
       <div className="row">
         {ship.combat.active
           ? <><b className="round">Round {ship.combat.round}</b>
-              <button className="primary" onClick={() => run(act.advanceRound(who))}>Next round</button>
-              <button onClick={() => run(act.finishCombat(who))}>End combat</button></>
-          : <button className="primary" onClick={() => run(act.beginCombat(who))}>Start combat</button>}
+              <button className="primary" onClick={() => run(nextShip(who))}>Next round</button>
+              <button onClick={() => run(endShip(who))}>End combat</button></>
+          : <button className="primary" onClick={() => run(startShip(who))}>Start ship combat</button>}
       </div>
       <RedAlertSwitch on={!!ship.redAlert} />
       <div className="row">

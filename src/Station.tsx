@@ -20,12 +20,22 @@ export const STATIONS: Record<StationId, string> = {
   command: 'Command', xo: 'Executive Officer', science: 'Science & Ops', engineering: 'Engineering', helm: 'Helm & Flight', gunnery: 'Gunnery',
 }
 
-type Team = { id: string; d: Department; active: number; max: number; efficiency: number; setback: number; status: string }
+export type Team = { id: string; d: Department; active: number; max: number; efficiency: number; setback: number; status: string }
 type Officer = { name: string; sheet: Sheet } | null
+
+export function teamsOf(departments: Record<string, Department>, crew: Record<string, CrewMember>): Team[] {
+  const byTeam: Record<string, CrewMember[]> = {}
+  for (const c of Object.values(crew)) if (c.team) (byTeam[c.team] ??= []).push(c)
+  return Object.entries(departments).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([key, d]) => {
+    const s = teamStrength(byTeam[key] ?? [])
+    return { id: key, d, ...s, setback: crewSetback(s.efficiency), status: teamStatus(s.active, s.efficiency) }
+  })
+}
 
 // One officer's station: the teams they command, their special actions, and station extras.
 // `canAct` is true for the station's own player and for the GM.
-export function Station({ station, ship, departments, crew, canAct, isGM, email, members, bios }: {
+export function Station({ station, ship, departments, crew, canAct, isGM, email, members, bios, onOrders }: {
+  onOrders?: () => void // during a ship fight, orders are given on the Combat page
   station: StationId; ship: Ship; departments: Record<string, Department>; crew: Record<string, CrewMember>; canAct: boolean
   isGM: boolean; email: string; members: Record<string, Member>; bios: Record<string, Bio>
 }) {
@@ -41,28 +51,22 @@ export function Station({ station, ship, departments, crew, canAct, isGM, email,
   const [id, sheet] = mine.find(([k]) => k === chosen) ?? mine[0] ?? []
   const officer: Officer = id && sheet ? { name: bios[id]?.name ?? 'Officer', sheet } : null
 
-  const teams = useMemo<Team[]>(() => {
-    const byTeam: Record<string, CrewMember[]> = {}
-    for (const c of Object.values(crew)) if (c.team) (byTeam[c.team] ??= []).push(c)
-    return Object.entries(departments).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([key, d]) => {
-      const s = teamStrength(byTeam[key] ?? [])
-      return { id: key, d, ...s, setback: crewSetback(s.efficiency), status: teamStatus(s.active, s.efficiency) }
-    })
-  }, [departments, crew])
+  const teams = useMemo(() => teamsOf(departments, crew), [departments, crew])
 
   if (skillError) return <p className="loading">Couldn't load the skill list: {skillError}</p>
   if (!skills || !sheets || info === undefined) return <p className="loading">Loading station…</p>
   const own = teams.filter((t) => station === 'command' || t.d.station === station)
   const others = teams.filter((t) => !own.includes(t))
   const row = (t: Team, mineToMark: boolean) => (
-    <TeamRow key={t.id} t={t} officer={officer} skills={skills} rapport={info?.rapport?.[t.id]} showActed={ship.combat.active}
-      onActed={mineToMark && canAct ? () => run(act.setActed(t.id, !t.d.acted)) : undefined}
+    <TeamRow key={t.id} t={t} officer={officer} skills={skills} rapport={info?.rapport?.[t.id]} showActed={ship.combat.active && !onOrders} quiet={!!onOrders}
+      onActed={mineToMark && canAct && !onOrders ? () => run(act.setActed(t.id, !t.d.acted)) : undefined}
       onRapport={isGM && info ? (r) => run(act.setRapport(station, t.id, r)) : undefined} />
   )
 
   return (
     <div className="board">
       {error && <div className="panel error-bar">{error}</div>}
+      {onOrders && <div className="panel station-note"><span>There's a ship fight on. Give orders from the Combat page, so bonuses and used teams are tracked.</span> <button className="primary" onClick={onOrders}>Go to orders</button></div>}
       <section className="panel station-teams">
         <h2>{STATIONS[station]} <span className="muted">{officer ? officer.name : 'no character assigned'}</span></h2>
         {station === 'command' && canAct && <RedAlertSwitch on={!!ship.redAlert} />}
@@ -73,7 +77,7 @@ export function Station({ station, ship, departments, crew, canAct, isGM, email,
         {others.length > 0 && <details><summary>Command another officer's team ({others.length})</summary>{others.map((t) => row(t, isGM))}</details>}
       </section>
       <div className="station-side">
-        {info && info.actions.length > 0 && <SpecialActions info={info} officer={officer} skills={skills} />}
+        {info && info.actions.length > 0 && !onOrders && <SpecialActions info={info} officer={officer} skills={skills} />}
         {station === 'engineering' && <PowerPanel ship={ship} canAct={canAct} run={run} />}
         {station === 'gunnery' && <GunneryPanel ship={ship} />}
       </div>
@@ -86,8 +90,8 @@ function CopyRoll({ text }: { text: string }) {
   return <WideOnly><button className="copy" title={text} onClick={() => navigator.clipboard.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1200) }, () => {})}>{done ? 'Copied' : 'Copy for Discord'}</button></WideOnly>
 }
 
-function TeamRow({ t, officer, skills, rapport = { boost: 0, setback: 0 }, showActed, onActed, onRapport }: {
-  t: Team; officer: Officer; skills: Record<string, SkillInfo>; rapport?: Rapport; showActed: boolean; onActed?: () => void; onRapport?: (r: Rapport) => void
+function TeamRow({ t, officer, skills, rapport = { boost: 0, setback: 0 }, showActed, quiet, onActed, onRapport }: {
+  quiet: boolean; t: Team; officer: Officer; skills: Record<string, SkillInfo>; rapport?: Rapport; showActed: boolean; onActed?: () => void; onRapport?: (r: Rapport) => void
 }) {
   const rollIt = useRoll()
   const skill = t.d.commandSkill ?? Object.keys(skills).find((k) => skills[k].name === t.d.skill) ?? ''
@@ -110,12 +114,12 @@ function TeamRow({ t, officer, skills, rapport = { boost: 0, setback: 0 }, showA
         {showActed && !onActed && <em className={t.d.acted ? 'ok-text' : 'muted'}>{t.d.acted ? 'ACTED' : 'READY'}</em>}
       </div>
       <div className="team-line team-actions">
-        {officer && command && <>
+        {officer && command && !quiet && <>
           <DicePool dice={command} />
           <button className="primary" disabled={down} title={`Team rank ${t.d.rank}, ${officer.name}'s ${skills[skill]?.name ?? t.d.skill} ${officer.sheet.skills[skill] ?? 0}`} onClick={() => rollIt(officer.name, `commands ${t.d.name}`, command, undefined, sound)}>Command ({skills[skill]?.name ?? t.d.skill})</button>
           <CopyRoll text={`/oldroll input:${command.join('')} text:${officer.name} commands ${t.d.name}`} />
         </>}
-        <button disabled={down} title={`${alone.join('')}: the team without an officer`} onClick={() => rollIt(t.d.name, t.d.skill, alone, undefined, sound)}>Team alone</button>
+        {!quiet && <button disabled={down} title={`${alone.join('')}: the team without an officer`} onClick={() => rollIt(t.d.name, t.d.skill, alone, undefined, sound)}>Team alone</button>}
         {onActed && <button onClick={onActed}>{t.d.acted ? 'Undo acted' : 'Mark acted'}</button>}
         {onRapport && (['boost', 'setback'] as const).map((k) => (
           <span key={k} className="stepper">Rapport {k}
@@ -147,7 +151,7 @@ function SpecialActions({ info, officer, skills }: { info: StationInfo; officer:
   )
 }
 
-function PowerPanel({ ship, canAct, run }: { ship: Ship; canAct: boolean; run: (p: Promise<unknown>) => void }) {
+export function PowerPanel({ ship, canAct, run }: { ship: Ship; canAct: boolean; run: (p: Promise<unknown>) => void }) {
   const [zone, setZone] = useState<Arc>('fore')
   const left = ship.power.pool - tokensSpent(ship.power.spent)
   return (

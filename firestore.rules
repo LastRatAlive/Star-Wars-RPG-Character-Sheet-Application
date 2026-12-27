@@ -64,6 +64,11 @@ service cloud.firestore {
         allow update: if isMember() && resource.data.station == me().station
           && changesOnly(['acted'])
           && request.resource.data.acted is bool;
+        // During a ship fight any officer may send a mobile team to another zone.
+        allow update: if isMember() && resource.data.mobile == true
+          && changesOnly(['currentZone'])
+          && request.resource.data.currentZone in ['bridge', 'fore', 'aft', 'port', 'starboard', 'core']
+          && exists(/databases/$(database)/documents/campaigns/$(campaign)/combat/ship);
       }
 
       // Each officer's special actions, and the rapport the GM gives them with each team.
@@ -214,6 +219,14 @@ service cloud.firestore {
         allow update: if isMember() && changesOnly(['turns'])
           && request.resource.data.turns is map
           && resource.data.init.keys().toSet().hasAll(request.resource.data.turns.keys());
+        // In a ship fight, officers' orders also leave effects, use up teams, and ask the GM's app
+        // for repairs. The app only ever repairs, however a request is written.
+        allow update: if id == 'ship' && isMember() && changesOnly(['turns', 'effects', 'due', 'alone'])
+          && request.resource.data.turns is map
+          && resource.data.init.keys().toSet().hasAll(request.resource.data.turns.keys())
+          && request.resource.data.effects is list && request.resource.data.effects.size() <= 60
+          && request.resource.data.due is list && request.resource.data.due.size() <= 40
+          && request.resource.data.alone is map && request.resource.data.alone.size() <= 60;
       }
       // Hits waiting for the GM's app, which alone knows the enemy's soak and wounds. Players may
       // only hit enemies.

@@ -153,6 +153,7 @@ export async function endDrill(who: string) {
   if (!(await getDoc(flag)).exists()) throw new Error('No drill is running')
   const restore = writeBatch(db)
   restore.set(shipRef(), (await getDoc(doc(db, at('gm/drill/ship/state')))).data()!)
+  restore.delete(doc(db, at('combat/ship'))) // a ship fight begun in the drill ends with it
   const cleanup = writeBatch(db)
   cleanup.delete(doc(db, at('gm/drill/ship/state')))
   for (const part of DRILL_PARTS) {

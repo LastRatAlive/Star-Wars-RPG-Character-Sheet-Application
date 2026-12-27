@@ -423,6 +423,38 @@ describe('messages', () => {
   })
 })
 
+describe('a ship fight', () => {
+  const state = (db: ReturnType<typeof as>) => doc(db, C, 'combat', 'ship')
+  const team = (db: ReturnType<typeof as>, id: string) => doc(db, C, 'departments', id)
+  const start = () => setDoc(state(as(GM)), { id: 'r', round: 1, init: { Other: { who: 'Other', s: 1, a: 0 } }, turns: {}, foes: {}, foeTurns: {}, alone: {}, effects: [], due: [] })
+  const orders = { turns: { Other: { who: 'H4-M3R', by: 'H4-M3R', station: 'gunnery', done: false, orders: [] } }, effects: [{ id: 'e' }], due: [{ id: 'd' }], alone: { medical: 'x' } }
+  it('lets officers give orders, and leaves the rest to the GM', async () => {
+    await start()
+    await assertSucceeds(updateDoc(state(as(MATT)), orders))
+    await assertFails(updateDoc(state(as(MATT)), { 'turns.Nobody': { who: 'x' } }))
+    await assertFails(updateDoc(state(as(MATT)), { round: 2 }))
+    await assertFails(updateDoc(state(as(MATT)), { 'foes.x': { name: 'x' } }))
+    await assertFails(updateDoc(state(as(MATT)), { effects: 'none' }))
+    await assertFails(deleteDoc(state(as(MATT))))
+    await assertFails(updateDoc(state(as(STRANGER)), orders))
+    await assertFails(getDocs(collection(as(MATT), C, 'gm', 'shipChanges', 'list')))
+  })
+  it('allows orders only on the ship fight, not a fight between people', async () => {
+    await setDoc(doc(as(GM), C, 'combat', 'state'), { id: 'e', round: 1, init: {}, turns: {}, foes: {}, foeTurns: {} })
+    await assertFails(updateDoc(doc(as(MATT), C, 'combat', 'state'), { effects: [], due: [], alone: {} }))
+  })
+  it('lets any officer move a mobile team, only during a ship fight', async () => {
+    await setDoc(team(as(GM), 'dc'), { station: 'engineering', mobile: true, zone: 'core', acted: false })
+    await setDoc(team(as(GM), 'guns'), { station: 'gunnery', mobile: false, zone: 'port', acted: false })
+    await assertFails(updateDoc(team(as(MATT), 'dc'), { currentZone: 'aft' }))
+    await start()
+    await assertSucceeds(updateDoc(team(as(MATT), 'dc'), { currentZone: 'aft' }))
+    await assertFails(updateDoc(team(as(MATT), 'dc'), { currentZone: 'moon' }))
+    await assertFails(updateDoc(team(as(MATT), 'dc'), { currentZone: 'aft', rank: 5 }))
+    await assertFails(updateDoc(team(as(MATT), 'guns'), { currentZone: 'aft' }))
+  })
+})
+
 describe('a fight', () => {
   const state = (db: ReturnType<typeof as>) => doc(db, C, 'combat', 'state')
   const enemy = { name: 'Bosun', state: 'unhurt', down: false, melee: 0, ranged: 0, adversary: 0 }
