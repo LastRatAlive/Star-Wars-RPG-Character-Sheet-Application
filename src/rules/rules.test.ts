@@ -277,7 +277,7 @@ describe('sounds', () => {
   it('picks a known sound for every kind of weapon', () => {
     const pick = (name: string, skill: string) => weaponSound({ name, skill })
     expect([pick('E-11', 'RANGHVY'), pick('Pistol', 'RANGLT'), pick('E-web', 'GUNN'), pick('Truncheon', 'MELEE'), pick('Fists', 'BRAWL'), pick('Saber', 'LTSABER'), pick('Frag grenade', 'RANGLT')])
-      .toEqual(['blaster', 'blaster', 'heavy-weapon', 'melee', 'melee', 'lightsaber', 'explosion'])
+      .toEqual(['blaster', 'blaster', 'heavy-weapon', 'melee', 'brawl', 'lightsaber', 'explosion'])
     expect(Object.keys(SOUNDS).every((s) => /^[a-z0-9-]{1,40}$/.test(s))).toBe(true)
   })
   it('makes long feed IDs that differ', () => {
