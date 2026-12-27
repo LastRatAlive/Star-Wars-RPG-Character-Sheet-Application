@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { derive, type Sheet } from './character'
-import { effect, isD100, isDouble, isLocked, partyTotal, resolve, setValue, table, type SecretObligation } from './obligation'
+import { requested, effect, isD100, isDouble, isLocked, partyTotal, resolve, setValue, table, type SecretObligation } from './obligation'
 
 const party = {
   ann: { obligations: [{ id: '1', name: 'Debt', value: 10 }] },
@@ -45,6 +45,21 @@ describe('the roll', () => {
     const sheet = { species: { wounds: 10, strain: 10 }, startBrawn: 2, startWillpower: 2, chars: { BR: 2 }, forceRating: 0, gear: [], specs: [], adjustments: [], obligationNow: { strain: 2, mine: true, name: 'Debt' } } as unknown as Sheet
     expect(derive(sheet, {}).strain).toMatchObject({ value: 10, parts: [{}, {}, { label: 'Obligation this session', amount: -2 }] })
     expect(derive({ ...sheet, obligationNow: null }, {}).strain.value).toBe(12)
+  })
+})
+
+describe('requests', () => {
+  const list = party.bo.obligations, ask = { id: 'r', item: '2', name: 'Family', value: 5, why: 'Paid' }
+  it('finds the obligation, or starts a new one from 0', () => {
+    expect(requested(list, ask)).toEqual({ item: list[0], problem: '' })
+    expect(requested(list, { ...ask, item: '', name: 'Bounty' })).toEqual({ item: { id: 'r', name: 'Bounty', value: 0 }, problem: '' })
+  })
+  it('explains one that no longer fits', () => {
+    expect(requested(list, { ...ask, item: 'x' }).problem).toMatch(/gone/)
+    expect(requested(list, { ...ask, item: '', id: '2' }).problem).toMatch(/already on the sheet/)
+    expect(requested(list, { ...ask, value: 10 }).problem).toMatch(/already 10/)
+    expect(requested(list, { ...ask, value: -5 }).problem).toMatch(/usable/)
+    expect(requested(list, { ...ask, item: '', value: 0 }).problem).toMatch(/already 0/)
   })
 })
 

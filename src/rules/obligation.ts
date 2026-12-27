@@ -3,6 +3,8 @@
 export interface Obligation { id: string; name: string; value: number }
 export interface SecretObligation extends Obligation { character: string; note: string } // only the GM knows of it
 export interface ObligationChange { at: number; name: string; from: number; to: number; why: string }
+// What a player asks the GM for: a new value for one of theirs (item is its id), or a new one (item is '').
+export interface ObligationRequest { id: string; item: string; name: string; value: number; why: string }
 export interface ObligationNow { strain: number; mine: boolean; name: string } // this session's effect on one character
 export interface ObligationRoll { roll: number; double: boolean; hit: { character: string; name: string; secret: boolean } | null; shared: boolean }
 export interface GmObligation { secret: SecretObligation[]; log: (ObligationChange & { character: string })[]; roll: ObligationRoll | null }
@@ -39,6 +41,14 @@ export function effect(r: ObligationRoll, character: string): ObligationNow | nu
   if (!r.hit) return null
   const mine = r.hit.character === character
   return { strain: (mine ? 2 : 1) * (r.double ? 2 : 1), mine, name: mine && !r.hit.secret ? r.hit.name : '' }
+}
+
+// The obligation a request is about, or why it can't be approved any more.
+export function requested(list: Obligation[], r: ObligationRequest): { item: Obligation; problem: string } {
+  const item = r.item ? list.find((o) => o.id === r.item) : { id: r.id, name: r.name, value: 0 }
+  // A new one may not reuse an existing ID, or approving it would replace that obligation.
+  const problem = !item ? 'That obligation is gone' : !r.item && list.some((o) => o.id === r.id) ? 'That one is already on the sheet' : !Number.isInteger(r.value) || r.value < 0 ? "That isn't a usable value" : item.value === r.value ? `It's already ${r.value}` : ''
+  return { item: item ?? { id: r.item, name: r.name, value: 0 }, problem }
 }
 
 const HISTORY = 100

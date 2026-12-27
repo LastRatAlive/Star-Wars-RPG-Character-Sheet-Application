@@ -1,5 +1,5 @@
 import type { Drive } from './drives'
-import type { Obligation, ObligationChange, ObligationNow } from './obligation'
+import type { Obligation, ObligationChange, ObligationNow, ObligationRequest } from './obligation'
 import { dicePool } from './dice'
 import type { Die } from './roller'
 
@@ -64,6 +64,7 @@ export interface Sheet {
   obligationNotes?: Record<string, string>
   obligationLog?: ObligationChange[]
   obligationNow?: ObligationNow | null
+  obligationRequests?: ObligationRequest[] // the player's, waiting for the GM
   requests: Request[]
 }
 

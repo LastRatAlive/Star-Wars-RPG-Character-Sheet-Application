@@ -130,7 +130,7 @@ service cloud.firestore {
         allow read: if isGM() || (isMember() && resource.data.owner == email());
         allow write: if isGM();
         allow update: if isMember() && resource.data.owner == email()
-          && changesOnly(['wounds', 'strain', 'crits', 'credits', 'weapons', 'gear', 'background', 'drives', 'obligationNotes', 'requests'])
+          && changesOnly(['wounds', 'strain', 'crits', 'credits', 'weapons', 'gear', 'background', 'drives', 'obligationNotes', 'obligationRequests', 'requests'])
           && (!xpLocked() || !('requests' in request.resource.data.diff(resource.data).affectedKeys())
             || request.resource.data.requests.size() < resource.data.requests.size());
       }

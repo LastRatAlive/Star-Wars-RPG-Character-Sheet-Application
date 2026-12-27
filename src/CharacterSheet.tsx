@@ -48,7 +48,7 @@ export function CharacterSheet({ id, bio, sheet, members, isGM, who, obligation,
     {tab === 'actions' && <Actions id={id} sheet={sheet} data={data} rollIt={rollIt} run={run} />}
     {tab === 'talents' && <Talents id={id} sheet={sheet} data={data} index={index} locked={obligation.locked} run={run} />}
     {tab === 'equipment' && <Equipment id={id} sheet={sheet} data={data} limit={stats.encumbrance} isGM={isGM} who={who} run={run} />}
-    {tab === 'background' && <Background id={id} bio={bio} sheet={sheet} isGM={isGM} obligationOn={obligation.on} run={run} />}
+    {tab === 'background' && <Background id={id} bio={bio} sheet={sheet} isGM={isGM} who={who} obligationOn={obligation.on} run={run} />}
     {tab === 'notes' && <Notes id={id} isGM={isGM} run={run} />}
   </>
   const chars = (
@@ -324,10 +324,10 @@ function SaveText({ label, hint, value, rows = 6, readOnly, onSave }: { label: s
   )
 }
 
-function Background({ id, bio, sheet, isGM, obligationOn, run }: { id: string; bio: Bio; sheet: Sheet; isGM: boolean; obligationOn: boolean; run: Run }) {
+function Background({ id, bio, sheet, isGM, who, obligationOn, run }: { who: string; id: string; bio: Bio; sheet: Sheet; isGM: boolean; obligationOn: boolean; run: Run }) {
   return (
     <>
-      {obligationOn && <SheetObligation id={id} sheet={sheet} isGM={isGM} run={run} />}
+      {obligationOn && <SheetObligation id={id} sheet={sheet} isGM={isGM} who={who} run={run} />}
       <Drives id={id} sheet={sheet} run={run} />
       <SaveText label="Appearance" hint="Everyone in the campaign can read this" rows={3} value={bio.appearance} onSave={(appearance) => run(act.updateBio(id, { appearance }))} />
       <SaveText label="Public background" hint="Everyone in the campaign can read this" value={bio.background} onSave={(background) => run(act.updateBio(id, { background }))} />

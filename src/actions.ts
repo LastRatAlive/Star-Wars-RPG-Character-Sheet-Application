@@ -4,7 +4,7 @@ import {
   addDoc, arrayRemove, arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch,
 } from 'firebase/firestore'
 import { at, campaignPath } from './campaign'
-import { effect, type GmObligation, isD100, isLocked, NO_SECRETS, type Obligation, type ObligationChange, partyTotal, resolve, type SecretObligation, setValue, table } from './rules/obligation'
+import { effect, type GmObligation, isD100, isLocked, NO_SECRETS, type Obligation, type ObligationChange, type ObligationRequest, partyTotal, requested, resolve, type SecretObligation, setValue, table } from './rules/obligation'
 import { db } from './firebase'
 import type { Craft, Crit, DutyStatus, PowerSpend, Ship, ZoneId } from './model'
 import { playSound } from './sound'
@@ -404,6 +404,31 @@ export async function tellPlayer(who: string, item: SecretObligation) {
     }
   })
   await log(who, `${item.character}: ${item.name} obligation is no longer secret`)
+}
+
+const changeObligationRequests = (id: string, fn: (r: ObligationRequest[]) => ObligationRequest[]) =>
+  runTransaction(db, async (tx) => {
+    const s = (await tx.get(sheetRef(id))).data() as SheetT
+    tx.update(sheetRef(id), { obligationRequests: fn(s.obligationRequests ?? []) })
+  })
+export const askObligation = (id: string, r: ObligationRequest) => changeObligationRequests(id, (list) => [...list, r])
+export const dropObligationRequest = (id: string, request: string) => changeObligationRequests(id, (list) => list.filter((r) => r.id !== request))
+
+export async function approveObligation(who: string, id: string, request: string) {
+  let what = ''
+  await changeObligation((sheets) => {
+    const s = sheets[id], waiting = s?.obligationRequests ?? [], r = waiting.find((x) => x.id === request)
+    if (!r) throw new Error('That request is gone')
+    const { item, problem } = requested(s.obligations ?? [], r)
+    if (problem) throw new Error(problem)
+    const done = setValue(s.obligations ?? [], s.obligationLog ?? [], item, r.value, r.why, Date.now(), {})
+    what = `${item.name} obligation ${item.value} → ${r.value}`
+    return { sheets: { [id]: {
+      obligations: done.list, obligationLog: done.log, obligationRequests: waiting.filter((x) => x.id !== request),
+      ...(r.item ? {} : { obligationNotes: { ...s.obligationNotes, [item.id]: r.why } }), // a new one starts with the player's story
+    } } }
+  })
+  await log(who, `${id}: approved ${what}`)
 }
 
 export const saveObligationNote = (id: string, obligation: string, text: string) => updateDoc(sheetRef(id), { [`obligationNotes.${obligation}`]: text })

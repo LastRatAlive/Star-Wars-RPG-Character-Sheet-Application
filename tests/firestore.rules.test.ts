@@ -200,6 +200,10 @@ describe('character sheets', () => {
   it('lets only the GM set obligation values, while the player writes the story', async () => {
     const mine = doc(as(MATT), C, 'sheets', 'gunner')
     await assertSucceeds(updateDoc(mine, { 'obligationNotes.a': 'Owes the Hutts' }))
+    const ask = { obligationRequests: [{ id: 'r', item: 'a', name: 'Debt', value: 0, why: 'Paid' }] }
+    await assertSucceeds(updateDoc(mine, ask))
+    await assertFails(updateDoc(mine, { ...ask, obligations: [] }))
+    await assertFails(updateDoc(doc(as(ENGINEER), C, 'sheets', 'gunner'), ask))
     await assertFails(updateDoc(mine, { obligations: [{ id: 'a', name: 'Debt', value: 0 }] }))
     await assertFails(updateDoc(mine, { obligationNow: null }))
     await assertFails(updateDoc(mine, { obligationLog: [] }))

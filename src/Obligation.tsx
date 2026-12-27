@@ -4,7 +4,7 @@ import { at } from './campaign'
 import { useDoc } from './data'
 import type { Bio } from './model'
 import type { Sheet } from './rules/character'
-import { effect, type GmObligation, isD100, LIMIT, NO_SECRETS, type Obligation, type ObligationChange, type ObligationRoll, partyTotal, type SecretObligation, table } from './rules/obligation'
+import { effect, type GmObligation, isD100, LIMIT, NO_SECRETS, type Obligation, type ObligationChange, type ObligationRoll, type ObligationRequest, partyTotal, requested, type SecretObligation, table } from './rules/obligation'
 import { loadDriveNames, useSheets } from './useCharacters'
 
 type Run = (p: Promise<unknown>) => void
@@ -22,6 +22,7 @@ export function ObligationPage({ bios, on, email, who }: { bios: Record<string, 
   const name = (id: string) => bios[id]?.name ?? id
   const rows = table(sheets, gm.secret), sum = partyTotal(rows)
   const people = Object.keys(sheets).sort((a, b) => (bios[a]?.order ?? 99) - (bios[b]?.order ?? 99))
+  const asking = people.filter((id) => (sheets[id].obligationRequests ?? []).length > 0)
   if (!on) return (
     <div className="obligation-page"><section className="panel"><h2>Obligation</h2><p>Obligation is switched off in this campaign. Nothing was deleted, and players don't see it.</p>
       <button className="primary" onClick={() => run(act.switchObligation(who, true))}>Switch it on</button>{error && <p className="bad-text">{error}</p>}</section></div>
@@ -31,6 +32,7 @@ export function ObligationPage({ bios, on, email, who }: { bios: Record<string, 
       {error && <div className="panel error-bar">{error}</div>}
       <section className="panel">
         <h2>This session <span>Party total {sum}</span></h2>
+        {asking.length > 0 && <p className="warn-text">Requests waiting for you: {asking.map(name).join(', ')}</p>}
         {sum > LIMIT && <p className="warn-text">Over {LIMIT}: nobody can spend XP until it comes down.</p>}
         <SessionRoll roll={gm.roll} total={sum} name={name} run={run} who={who} />
       </section>
@@ -87,6 +89,7 @@ function Person({ id, name, sheet, secrets, log, run, who }: { id: string; name:
   return (
     <section className="panel">
       <h2>{name} <span>{[...own, ...secrets].reduce((a, o) => a + o.value, 0)}</span></h2>
+      <Requests id={id} sheet={sheet} isGM who={who} run={run} />
       {own.length + secrets.length === 0 && <p className="muted">No obligation yet.</p>}
       {own.map((o) => <Entry key={o.id} item={o} note={sheet.obligationNotes?.[o.id]} onSave={(v, why) => run(act.setObligation(who, id, o, v, why))} />)}
       {secrets.map((o) => <Entry key={o.id} item={o} note={o.note} onSave={(v, why) => run(act.setSecretObligation(who, o, v, why))} onTell={() => run(act.tellPlayer(who, o))} />)}
@@ -148,14 +151,52 @@ function History({ log, label }: { log: ObligationChange[]; label: string }) {
   )
 }
 
+// Changes the player asked for. The GM approves or declines; the player can take one back.
+function Requests({ id, sheet, isGM, who, run }: { id: string; sheet: Sheet; isGM: boolean; who: string; run: Run }) {
+  const list = sheet.obligationRequests ?? []
+  if (list.length === 0) return null
+  return (
+    <div className="requests"><h3>Waiting for the GM</h3>{list.map((r) => {
+      const { item, problem } = requested(sheet.obligations ?? [], r)
+      return <div key={r.id} className="row item wrap"><span>{r.item ? <>{item.name} <b>{item.value} → {r.value}</b></> : <>New: {r.name} <b>{r.value}</b></>}{problem && <em className="bad-text"> {problem}</em>}{r.why && <small className="muted">{r.why}</small>}</span>
+        <span className="row tight">{isGM && <button className="primary" disabled={!!problem} onClick={() => run(act.approveObligation(who, id, r.id))}>Approve</button>}
+          <button onClick={() => run(act.dropObligationRequest(id, r.id))}>{isGM ? 'Decline' : 'Cancel'}</button></span></div>
+    })}</div>
+  )
+}
+
+function AskForm({ list, onAsk, onCancel }: { list: Obligation[]; onAsk: (r: ObligationRequest) => void; onCancel: () => void }) {
+  const [item, setItem] = useState(list[0]?.id ?? '')
+  const [name, setName] = useState('')
+  const [value, setValue] = useState('5')
+  const [why, setWhy] = useState('')
+  const [names, setNames] = useState<string[]>([])
+  useEffect(() => { loadDriveNames().then((n) => setNames(n.obligation ?? [])).catch(() => {}) }, [])
+  const r: ObligationRequest = { id: newId(), item, name: list.find((o) => o.id === item)?.name ?? name.trim(), value: Math.round(Number(value)), why: why.trim() }
+  const problem = value === '' ? 'Enter a value' : requested(list, r).problem
+  return (
+    <div className="form">
+      <label className="full">Obligation <select value={item} onChange={(e) => setItem(e.target.value)}>{list.map((o) => <option key={o.id} value={o.id}>{o.name}, now {o.value}</option>)}<option value="">A new one</option></select></label>
+      {!item && <><label className="full">Name <input value={name} list="obligation-names" placeholder="Pick a suggestion or type your own" onChange={(e) => setName(e.target.value)} /></label>
+        <datalist id="obligation-names">{names.map((n) => <option key={n} value={n} />)}</datalist></>}
+      <label>New value <input type="number" min={0} value={value} onChange={(e) => setValue(e.target.value)} /></label>
+      <label className="full">{item ? 'What happened' : 'The story behind it'} <textarea rows={3} value={why} placeholder={item ? 'Paid the Hutts 2,000 credits' : ''} onChange={(e) => setWhy(e.target.value)} /></label>
+      <small className="muted full">{problem || (item && r.value === 0 ? '0 means it is fully paid off.' : 'The GM approves this before anything changes.')}</small>
+      <span className="row"><button className="primary" disabled={!!problem || !r.name || !r.why} onClick={() => onAsk(r)}>Ask the GM</button><button onClick={onCancel}>Cancel</button></span>
+    </div>
+  )
+}
+
 // On the character sheet: values are read-only, and the player tells the story behind each one.
-export function SheetObligation({ id, sheet, isGM, run }: { id: string; sheet: Sheet; isGM: boolean; run: Run }) {
+export function SheetObligation({ id, sheet, isGM, who, run }: { id: string; sheet: Sheet; isGM: boolean; who: string; run: Run }) {
+  const [asking, setAsking] = useState(false)
   const [edit, setEdit] = useState<{ id: string; text: string } | null>(null)
   const list = sheet.obligations ?? []
   return (
     <div className="drives">
       <h3>Obligation · {list.reduce((a, o) => a + o.value, 0)}</h3>
-      <p className="muted">{isGM ? 'Change values on the Obligation page.' : 'The GM sets the values. You write the story behind them.'}</p>
+      <p className="muted">{isGM ? 'Change values on the Obligation page.' : 'You write the story behind each one. Ask the GM to change a value or add a new one.'}</p>
+      <Requests id={id} sheet={sheet} isGM={isGM} who={who} run={run} />
       {list.length === 0 && <p className="muted">No obligation yet.</p>}
       {list.map((o) => (
         <div key={o.id}><div className="row item"><span>{o.name} <b>{o.value}</b>{edit?.id !== o.id && sheet.obligationNotes?.[o.id] && <small className="muted">{sheet.obligationNotes[o.id]}</small>}</span>
@@ -163,6 +204,7 @@ export function SheetObligation({ id, sheet, isGM, run }: { id: string; sheet: S
           {edit?.id === o.id && <div className="form"><label className="full">In your words <textarea rows={3} value={edit.text} onChange={(e) => setEdit({ ...edit, text: e.target.value })} /></label>
             <span className="row"><button className="primary" onClick={() => { run(act.saveObligationNote(id, o.id, edit.text.trim())); setEdit(null) }}>Save story</button><button onClick={() => setEdit(null)}>Cancel</button></span></div>}</div>
       ))}
+      {!isGM && (asking ? <AskForm list={list} onCancel={() => setAsking(false)} onAsk={(r) => { setAsking(false); run(act.askObligation(id, r)) }} /> : <button onClick={() => setAsking(true)}>Ask for a change</button>)}
       <History log={sheet.obligationLog ?? []} label="History" />
     </div>
   )

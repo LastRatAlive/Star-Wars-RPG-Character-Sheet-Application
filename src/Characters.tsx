@@ -40,6 +40,7 @@ export function Characters({ bios, npcCards, members, email, isGM, who, obligati
             <div className="row wrap">
               {sheets[id] && <button className="primary" onClick={() => setOpen(id)}>Open sheet</button>}
               {isGM && sheets[id] && sheets[id].requests.length > 0 && <em className="warn-text">{sheets[id].requests.length} XP request{sheets[id].requests.length > 1 ? 's' : ''}</em>}
+              {isGM && obligation.on && (sheets[id]?.obligationRequests ?? []).length > 0 && <em className="warn-text">Obligation request</em>}
               {isGM && sheets[id] && !sheets[id].owner && <em className="muted">No player assigned</em>}
             </div>
           </div>
