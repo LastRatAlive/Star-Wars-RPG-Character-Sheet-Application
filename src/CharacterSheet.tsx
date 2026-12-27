@@ -4,6 +4,7 @@ import { at } from './campaign'
 import { OwnerSelect } from './Characters'
 import { useDoc } from './data'
 import { DicePool, useRoll } from './Rolls'
+import { weaponSound } from './rules/sounds'
 import type { Bio, Member } from './model'
 import {
   careerSkills, carried, CHARACTERISTICS, DEDICATION, derive, preview, skillDice, skillPrice, specPrice, talentPrice, talentRanks,
@@ -30,7 +31,7 @@ export function CharacterSheet({ id, bio, sheet, members, isGM, who, onBack }: {
   // A newly approved specialization's tree may still be on its way.
   if (!data || !index || !stats || sheet.specs.some((s) => !data.specs[s.key])) return <p className="loading">Loading sheet…</p>
 
-  const rollIt = (what: string, dice: Die[], damage?: number) => rollFor(bio.name, what, dice, damage)
+  const rollIt = (what: string, dice: Die[], damage?: number, sound?: string) => rollFor(bio.name, what, dice, damage, sound)
 
   return (
     <div className="sheet">
@@ -161,7 +162,7 @@ function Requests({ id, sheet, data, index, isGM, who, run }: { id: string; shee
   )
 }
 
-function Actions({ id, sheet, data, rollIt, run }: { id: string; sheet: Sheet; data: GameData; rollIt: (what: string, dice: Die[], damage?: number) => void; run: Run }) {
+function Actions({ id, sheet, data, rollIt, run }: { id: string; sheet: Sheet; data: GameData; rollIt: (what: string, dice: Die[], damage?: number, sound?: string) => void; run: Run }) {
   const [crit, setCrit] = useState('')
   const damage = (w: Weapon) => (w.damage === null ? undefined : w.damage + (w.addBrawn ? sheet.chars.BR : 0))
   const active = talentRanks(sheet, data.specs).filter((t) => t.cell.type !== 'Passive')
@@ -174,7 +175,7 @@ function Actions({ id, sheet, data, rollIt, run }: { id: string; sheet: Sheet; d
         <tbody>{sheet.weapons.map((w, i) => (
           <tr key={i}><td>{w.name}<small className="muted">{[data.skills[w.skill]?.name, w.qualities].filter(Boolean).join(' · ')}</small></td>
             <td>{damage(w) ?? '—'}</td><td>{w.crit ?? '—'}</td><td>{w.range || '—'}</td>
-            <td><button className="primary" disabled={!data.skills[w.skill]} title={data.skills[w.skill] ? '' : 'Choose its skill under Equipment first'} onClick={() => rollIt(w.name, skillDice(sheet, w.skill, data), damage(w))}>Attack</button></td></tr>
+            <td><button className="primary" disabled={!data.skills[w.skill]} title={data.skills[w.skill] ? '' : 'Choose its skill under Equipment first'} onClick={() => rollIt(w.name, skillDice(sheet, w.skill, data), damage(w), weaponSound(w))}>Attack</button></td></tr>
         ))}</tbody>
       </table>}
       {active.length > 0 && <h3>Active talents</h3>}

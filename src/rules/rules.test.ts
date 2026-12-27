@@ -5,6 +5,7 @@ import { endCombat, hitCraft, nextRound, repairZone, startCombat, weaponReady } 
 import { crewSetback, teamStatus, teamStrength } from './crew'
 import { dicePool, oldroll, teamRoll } from './dice'
 import { jump } from './fuel'
+import { newFeedId, SOUNDS, weaponSound } from './sounds'
 import { FACES, parsePool, roll, tally, describe as describeRoll } from './roller'
 import { cargoUsed, fillBoxes, jumpsLeft, uncounted } from './logistics'
 import { canSpend, tokensSpent } from './power'
@@ -269,5 +270,18 @@ describe('narrative dice', () => {
     const always = (x: number) => () => x
     expect(roll(['g', 'g'], always(0.99)).faces.map((f) => f.face)).toEqual(['AA', 'AA'])
     expect(roll(['y'], always(0.99)).triumph).toBe(1)
+  })
+})
+
+describe('sounds', () => {
+  it('picks a known sound for every kind of weapon', () => {
+    const pick = (name: string, skill: string) => weaponSound({ name, skill })
+    expect([pick('E-11', 'RANGHVY'), pick('Pistol', 'RANGLT'), pick('E-web', 'GUNN'), pick('Truncheon', 'MELEE'), pick('Fists', 'BRAWL'), pick('Saber', 'LTSABER'), pick('Frag grenade', 'RANGLT')])
+      .toEqual(['blaster', 'blaster', 'heavy-weapon', 'melee', 'melee', 'lightsaber', 'explosion'])
+    expect(Object.keys(SOUNDS).every((s) => /^[a-z0-9-]{1,40}$/.test(s))).toBe(true)
+  })
+  it('makes long feed IDs that differ', () => {
+    expect(newFeedId()).toMatch(/^[0-9a-f]{32}$/)
+    expect(newFeedId()).not.toBe(newFeedId())
   })
 })

@@ -2,6 +2,7 @@ import { addDoc, collection, deleteDoc, doc, limit, onSnapshot, orderBy, query, 
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { at } from './campaign'
 import { db } from './firebase'
+import { playSound, useSoundFeed } from './sound'
 import { describe, roll, usesDice, summary, tally, type Die, type RollResult } from './rules/roller'
 
 // The table's shared dice. Every roll in the app goes through here: it adds the dice set in
@@ -9,7 +10,7 @@ import { describe, roll, usesDice, summary, tally, type Die, type RollResult } f
 // /gm, which players can't read.
 interface Roll { at: Timestamp; by: string; player: string; who: string; what: string; faces: { die: Die; face: string }[]; damage: number | null }
 type Shown = Roll & { id: string; secret: boolean; result: RollResult }
-export type RollIt = (who: string, what: string, dice: Die[], damage?: number) => void
+export type RollIt = (who: string, what: string, dice: Die[], damage?: number, sound?: string) => void
 
 const SHOWN = 30
 const DOCK_WIDTH = 1200
@@ -35,6 +36,7 @@ export function RollTable({ email, player, isGM, children }: { email: string; pl
   const [open, setOpen] = useState(() => window.innerWidth >= DOCK_WIDTH)
   const [error, setError] = useState('')
   const [copied, setCopied] = useState('')
+  useSoundFeed()
   const shared = useFeed('rolls', true)
   const hidden = useFeed('gm/rolls/list', isGM)
   const rolls = useMemo<Shown[]>(() => [...shared.map((r) => ({ ...r, secret: false })), ...hidden.map((r) => ({ ...r, secret: true }))]
@@ -42,10 +44,14 @@ export function RollTable({ email, player, isGM, children }: { email: string; pl
 
   const run = (p: Promise<unknown>) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }
   const pool = EXTRAS.flatMap(([d]) => Array<Die>(extra[d]).fill(d))
-  const rollIt: RollIt = (who, what, dice, damage) =>
-    run(addDoc(collection(db, at(isGM && secret ? 'gm/rolls/list' : 'rolls')), {
+  // A secret roll makes no sound, since that would give it away.
+  const rollIt: RollIt = (who, what, dice, damage, sound) => {
+    const hide = isGM && secret
+    run(addDoc(collection(db, at(hide ? 'gm/rolls/list' : 'rolls')), {
       at: serverTimestamp(), by: email, player, who, what, faces: roll([...dice, ...pool]).faces, damage: damage ?? null,
     }))
+    if (sound && !hide) playSound(sound).catch((e) => console.warn('Sound not sent:', e))
+  }
   const reveal = (r: Shown) => {
     const batch = writeBatch(db)
     batch.set(doc(db, at(`rolls/${r.id}`)), { at: serverTimestamp(), by: r.by, player: r.player, who: r.who, what: r.what, faces: r.faces, damage: r.damage })

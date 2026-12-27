@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import * as act from './actions'
 import type { Captive, Logistics as L } from './model'
+import { playSound } from './sound'
 import { cargoUsed, jumpsLeft, uncounted, type CargoItem } from './rules/logistics'
 
 export function Logistics({ logistics, cargo, captives, isGM, who }: {
@@ -24,7 +25,7 @@ export function Logistics({ logistics, cargo, captives, isGM, who }: {
         <div className="bar"><div className={`bar-fill ${logistics.fuel > 40 ? 'ok' : logistics.fuel > 15 ? 'warn' : 'bad'}`} style={{ width: `${logistics.fuel}%` }} /></div>
         <small className="muted">{logistics.fuelPerJump}% per jump. {logistics.fuelNote}</small>
         {isGM && <div className="row">
-          <button className="primary" onClick={() => run(act.hyperspaceJump(who))}>Jump to lightspeed</button>
+          <button className="primary" onClick={() => run(act.hyperspaceJump(who).then(() => playSound('hyperspace')))}>Jump to lightspeed</button>
           <button onClick={() => run(act.setFuel(who, 100))}>Refuel to 100%</button>
         </div>}
       </section>

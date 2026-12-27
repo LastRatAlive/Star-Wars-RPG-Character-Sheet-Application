@@ -166,6 +166,24 @@ service cloud.firestore {
         allow write: if isGM();
       }
 
+      // Campaign settings everyone's app needs, such as where to send sounds.
+      match /settings/{id} {
+        allow read: if isMember();
+        allow write: if isGM();
+      }
+
+      // Sounds for a player such as BardBoard, which has no account. Anyone who knows the feed's
+      // random ID can read it, so an event may hold only a sound's name and the time. The IDs
+      // themselves can't be listed.
+      match /soundFeeds/{feed}/events/{id} {
+        allow read: if true;
+        allow create: if isMember()
+          && request.resource.data.keys().hasOnly(['sound', 'at'])
+          && request.resource.data.sound is string && request.resource.data.sound.matches('[a-z0-9-]{1,40}')
+          && request.resource.data.at == request.time;
+        allow delete: if isGM();
+      }
+
       // Rules reference: skills, careers and talent trees.
       match /gamedata/{id} {
         allow read: if isMember();

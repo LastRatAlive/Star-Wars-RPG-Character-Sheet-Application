@@ -8,6 +8,7 @@ import { useSheets, useSkills } from './useCharacters'
 import { crewSetback, teamStatus, teamStrength } from './rules/crew'
 import { commandDice } from './rules/dice'
 import { DicePool, useRoll } from './Rolls'
+import { teamSound } from './rules/sounds'
 import { canSpend, POWER_ACTIONS, tokensSpent } from './rules/power'
 import { weaponReady } from './rules/combat'
 import { netDefense } from './rules/zones'
@@ -89,6 +90,7 @@ function TeamRow({ t, officer, skills, rapport = { boost: 0, setback: 0 }, showA
   const command = officer && commandDice(t.d.rank, officer.sheet.skills[skill] ?? 0, t.setback, rapport)
   const alone = commandDice(t.d.rank, 0, t.setback)
   const down = t.active === 0
+  const sound = teamSound(skill)
   return (
     <div className={`team big ${t.d.acted ? 'acted' : ''}`}>
       <div className="team-head">
@@ -106,10 +108,10 @@ function TeamRow({ t, officer, skills, rapport = { boost: 0, setback: 0 }, showA
       <div className="team-line">
         {officer && command && <>
           <DicePool dice={command} />
-          <button className="primary" disabled={down} title={`Team rank ${t.d.rank}, ${officer.name}'s ${skills[skill]?.name ?? t.d.skill} ${officer.sheet.skills[skill] ?? 0}`} onClick={() => rollIt(officer.name, `commands ${t.d.name}`, command)}>Command ({skills[skill]?.name ?? t.d.skill})</button>
+          <button className="primary" disabled={down} title={`Team rank ${t.d.rank}, ${officer.name}'s ${skills[skill]?.name ?? t.d.skill} ${officer.sheet.skills[skill] ?? 0}`} onClick={() => rollIt(officer.name, `commands ${t.d.name}`, command, undefined, sound)}>Command ({skills[skill]?.name ?? t.d.skill})</button>
           <CopyRoll text={`/oldroll input:${command.join('')} text:${officer.name} commands ${t.d.name}`} />
         </>}
-        <button disabled={down} title={`${alone.join('')}: the team without an officer`} onClick={() => rollIt(t.d.name, t.d.skill, alone)}>Team alone</button>
+        <button disabled={down} title={`${alone.join('')}: the team without an officer`} onClick={() => rollIt(t.d.name, t.d.skill, alone, undefined, sound)}>Team alone</button>
         {onActed && <button onClick={onActed}>{t.d.acted ? 'Undo acted' : 'Mark acted'}</button>}
         {onRapport && (['boost', 'setback'] as const).map((k) => (
           <span key={k} className="stepper">Rapport {k}

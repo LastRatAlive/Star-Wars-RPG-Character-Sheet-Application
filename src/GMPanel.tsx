@@ -8,6 +8,8 @@ import { at } from './campaign'
 import type { Craft, CrewMember, Department, Member, Ship, ZoneId } from './model'
 import { suggestCasualties } from './rules/casualties'
 import { weaponReady } from './rules/combat'
+import { SOUNDS } from './rules/sounds'
+import { feedPath, playSound, startSounds, stopSounds, useSoundFeed } from './sound'
 
 const ZONES: ZoneId[] = ['bridge', 'fore', 'port', 'core', 'starboard', 'aft']
 
@@ -35,6 +37,7 @@ export function GMPanel({ ship, departments, crew, craft, who }: {
       <CraftControl craft={craft} run={run} who={who} />
       <MobileTeams departments={departments} run={run} />
       <Messages run={run} />
+      <DiscordSounds run={run} />
       <ChangeLog run={run} />
     </div>
   )
@@ -255,6 +258,28 @@ function Messages({ run }: { run: Run }) {
           <button onClick={() => run(act.sendMessage(email, drafts[email] ?? '').then(() => setDrafts({ ...drafts, [email]: '' })))}>{drafts[email] ? 'Send' : 'Clear'}</button>
         </div>
       ))}
+    </section>
+  )
+}
+
+// Sends attacks and hyperspace jumps to BardBoard, which plays them in Discord.
+function DiscordSounds({ run }: { run: Run }) {
+  const feed = useSoundFeed()
+  return (
+    <section className="panel gm-sounds">
+      <h2>Discord sounds <span>{feed ? 'ON' : 'OFF'}</span></h2>
+      {!feed && <>
+        <p className="muted">When this is on, attacks and hyperspace jumps play in Discord through BardBoard. Secret rolls stay silent.</p>
+        <button className="primary" onClick={() => run(startSounds())}>Turn on</button>
+      </>}
+      {feed && <>
+        <p className="muted small">BardBoard settings: Event Source is <b>firestore</b>, Firestore Project is <b>{db.app.options.projectId}</b>, and Firestore Collection is:</p>
+        <code className="feed-path">{feedPath(feed)}</code>
+        <button className="copy" onClick={() => run(navigator.clipboard.writeText(feedPath(feed)))}>Copy collection</button>
+        <p className="muted small">Test each sound:</p>
+        <div className="row wrap">{Object.entries(SOUNDS).map(([id, title]) => <button key={id} title={title} onClick={() => run(playSound(id))}>{id}</button>)}</div>
+        <button onClick={() => run(stopSounds())}>Turn off</button>
+      </>}
     </section>
   )
 }

@@ -2,7 +2,7 @@
 //   npm run test:rules
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing'
 import { readFileSync } from 'node:fs'
-import { collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore'
+import { collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore'
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest'
 
 let env: RulesTestEnvironment
@@ -259,6 +259,31 @@ describe('dice rolls', () => {
     await assertFails(updateDoc(doc(as(MATT), C, 'rolls', 'one'), { faces: [{ die: 'y', face: 'R' }] }))
     await assertFails(setDoc(doc(as(MATT), C, 'rolls', 'one'), mine()))
     await assertFails(deleteDoc(doc(as(MATT), C, 'rolls', 'one')))
+  })
+})
+
+describe('sounds', () => {
+  const event = () => ({ sound: 'blaster', at: serverTimestamp() })
+  const anyone = () => env.unauthenticatedContext().firestore()
+  it('lets the sound player listen without an account, but not look for feeds', async () => {
+    await assertSucceeds(getDocs(query(collection(anyone(), C, 'soundFeeds', 'abc', 'events'), orderBy('at', 'desc'), limit(10))))
+    await assertFails(getDocs(collection(anyone(), C, 'soundFeeds')))
+    await assertFails(getDocs(collectionGroup(anyone(), 'events')))
+    await assertFails(getDoc(doc(anyone(), C, 'settings', 'sounds')))
+  })
+  it('takes only a sound name and the time, from members', async () => {
+    const add = (db: ReturnType<typeof as>, data: object) => setDoc(doc(db, C, 'soundFeeds', 'abc', 'events', Math.random().toString(36).slice(2)), data)
+    await assertSucceeds(add(as(MATT), event()))
+    await assertFails(add(as(STRANGER), event()))
+    await assertFails(add(anyone() as ReturnType<typeof as>, event()))
+    await assertFails(add(as(MATT), { ...event(), who: 'Matt' }))
+    await assertFails(add(as(MATT), { ...event(), sound: 'The admiral is a traitor' }))
+    await assertFails(add(as(MATT), { ...event(), at: new Date(2030, 1, 1) }))
+  })
+  it('lets only the GM turn sounds on or off', async () => {
+    await assertSucceeds(getDoc(doc(as(MATT), C, 'settings', 'sounds')))
+    await assertFails(setDoc(doc(as(MATT), C, 'settings', 'sounds'), { feed: 'x' }))
+    await assertSucceeds(setDoc(doc(as(GM), C, 'settings', 'sounds'), { feed: 'x' }))
   })
 })
 
