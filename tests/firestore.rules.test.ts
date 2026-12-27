@@ -11,6 +11,7 @@ const GM = 'gm@example.com'
 const MATT = 'gunner@example.com'
 const ENGINEER = 'engineer@example.com'
 const CAPTAIN = 'captain@example.com'
+const GUEST = 'guest@example.com'
 const STRANGER = 'stranger@example.com'
 
 const C = 'campaigns/test'
@@ -39,6 +40,7 @@ beforeEach(async () => {
     await setDoc(doc(db, C, 'members', MATT), { role: 'player', station: 'gunnery', name: 'H4-M3R' })
     await setDoc(doc(db, C, 'members', ENGINEER), { role: 'player', station: 'engineering', name: 'Lucien' })
     await setDoc(doc(db, C, 'members', CAPTAIN), { role: 'player', station: 'command', name: 'Captain' })
+    await setDoc(doc(db, C, 'members', GUEST), { role: 'guest', name: 'Visitor' })
     await setDoc(doc(db, C, 'ship', 'state'), { hullTrauma: 0, power: { pool: 3, spent: [] } })
     await setDoc(doc(db, C, 'stations', 'gunnery'), { actions: [], rapport: {} })
     await setDoc(doc(db, C, 'departments', 'turbolasers'), { station: 'gunnery', acted: false, rank: 2 })
@@ -57,7 +59,7 @@ beforeEach(async () => {
     await setDoc(doc(db, C, 'npcs', 'officer'), { name: 'Officer', player: '', taken: 0, strainTaken: 0 })
     await setDoc(doc(db, C, 'npcs', 'squad'), { name: 'Squad', player: MATT, soak: 5, taken: 0, strainTaken: 0 })
     await setDoc(doc(db, C, 'gm', 'npcNotes', 'list', 'squad'), { text: 'sample GM note' })
-    await setDoc(doc(db, C, 'rolls', 'old'), { at: new Date(), by: GM, player: 'GM', who: 'GM', what: 'Dice', faces: [], damage: null })
+    await setDoc(doc(db, C, 'rolls', 'old'), { at: new Date(), player: 'GM', who: 'GM', what: 'Dice', faces: [], damage: null })
     await setDoc(doc(db, C, 'gm', 'rolls', 'list', 'hidden'), { at: new Date(), what: 'secret roll' })
     await setDoc(doc(db, C, 'npcBios', 'officer'), { name: 'Officer' })
     await setDoc(doc(db, C, 'gm', 'bestiary', 'parts', 'one'), { list: [] })
@@ -366,7 +368,7 @@ describe('stations', () => {
 })
 
 describe('dice rolls', () => {
-  const mine = () => ({ at: serverTimestamp(), by: MATT, player: 'H4-M3R', who: 'H4-M3R', what: 'Gunnery', faces: [{ die: 'g', face: 'S' }], damage: null })
+  const mine = () => ({ at: serverTimestamp(), player: 'H4-M3R', who: 'H4-M3R', what: 'Gunnery', faces: [{ die: 'g', face: 'S' }], damage: null })
   it('shows shared rolls to the campaign and secret ones only to the GM', async () => {
     const feed = (who: string, ...path: string[]) => getDocs(query(collection(as(who), C, ...path), orderBy('at', 'desc'), limit(30)))
     await assertSucceeds(feed(MATT, 'rolls'))
@@ -377,7 +379,7 @@ describe('dice rolls', () => {
   it('lets a player add rolls only as themselves', async () => {
     const add = (data: object) => setDoc(doc(as(MATT), C, 'rolls', Math.random().toString(36).slice(2)), data)
     await assertSucceeds(add(mine()))
-    await assertFails(add({ ...mine(), by: ENGINEER }))
+    await assertFails(add({ ...mine(), by: MATT })) // guests read these, so no emails
     await assertFails(add({ ...mine(), player: 'Lucien' }))
     await assertFails(add({ ...mine(), at: new Date(2030, 1, 1) }))
     await assertFails(add({ ...mine(), extra: 'x' }))
@@ -499,5 +501,54 @@ describe('a fight', () => {
     await assertFails(getDoc(doc(as(MATT), C, 'gm', 'encounter')))
     await assertFails(getDocs(collection(as(MATT), C, 'gm', 'hits', 'list')))
     await assertSucceeds(getDocs(collection(as(GM), C, 'combatHits')))
+  })
+})
+
+describe('guests', () => {
+  beforeEach(() => env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore()
+    await setDoc(doc(db, C, 'samples', 'sample'), { bio: {}, sheet: {} })
+    await setDoc(doc(db, C, 'settings', 'sounds'), { feed: 'abc' })
+    await setDoc(doc(db, C, 'settings', 'destiny'), { light: 2, dark: 1, last: '', open: true, rolled: [] })
+    await setDoc(doc(db, C, 'picks', MATT), { thread: 'open' })
+    await setDoc(doc(db, C, 'journal', 'mine'), { owner: MATT, title: '', text: 'private', at: 1 })
+    await setDoc(doc(db, C, 'sharedNotes', 'plan'), { author: 'H4-M3R', editor: 'H4-M3R', title: 'Plan', text: '', at: 1, rev: 1 })
+    await setDoc(doc(db, C, 'combat', 'state'), { init: {}, turns: {}, foes: {} })
+    await setDoc(doc(db, C, 'combat', 'ship'), { init: {}, turns: {}, foes: {}, effects: [], due: [], alone: {} })
+    await setDoc(doc(db, C, 'departments', 'drone'), { mobile: true, currentZone: 'fore' })
+  }))
+  const g = (...path: string[]) => doc(as(GUEST), C, ...path)
+  it('see what players share', async () => {
+    for (const path of [['ship', 'state'], ['departments', 'turbolasers'], ['logistics', 'state'], ['captives', 'prisoner'], ['characters', 'gunner'], ['npcBios', 'officer'], ['threads', 'open'],
+      ['sharedNotes', 'plan'], ['combat', 'state'], ['settings', 'destiny'], ['gamedata', 'skills'], ['samples', 'sample']]) await assertSucceeds(getDoc(g(...path)))
+    await assertSucceeds(getDocs(query(collection(as(GUEST), C, 'rolls'), orderBy('at', 'desc'), limit(30))))
+  })
+  it('see nothing private: GM material, sheets, notes, picks, messages, emails or the sound feed', async () => {
+    for (const path of [['gm', 'notes'], ['gm', 'rolls', 'list', 'hidden'], ['gm', 'bestiary', 'parts', 'one'], ['log', 'one'], ['threads', 'hidden'], ['sheets', 'gunner'], ['sheets', 'unclaimed'], ['notes', 'gunner'],
+      ['journal', 'mine'], ['picks', MATT], ['messages', MATT], ['members', MATT], ['npcs', 'officer'], ['npcs', 'squad'], ['settings', 'sounds']]) await assertFails(getDoc(g(...path)))
+    for (const part of ['members', 'picks', 'sheets', 'npcs', 'journal', 'drafts', 'threads']) await assertFails(getDocs(collection(as(GUEST), C, part)))
+  })
+  it('change nothing', async () => {
+    const roll = { at: serverTimestamp(), player: 'Visitor', who: 'Visitor', what: 'Dice', faces: [], damage: null }
+    const note = { title: 'Hi', text: '', at: 1 }
+    await assertFails(setDoc(g('rolls', 'x'), roll))
+    await assertFails(setDoc(g('soundFeeds', 'abc', 'events', 'x'), { sound: 'blaster', at: serverTimestamp() }))
+    await assertFails(setDoc(g('sharedNotes', 'x'), { ...note, author: 'Visitor', editor: 'Visitor', rev: 1 }))
+    await assertFails(updateDoc(g('sharedNotes', 'plan'), { editor: 'Visitor', text: 'mine now', rev: 2 }))
+    await assertFails(setDoc(g('journal', 'x'), { ...note, owner: GUEST }))
+    await assertFails(setDoc(g('picks', GUEST), { thread: 'open' }))
+    await assertFails(setDoc(g('drafts', 'x'), { owner: GUEST, draft: {}, submitted: false }))
+    await assertFails(updateDoc(g('settings', 'destiny'), { light: 1, dark: 2, last: 'Visitor spent a light side point' }))
+    await assertFails(updateDoc(g('settings', 'destiny'), { light: 3, last: 'Visitor rolled for destiny', rolled: ['Visitor'] }))
+    await assertFails(updateDoc(g('combat', 'state'), { 'init.Visitor': { who: 'Visitor', s: 1, a: 0 } }))
+    await assertFails(updateDoc(g('combat', 'ship'), { effects: [{ id: 'x' }] }))
+    await assertFails(updateDoc(g('departments', 'drone'), { currentZone: 'aft' }))
+    await assertFails(setDoc(g('combatHits', 'x'), { at: serverTimestamp(), encounter: 'e', by: GUEST, player: 'Visitor', attacker: 'V', weapon: 'P', kind: 'foe', target: 'officer', damage: 8, pierce: 0, stun: false, crit: null }))
+    await assertFails(updateDoc(g('samples', 'sample'), { sheet: { wounds: 1 } }))
+    await assertFails(updateDoc(g('members', GUEST), { role: 'player' }))
+  })
+  it('keeps the sample away from players', async () => {
+    await assertFails(getDoc(doc(as(MATT), C, 'samples', 'sample')))
+    await assertSucceeds(getDoc(doc(as(GM), C, 'samples', 'sample')))
   })
 })

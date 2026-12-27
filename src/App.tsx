@@ -29,6 +29,8 @@ import { auth, db, useEmulators } from './firebase'
 import { collection, onSnapshot, query, where } from 'firebase/firestore'
 import type { Bio, Campaign, Captive, Craft, CrewMember, Department, Logistics as LogisticsData, Member, NpcCard, Pick, Ship, StationId, Thread } from './model'
 import type { CargoItem } from './rules/logistics'
+import { GuestContext } from './guest'
+import { useSample } from './sample'
 import './App.css'
 
 export default function App() {
@@ -50,6 +52,7 @@ function Console({ user }: { user: User }) {
   const email = user?.email?.toLowerCase() ?? ''
   const member = useDoc<Member>(at(`members/${email || '_'}`), !!email)
   const ok = !!member
+  const sample = useSample(member?.role === 'gm' || member?.role === 'guest')
   const campaign = useDoc<Campaign>(campaignPath, ok)
   const shipOn = ok && !!campaign?.modules?.ship
   const ship = useDoc<Ship>(at('ship/state'), shipOn)
@@ -59,9 +62,9 @@ function Console({ user }: { user: User }) {
   const logistics = useDoc<LogisticsData>(at('logistics/state'), shipOn)
   const cargo = useCollection<CargoItem>(at('cargo'), shipOn)
   const captives = useCollection<Captive>(at('captives'), shipOn)
-  const isGM = member?.role === 'gm'
+  const isGM = member?.role === 'gm', guest = member?.role === 'guest'
   const threads = useThreads(isGM, ok)
-  const picks = useCollection<Pick>(at('picks'), ok)
+  const picks = useCollection<Pick>(at('picks'), ok && !guest)
   const bios = useCollection<Bio>(at('characters'), ok)
   const npcs = useNpcs(isGM, email, ok)
   const npcCards = useCollection<NpcCard>(at('npcBios'), ok)
@@ -98,10 +101,10 @@ function Console({ user }: { user: User }) {
   }
 
   const lent = isGM ? [] : Object.values(npcs ?? {})
-  const views: View[] = [...(shipOn ? ['bridge', 'station', 'roster', 'logistics'] as View[] : []), 'characters', ...(isGM || enc || round ? ['combat'] as View[] : []), ...(isGM ? ['obligation', 'npcs'] as View[] : lent.length ? ['squad'] as View[] : []), 'notes', 'threads', ...(isGM && shipOn ? ['gm'] as View[] : [])]
+  const views: View[] = [...(shipOn ? (guest ? ['bridge', 'roster', 'logistics'] : ['bridge', 'station', 'roster', 'logistics']) as View[] : []), 'characters', ...(isGM || enc || round ? ['combat'] as View[] : []), ...(isGM ? ['obligation', 'npcs'] as View[] : lent.length ? ['squad'] as View[] : []), 'notes', 'threads', ...(isGM && shipOn ? ['gm'] as View[] : [])]
   const phone = usePhone()
   // The pages each person uses most get a tab on phones; the rest go under More.
-  const main = (isGM ? GM_TABS : enc || round ? FIGHT_TABS : PLAYER_TABS).filter((v) => views.includes(v)).slice(0, 4)
+  const main = (isGM ? GM_TABS : guest ? GUEST_TABS : enc || round ? FIGHT_TABS : PLAYER_TABS).filter((v) => views.includes(v)).slice(0, 4)
   const current: View = view && views.includes(view) ? view : phone ? main[0] ?? views[0] : views[0]
 
   if (member === undefined) return <Splash>Checking clearance…</Splash>
@@ -109,7 +112,8 @@ function Console({ user }: { user: User }) {
 
   const me = { isGM, name: member.name, email, station: member.station ?? '' as const }
   return (
-    <RollTable fights={[...(enc ? ['fight' as const] : []), ...(round ? ['ship' as const] : [])]} email={email} player={member.name} isGM={isGM} players={Object.values(members ?? {}).filter((m) => m.role === 'player').length}>
+    <GuestContext.Provider value={guest}>
+    <RollTable guest={guest} fights={[...(enc ? ['fight' as const] : []), ...(round ? ['ship' as const] : [])]} player={member.name} isGM={isGM} players={Object.values(members ?? {}).filter((m) => m.role === 'player').length}>
     <EncounterProvider enc={enc} isGM={isGM} player={member.name} email={email} npcs={npcs} bios={bios ?? {}} cards={npcCards ?? {}}
       go={show}>
     <div className={`app ${phone ? 'phone' : ''}`}>
@@ -120,7 +124,7 @@ function Console({ user }: { user: User }) {
           {syncing && <span className="syncing" title="Showing the saved copy until the server answers">SYNCING…</span>}
           {ship?.redAlert && <span className="alert-badge" role="status">RED ALERT</span>}
           {ship?.combat.active && <span className="round">COMBAT · ROUND {ship.combat.round}</span>}
-          {!phone && <><span>{member.name} · {member.role === 'gm' ? 'GM' : member.station}</span>
+          {!phone && <><span>{member.name} · {member.role === 'gm' ? 'GM' : guest ? 'Guest' : member.station}</span>
           <button onClick={() => signOut(auth)}>Sign out</button></>}
         </div>
       </header>
@@ -134,6 +138,7 @@ function Console({ user }: { user: User }) {
           </select>
         )}
       </nav>
+      {guest && <div className="gm-message" role="note"><span>You're visiting as a guest. Look at anything you like: you can't change the campaign, and dice you roll are seen only by you.</span></div>}
       {message?.text && <div className="gm-message"><b>Message from the GM:</b> {message.text}</div>}
       <DestinyCall />
       {enc && <CombatStrip enc={enc} isGM={isGM} player={member.name} email={email} bios={bios ?? {}} lent={isGM ? {} : npcs ?? {}} onOpen={current === 'combat' && !shipFight ? null : () => openFight('people')} />}
@@ -144,7 +149,7 @@ function Console({ user }: { user: User }) {
       {lent.length > 0 && current !== 'squad' && !(enc && current === 'combat') && <div className="gm-message lent"><span>The GM has put you in charge of <b>{lent.map((n) => n.name).join(', ')}</b>.</span> <button onClick={() => setView('squad')}>Open</button></div>}
       {campaign === undefined ? <p className="loading">Loading campaign…</p>
         : current === 'threads' ? <Threads threads={threads ?? {}} picks={picks ?? {}} members={members} email={email} isGM={isGM} who={member.name} />
-        : current === 'characters' ? <Characters key={visit} start={sheetStart} onStarted={sheetStarted} bios={bios} npcCards={npcCards ?? {}} members={members} email={email} isGM={isGM} who={member.name} obligation={{ on: obligationOn, locked: obligationOn && !!obligation?.locked }} />
+        : current === 'characters' ? <Characters guest={guest} sample={sample} key={visit} start={sheetStart} onStarted={sheetStarted} bios={bios} npcCards={npcCards ?? {}} members={members} email={email} isGM={isGM} who={member.name} obligation={{ on: obligationOn, locked: obligationOn && !!obligation?.locked }} />
         : current === 'combat' && shipFight ? (!round ? <div className="sheet"><section className="panel"><h2>Ship combat</h2><p className="muted">Officers take turns giving two orders each, and the teams carry them out. This starts the ship's round counter and clears the power tokens spent.</p><button className="primary" onClick={() => { startShip(member.name).catch((e) => alert(e.message)) }}>Start ship combat</button></section></div>
           : ship && departments && crew ? <ShipPage round={round} ship={ship} departments={departments} crew={crew} bios={bios ?? {}} members={members ?? {}} me={me} /> : <p className="loading">Loading ship status…</p>)
         : current === 'combat' ? <CombatPage enc={enc} isGM={isGM} who={member.name} email={email} npcs={npcs ?? {}} bios={bios ?? {}} members={members ?? {}} focus={focus} onShow={show} onFull={full} />
@@ -168,6 +173,7 @@ function Console({ user }: { user: User }) {
     {phone && <PhoneTabs current={current} go={(id) => setView(id as View)} who={member.name} onSignOut={() => signOut(auth)}
       tabs={main.map((v) => ({ id: v, label: SHORT_LABEL[v] ?? VIEW_LABEL[v] }))} rest={views.filter((v) => !main.includes(v)).map((v) => ({ id: v, label: VIEW_LABEL[v] }))} />}
     </RollTable>
+    </GuestContext.Provider>
   )
 }
 
@@ -186,7 +192,7 @@ function TestLogins() {
   const as = (email: string) => signInWithCredential(auth, GoogleAuthProvider.credential(JSON.stringify({ sub: email, email, email_verified: true })))
   return (
     <p className="test-logins">
-      Test database: <button onClick={() => as('gm@test.example')}>Test GM</button> <button onClick={() => as('gunner@test.example')}>Test Gunner</button> <button onClick={() => as('engineer@test.example')}>Test Engineer</button> <button onClick={() => as('captain@test.example')}>Test Captain</button>
+      Test database: <button onClick={() => as('gm@test.example')}>Test GM</button> <button onClick={() => as('gunner@test.example')}>Test Gunner</button> <button onClick={() => as('engineer@test.example')}>Test Engineer</button> <button onClick={() => as('guest@test.example')}>Test Guest</button> <button onClick={() => as('captain@test.example')}>Test Captain</button>
     </p>
   )
 }
@@ -197,6 +203,7 @@ const SHORT_LABEL: Partial<Record<View, string>> = { characters: 'Character', st
 const PLAYER_TABS: View[] = ['characters', 'station', 'bridge', 'squad']
 // During a fight, Combat takes a tab and the rest move along to More.
 const FIGHT_TABS: View[] = ['characters', 'combat', 'station', 'squad', 'bridge']
+const GUEST_TABS: View[] = ['characters', 'bridge', 'roster', 'notes']
 const GM_TABS: View[] = ['gm', 'combat', 'npcs', 'bridge']
 const ALL_VIEWS = Object.keys(VIEW_LABEL)
 

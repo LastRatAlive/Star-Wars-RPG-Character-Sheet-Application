@@ -1,3 +1,4 @@
+import { useGuest } from './guest'
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { bump, setTeamZone } from './actions'
@@ -37,6 +38,7 @@ const mineNow = (round: ShipRound, me: Me) => { const s = currentSlot(round); re
 export function ShipStrip({ round, me, bios, onOpen }: { round: ShipRound; me: Me; bios: Record<string, Bio>; onOpen: (() => void) | null }) {
   const [error, run] = useRun()
   const sheets = useSheets(me.isGM, me.email)
+  const guest = useGuest()
   const now = currentSlot(round), turn = now?.side === 'pc' ? round.turns[now.id] : undefined
   const rolled = round.init[me.name]
   const mine = mineNow(round, me)
@@ -44,7 +46,7 @@ export function ShipStrip({ round, me, bios, onOpen }: { round: ShipRound; me: M
   return (
     <div className={`gm-message combat-strip ${onOpen ? '' : 'stuck'} ${mine || (me.isGM && now?.side === 'foe') ? 'your-turn' : ''}`} role="status">
       <b>Ship round {round.round}</b>
-      {!me.isGM && !rolled && sheets && <><span>Roll initiative. Cool if you were ready, Vigilance if surprised.</span><Initiative player={me.name} sheets={sheets} bios={bios} lent={BLANK} run={run} save={act.shipInitiative} /></>}
+      {!me.isGM && !guest && !rolled && sheets && <><span>Roll initiative. Cool if you were ready, Vigilance if surprised.</span><Initiative player={me.name} sheets={sheets} bios={bios} lent={BLANK} run={run} save={act.shipInitiative} /></>}
       {now ? now.side === 'foe' ? <><span>{now.name}'s turn</span>{me.isGM && <button className="primary" onClick={() => run(act.enemyShipDone(now.id, true))}>End turn</button>}</>
         : turn ? <><span>{mine ? 'Your turn' : `${turn.who}'s turn`} <span className="muted">· {Math.max(0, ORDERS - turn.orders.length)} of {ORDERS} orders left</span></span>
             {(mine || me.isGM) && <button className={turn.orders.length >= ORDERS ? 'primary' : ''} onClick={() => run(act.endShipTurn(now.id))}>End turn</button>}

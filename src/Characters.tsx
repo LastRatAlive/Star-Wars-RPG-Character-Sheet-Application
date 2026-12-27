@@ -6,11 +6,14 @@ import type { Bio, Member, NpcCard } from './model'
 import { Builder, DraftList } from './Builder'
 import { AboutNote } from './Notes'
 import { aboutCharacter, aboutNpc } from './rules/people'
+import { SAMPLE, type Sample } from './sample'
+import { SampleCard, SamplePage } from './SamplePage'
 import { useDrafts, useNotes, useSheets } from './useCharacters'
 
 // The party: a public card for each character. A player can open only their own full sheet.
 // `start` opens one sheet straight away, when someone arrives from the crew roster.
-export function Characters({ bios, npcCards, members, email, isGM, who, obligation, start, onStarted }: {
+export function Characters({ bios, npcCards, members, email, isGM, who, obligation, start, onStarted, guest, sample }: {
+  guest: boolean; sample: Sample | null
   start: string | null; onStarted: () => void
   bios: Record<string, Bio> | undefined; npcCards: Record<string, NpcCard>; members: Record<string, Member> | undefined; email: string; isGM: boolean; who: string; obligation: { on: boolean; locked: boolean }
 }) {
@@ -22,6 +25,7 @@ export function Characters({ bios, npcCards, members, email, isGM, who, obligati
   const [making, setMaking] = useState<string | null>(null)
   if (!bios || !sheets) return <p className="loading">Loading characters…</p>
   const mine = Object.keys(sheets)
+  if (open === SAMPLE && sample) return <SamplePage sample={sample} who={who} onBack={() => setOpen(null)} />
   // A player with one character lands on it; everyone else starts at the party.
   const current = open === undefined ? (!isGM && mine.length === 1 ? mine[0] : null) : open
 
@@ -35,6 +39,7 @@ export function Characters({ bios, npcCards, members, email, isGM, who, obligati
   return (
     <div className="party">
       {list.length === 0 && <p className="loading">No characters yet.</p>}
+      {guest && sample && <SampleCard sample={sample} onOpen={() => setOpen(SAMPLE)} />}
       {list.map(([id, b]) => (
         <section key={id} className="panel bio-card">
           <div className="portrait" aria-hidden>{b.name.split(/[\s-]/).map((w) => w[0]).join('').slice(0, 2)}</div>
@@ -53,7 +58,8 @@ export function Characters({ bios, npcCards, members, email, isGM, who, obligati
           </div>
         </section>
       ))}
-      <DraftList drafts={drafts ?? {}} isGM={isGM} email={email} who={who} party={list.length} onOpen={setMaking} />
+      {!guest && <DraftList drafts={drafts ?? {}} isGM={isGM} email={email} who={who} party={list.length} onOpen={setMaking} />}
+      {isGM && sample && <SampleCard sample={sample} onOpen={() => setOpen(SAMPLE)} note="Only you and guests can see this one." />}
       {isGM && list.length > 0 && <PartyDrives list={list} sheets={sheets} />}
       {Object.keys(npcCards).length > 0 && <h2 className="party-heading">People you know</h2>}
       {Object.entries(npcCards).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, c]) => (

@@ -1,3 +1,4 @@
+import { useGuest } from './guest'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as act from './actions'
 import { at } from './campaign'
@@ -13,6 +14,7 @@ const when = (ms: number) => new Date(ms).toLocaleDateString(undefined, { month:
 
 // Everyone's own notes, and the notes the table shares. The GM can also read each player's.
 export function NotesPage({ email, isGM, who, members }: { email: string; isGM: boolean; who: string; members: Record<string, Member> | undefined }) {
+  const guest = useGuest()
   const notes = useNotes(isGM, email)
   const shared = useCollection<SharedNote>(at('sharedNotes'))
   const [open, setOpen] = useState<Open | null>(null)
@@ -30,12 +32,12 @@ export function NotesPage({ email, isGM, who, members }: { email: string; isGM: 
     <div className={`notes-page ${open ? 'reading' : ''}`}>
       {error && <div className="panel error-bar">{error}</div>}
       <section className="panel note-list">
-        <h2>My notes <button onClick={() => setOpen({ space: 'mine', id: newId() })}>New note</button></h2>
+        {!guest && <><h2>My notes <button onClick={() => setOpen({ space: 'mine', id: newId() })}>New note</button></h2>
         <small className="muted">{isGM ? 'Only you can read these.' : 'Only you and the GM can read these.'}</small>
         {own.length === 0 && <p className="muted">Nothing yet.</p>}
-        {own.map(([id, n]) => row('mine', id, n))}
-        <h2>Shared notes <button onClick={() => setOpen({ space: 'shared', id: newId() })}>New shared note</button></h2>
-        <small className="muted">Everyone can read and edit these.</small>
+        {own.map(([id, n]) => row('mine', id, n))}</>}
+        <h2>Shared notes {!guest && <button onClick={() => setOpen({ space: 'shared', id: newId() })}>New shared note</button>}</h2>
+        <small className="muted">{guest ? 'Every player can read and edit these. You can read them.' : 'Everyone can read and edit these.'}</small>
         {Object.keys(shared).length === 0 && <p className="muted">Nothing yet.</p>}
         {newestFirst(shared).map(([id, n]) => row('shared', id, n, n.author))}
         {isGM && <h2>Players' notes</h2>}
@@ -43,7 +45,8 @@ export function NotesPage({ email, isGM, who, members }: { email: string; isGM: 
         {isGM && owners.map(([o, name]) => <div key={o}><h3>{name}</h3>{others.filter(([, n]) => n.owner === o).map(([id, n]) => row('theirs', id, n))}</div>)}
       </section>
       <section className="panel note-open">
-        {!open ? <p className="muted">Pick a note, or start a new one.</p>
+        {!open ? <p className="muted">{guest ? 'Pick a note to read it.' : 'Pick a note, or start a new one.'}</p>
+          : guest ? <Reader note={shared[open.id]} onBack={() => setOpen(null)} />
           : open.space === 'theirs' ? <Reader note={notes[open.id]} onBack={() => setOpen(null)} />
           : open.space === 'mine' ? <Mine key={open.id} id={open.id} note={notes[open.id]} email={email} who={who} run={run} onBack={() => setOpen(null)} onShared={() => setOpen({ space: 'shared', id: open.id })} />
           : <Shared key={open.id} id={open.id} note={shared[open.id]} email={email} who={who} isGM={isGM} run={run} onOpen={setOpen} />}
@@ -60,7 +63,7 @@ export function PlayerNotes({ owner }: { owner: string }) {
   return <>{list.length === 0 && <p className="muted">No notes yet.</p>}{list.map(([id, n]) => <details key={id}><summary>{noteName(n)} <small className="muted">{when(n.at)}</small></summary><p className="pre">{n.text}</p></details>)}</>
 }
 
-function Reader({ note, onBack }: { note: Note | undefined; onBack: () => void }) {
+function Reader({ note, onBack }: { note: Note | SharedNote | undefined; onBack: () => void }) {
   return <><h2>{note ? noteName(note) : 'Deleted'} <button className="note-back" onClick={onBack}>All notes</button></h2><p className="pre">{note?.text || <span className="muted">Nothing in it.</span>}</p></>
 }
 
@@ -111,13 +114,14 @@ function Mine({ id, note, email, who, run, onBack, onShared }: { id: string; not
 
 // One person's private note about someone, shown next to them. `notes` is undefined while loading.
 export function AboutNote({ about, name, notes, email, isGM }: { about: string; name: string; notes: Record<string, Note> | undefined; email: string; isGM: boolean }) {
+  const guest = useGuest()
   const [error, setError] = useState('')
   const [open, setOpen] = useState(false)
   const [fresh] = useState(newId)
   const run: Run = useCallback((p) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }, [])
   const found = Object.entries(notes ?? {}).find(([, n]) => n.about === about && n.owner === email)
   const { now, edit, change } = useOwnNote(found?.[0] ?? fresh, found?.[1], email, run, about)
-  if (!notes) return null
+  if (!notes || guest) return null
   if (!found && !open) return <button onClick={() => setOpen(true)}>Add a private note</button>
   return (
     <label className="column about-note">My note <small className="muted">{error || (edit && edit.text !== found?.[1].text ? 'Saving…' : isGM ? 'Only you can read this' : 'Only you and the GM can read this')}</small>

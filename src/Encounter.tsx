@@ -1,3 +1,4 @@
+import { useGuest } from './guest'
 import { spend } from './rules/shipFire'
 import { Hints, Net } from './Symbols'
 import { collection, onSnapshot } from 'firebase/firestore'
@@ -26,7 +27,7 @@ export interface AttackSpec {
 }
 // Shows a person on the Combat page.
 export type Go = (p: Person) => void
-const EncounterContext = createContext<{ enc: Encounter | null; attack: (a: AttackSpec) => void }>({ enc: null, attack: () => {} })
+export const EncounterContext = createContext<{ enc: Encounter | null; attack: (a: AttackSpec) => void }>({ enc: null, attack: () => {} })
 const PeopleContext = createContext<{ isGM: boolean; email: string; npcs: Record<string, Npc>; bios: Record<string, Bio>; cards: Record<string, NpcCard>; go: Go; peek: (p: Person) => void }>({ isGM: false, email: '', npcs: {}, bios: {}, cards: {}, go: () => {}, peek: () => {} })
 export const useEncounter = () => useContext(EncounterContext)
 
@@ -215,13 +216,14 @@ export function CombatStrip({ enc, isGM, player, email, bios, lent, onOpen }: { 
   const sheets = useSheets(isGM, email)
   const now = currentSlot(enc)
   const me = enc.init[player]
+  const guest = useGuest()
   const mine = !isGM && !!now && now.side === 'pc' && now.who === (me?.who ?? player)
   // Once you've acted this round, the next player slot is someone else's.
   const acted = Object.values(enc.turns).some((t) => t.done && t.who === (me?.who ?? player))
   return (
     <div className={`gm-message combat-strip ${onOpen ? '' : 'stuck'} ${mine || (isGM && now?.side === 'foe') ? 'your-turn' : ''}`} role="status">
       <b>Round {enc.round}</b>
-      {!isGM && !me && sheets && <><span>Roll initiative. Cool if you were ready, Vigilance if surprised.</span><Initiative player={player} sheets={sheets} bios={bios} lent={lent} run={run} /></>}
+      {!isGM && !guest && !me && sheets && <><span>Roll initiative. Cool if you were ready, Vigilance if surprised.</span><Initiative player={player} sheets={sheets} bios={bios} lent={lent} run={run} /></>}
       {now ? now.side === 'foe' ? <><span><PersonLink who={now.name} foe={now.id} />'s turn</span>{isGM && <button className="primary" onClick={() => run(act.foeDone(now.id, true))}>End turn</button>}</>
         : now.who ? <><span>{mine ? <PersonLink who={now.who}>Your turn</PersonLink> : <><PersonLink who={now.who} />'s turn</>}</span>{(mine || isGM) && <button className="primary" onClick={() => run(act.endSlot(now.id, now.who))}>End turn</button>}{(mine || isGM) && <button onClick={() => run(act.reopenSlot(now.id))}>Give back</button>}</>
         : <><span>A player's turn{acted && !isGM && '. You have already gone'}</span>{!isGM && me && !acted && <button className="primary" onClick={() => run(act.takeSlot(now.id, me.who))}>I'll go</button>}{isGM && <button onClick={() => run(act.endSlot(now.id, 'Skipped'))}>Skip</button>}</>

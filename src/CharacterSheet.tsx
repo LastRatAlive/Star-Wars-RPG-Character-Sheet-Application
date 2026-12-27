@@ -1,3 +1,4 @@
+import { SAMPLE } from './sample'
 import { useMemo, useRef, useState } from 'react'
 import * as act from './actions'
 import { OwnerSelect } from './Characters'
@@ -53,7 +54,7 @@ export function CharacterSheet({ id, bio, sheet, members, isGM, who, obligation,
     {tab === 'talents' && <Talents id={id} sheet={sheet} data={data} index={index} locked={obligation.locked} run={run} />}
     {tab === 'equipment' && <Equipment id={id} sheet={sheet} data={data} limit={stats.encumbrance} isGM={isGM} who={who} run={run} />}
     {tab === 'background' && <Background id={id} bio={bio} sheet={sheet} isGM={isGM} who={who} obligationOn={obligation.on} run={run} />}
-    {tab === 'notes' && (isGM ? <PlayerNotes owner={sheet.owner} /> : <NotesPage email={sheet.owner} isGM={false} who={who} members={members} />)}
+    {tab === 'notes' && (id === SAMPLE ? <p className="muted">Players keep private notes here, which only they and the GM can read, and notes the whole table shares.</p> : isGM ? <PlayerNotes owner={sheet.owner} /> : <NotesPage email={sheet.owner} isGM={false} who={who} members={members} />)}
   </>
   const now = charsNow(sheet.chars, sheet.crits)
   const chars = (

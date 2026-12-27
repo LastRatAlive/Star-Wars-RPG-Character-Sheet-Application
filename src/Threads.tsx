@@ -1,3 +1,4 @@
+import { useGuest } from './guest'
 import { useState } from 'react'
 import * as act from './actions'
 import type { Member, Pick, Thread } from './model'
@@ -12,6 +13,7 @@ export function Threads({ threads, picks, members, email, isGM, who }: {
 }) {
   const [error, setError] = useState('')
   const run = (p: Promise<unknown>) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }
+  const guest = useGuest()
   const mine = picks[email]
   const [approach, setApproach] = useState(mine?.approach ?? '')
   const list = Object.entries(threads).sort(([, a], [, b]) => a.order - b.order)
@@ -35,7 +37,7 @@ export function Threads({ threads, picks, members, email, isGM, who }: {
               <div className="row wrap">
                 {t.status === 'RESOLVED' && <em className="ok-text">RESOLVED</em>}
                 {t.status === 'HIDDEN' && <em className="muted">HIDDEN from players</em>}
-                {!isGM && t.status === 'OPEN' && mine?.thread !== id && (
+                {!isGM && !guest && t.status === 'OPEN' && mine?.thread !== id && (
                   <button onClick={() => run(act.pickThread(email, { thread: id, approach, name: who }))}>Work on this thread</button>
                 )}
                 {isGM && <>
@@ -50,7 +52,7 @@ export function Threads({ threads, picks, members, email, isGM, who }: {
           )
         })}
       </section>
-      {!isGM && (
+      {!isGM && !guest && (
         <section className="panel my-pick">
           <h2>My downtime pick</h2>
           <p>{mine ? <>Working on <b>{threads[mine.thread]?.title ?? mine.thread}</b>.</> : 'Pick one thread to work on between episodes.'}</p>

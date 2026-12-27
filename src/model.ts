@@ -133,7 +133,7 @@ export interface Craft {
 export const hasStats = (c: Craft) => c.hullThreshold > 0
 
 export interface Member {
-  role: 'gm' | 'player'
+  role: 'gm' | 'player' | 'guest' // a guest can look around but not change anything
   station?: StationId
   name: string
 }

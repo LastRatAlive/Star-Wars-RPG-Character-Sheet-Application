@@ -1,4 +1,4 @@
-import { addDoc, collection, deleteDoc, doc, limit, onSnapshot, orderBy, query, serverTimestamp, writeBatch, type Timestamp } from 'firebase/firestore'
+import { addDoc, collection, deleteDoc, doc, limit, onSnapshot, orderBy, query, serverTimestamp, writeBatch, Timestamp } from 'firebase/firestore'
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { BottomSheet } from './BottomSheet'
 import { spendDestiny, type Destiny } from './actions'
@@ -15,7 +15,7 @@ import { roll, usesDice, summary, tally, upgrade, type Die, type RollResult } fr
 // The table's shared dice. Every roll in the app goes through here: it adds the dice set in
 // the sidebar, rolls, and saves the result so everyone sees it. A secret roll is saved under
 // /gm, which players can't read.
-interface Roll { at: Timestamp; by: string; player: string; who: string; what: string; faces: { die: Die; face: string }[]; damage: number | null; sound?: string }
+interface Roll { at: Timestamp; player: string; who: string; what: string; faces: { die: Die; face: string }[]; damage: number | null; sound?: string }
 type Shown = Roll & { id: string; secret: boolean; result: RollResult }
 type Mine = { title: string; result: RollResult; damage: number | null; secret: boolean }
 export type RollIt = (who: string, what: string, dice: Die[], damage?: number, sound?: string, hidden?: boolean, onResult?: (r: RollResult) => void) => void
@@ -24,9 +24,9 @@ const SHOWN = 30
 const DOCK_WIDTH = 1200
 // Tells the table about something rolled another way, such as a critical injury.
 type Announce = (who: string, what: string, hidden?: boolean) => void
-const AnnounceContext = createContext<Announce>(() => {})
+export const AnnounceContext = createContext<Announce>(() => {})
 export const useAnnounce = () => useContext(AnnounceContext)
-const RollContext = createContext<RollIt>(() => {})
+export const RollContext = createContext<RollIt>(() => {})
 export const useRoll = () => useContext(RollContext)
 const TrayContext = createContext<{ setOpen: (open: boolean) => void; extra: number; destiny: (() => void) | null }>({ setOpen: () => {}, extra: 0, destiny: null })
 export const useTray = () => useContext(TrayContext)
@@ -47,7 +47,7 @@ function useFeed(path: string, enabled: boolean) {
   return list
 }
 
-export function RollTable({ email, player, isGM, players, fights, children }: { fights: Setting[]; email: string; player: string; isGM: boolean; players: number; children: ReactNode }) {
+export function RollTable({ player, isGM, players, guest, fights, children }: { guest: boolean; fights: Setting[]; player: string; isGM: boolean; players: number; children: ReactNode }) {
   const [extra, setExtra] = useState(NONE)
   const [secret, setSecret] = useState(false)
   const [open, setOpen] = useState(() => window.innerWidth >= DOCK_WIDTH)
@@ -62,8 +62,12 @@ export function RollTable({ email, player, isGM, players, fights, children }: { 
   useSoundFeed()
   const shared = useFeed('rolls', true)
   const hidden = useFeed('gm/rolls/list', isGM)
-  const rolls = useMemo<Shown[]>(() => [...shared.map((r) => ({ ...r, secret: false })), ...hidden.map((r) => ({ ...r, secret: true }))]
-    .sort((a, b) => b.at.toMillis() - a.at.toMillis()).slice(0, SHOWN).map((r) => ({ ...r, result: tally(r.faces) })), [shared, hidden])
+  // A guest's rolls are only for them: they show in their own list and are never saved.
+  const [practice, setPractice] = useState<(Roll & { id: string })[]>([])
+  const keep = (who: string, what: string, faces: RollResult['faces'], damage: number | null) =>
+    setPractice((l) => [{ id: `practice-${Date.now()}-${l.length}`, at: Timestamp.now(), player, who, what, faces, damage }, ...l].slice(0, SHOWN))
+  const rolls = useMemo<Shown[]>(() => [...shared.map((r) => ({ ...r, secret: false })), ...hidden.map((r) => ({ ...r, secret: true })), ...practice.map((r) => ({ ...r, secret: true }))]
+    .sort((a, b) => b.at.toMillis() - a.at.toMillis()).slice(0, SHOWN).map((r) => ({ ...r, result: tally(r.faces) })), [shared, hidden, practice])
 
   const run = (p: Promise<unknown>) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }
   const pool = EXTRAS.flatMap(([d]) => Array<Die>(extra[d]).fill(d))
@@ -71,17 +75,18 @@ export function RollTable({ email, player, isGM, players, fights, children }: { 
   const destinyPool = useDoc<Destiny>(at('settings/destiny'))
   const side = isGM ? 'dark' : 'light'
   const [arm, setArm] = useState(false)
-  const armed = arm && !!destinyPool && destinyPool[side] > 0
+  const armed = arm && !guest && !!destinyPool && destinyPool[side] > 0
   // A secret roll makes no sound, since that would give it away. It keeps the sound for "Show everyone".
   const rollIt: RollIt = (who, what, dice, damage, sound, hidden, onResult) => {
     const all = [...dice, ...pool]
     const finish = (faces: Die[], label: string) => {
-      const hide = isGM && (secret || !!hidden)
+      const hide = guest || (isGM && (secret || !!hidden))
       const result = roll(faces)
       setMine({ title: who === player ? label : `${who}: ${label}`, result, damage: damage ?? null, secret: hide })
       setPop(true)
+      if (guest) { keep(who, label, result.faces, damage ?? null); onResult?.(result); return }
       run(addDoc(collection(db, at(hide ? 'gm/rolls/list' : 'rolls')), {
-        at: serverTimestamp(), by: email, player, who, what: label, faces: result.faces, damage: damage ?? null,
+        at: serverTimestamp(), player, who, what: label, faces: result.faces, damage: damage ?? null,
         ...(hide && sound ? { sound } : {}),
       }))
       if (sound && !hide) play(sound)
@@ -92,23 +97,24 @@ export function RollTable({ email, player, isGM, players, fights, children }: { 
     else finish(all, what)
   }
   const announce: Announce = (who, what, hidden) => {
-    const hide = isGM && (secret || !!hidden)
+    const hide = guest || (isGM && (secret || !!hidden))
     setMine({ title: `${who}: ${what}`, result: tally([]), damage: null, secret: hide }); setPop(true)
-    run(addDoc(collection(db, at(hide ? 'gm/rolls/list' : 'rolls')), { at: serverTimestamp(), by: email, player, who, what: what.slice(0, 200), faces: [], damage: null }))
+    if (guest) { keep(who, what, [], null); return }
+    run(addDoc(collection(db, at(hide ? 'gm/rolls/list' : 'rolls')), { at: serverTimestamp(), player, who, what: what.slice(0, 200), faces: [], damage: null }))
   }
   const reveal = (r: Shown) => {
     const batch = writeBatch(db)
-    batch.set(doc(db, at(`rolls/${r.id}`)), { at: serverTimestamp(), by: r.by, player: r.player, who: r.who, what: r.what, faces: r.faces, damage: r.damage })
+    batch.set(doc(db, at(`rolls/${r.id}`)), { at: serverTimestamp(), player: r.player, who: r.who, what: r.what, faces: r.faces, damage: r.damage })
     batch.delete(doc(db, at(`gm/rolls/list/${r.id}`)))
     run(batch.commit().then(() => { if (r.sound) play(r.sound) }))
   }
   // Everyone sees a destiny roll, even when the GM has secret rolls on.
   const showDestiny = (result: RollResult) => {
     setMine({ title: 'Destiny', result, damage: null, secret: false }); setPop(true)
-    run(addDoc(collection(db, at('rolls')), { at: serverTimestamp(), by: email, player, who: player, what: 'Destiny', faces: result.faces, damage: null }))
+    run(addDoc(collection(db, at('rolls')), { at: serverTimestamp(), player, who: player, what: 'Destiny', faces: result.faces, damage: null }))
   }
-  const destiny = destinyPool !== undefined && <DestinyPool pool={destinyPool} player={player} isGM={isGM} players={players} armed={armed} onArm={setArm} onRolled={showDestiny} run={run} />
-  const canJoin = mayRoll(destinyPool, player, isGM)
+  const destiny = destinyPool !== undefined && !guest && <DestinyPool pool={destinyPool} player={player} isGM={isGM} players={players} armed={armed} onArm={setArm} onRolled={showDestiny} run={run} />
+  const canJoin = !guest && mayRoll(destinyPool, player, isGM)
   const title = (r: Roll) => (r.who === r.player ? r.what : `${r.who}: ${r.what}`)
   const latest = rolls[0]
 
@@ -121,13 +127,13 @@ export function RollTable({ email, player, isGM, players, fights, children }: { 
       {rolls.length === 0 && <li className="muted">No rolls yet. {phone ? 'Tap' : 'Click'} any skill, weapon or team roll.</li>}
       {rolls.map((r) => (
         <li key={r.id} className={r.secret ? 'secret' : ''}>
-          <div className="feed-head"><small>{r.player}{r.secret && ' · SECRET'}</small><small>{r.at.toDate().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</small></div>
+          <div className="feed-head"><small>{r.player}{r.secret && (guest ? ' · ONLY YOU SEE THIS' : ' · SECRET')}</small><small>{r.at.toDate().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</small></div>
           <b>{title(r)}</b>
           <Faces faces={r.faces} />
           <div className={tone(r)}><Line r={r} /></div>
           <Hints r={r.result} where={settings(r.damage)} />
           <button className="copy" onClick={() => navigator.clipboard.writeText(`${r.player} ${r.faces.length ? `rolled ${title(r)}. ${summary(r.result, r.damage)}` : `· ${title(r)}`}`).then(() => setCopied(r.id), () => {})}>{copied === r.id ? 'Copied' : 'Copy result'}</button>
-          {r.secret && <><button className="copy" onClick={() => reveal(r)}>Show everyone</button><button className="copy" onClick={() => run(deleteDoc(doc(db, at(`gm/rolls/list/${r.id}`))))}>Delete</button></>}
+          {r.secret && !guest && <><button className="copy" onClick={() => reveal(r)}>Show everyone</button><button className="copy" onClick={() => run(deleteDoc(doc(db, at(`gm/rolls/list/${r.id}`))))}>Delete</button></>}
         </li>
       ))}
     </ul>
@@ -143,7 +149,7 @@ export function RollTable({ email, player, isGM, players, fights, children }: { 
       {phone && !open && (pop || error
         ? <div className="roll-pop" role="status">
             <button className="roll-pop-main" onClick={() => { setPop(false); setOpen(true) }}>
-              {error ? <span className="bad-text">That roll didn't save: {error}</span> : mine && <BigResult r={mine} />}</button>
+              {error ? <span className="bad-text">That roll didn't save: {error}</span> : mine && <BigResult r={mine} guest={guest} />}</button>
             <button aria-label="Dismiss" onClick={() => { setPop(false); setError('') }}>✕</button>
           </div>
         : (latest || pool.length > 0 || armed) && (
@@ -156,7 +162,7 @@ export function RollTable({ email, player, isGM, players, fights, children }: { 
           <button disabled={!pool.length} onClick={() => setExtra(NONE)}>Clear</button>
           <button className="primary roll-now" disabled={!pool.length} onClick={() => rollIt(player, 'Dice', [])}>{pool.length ? `Roll ${pool.length} ${pool.length === 1 ? 'die' : 'dice'}` : 'Tap dice to add them'}</button></>}>
           {error && <p className="bad-text">{error}</p>}
-          <div role="status">{mine && <div className="tray-result"><BigResult r={mine} /><Hints r={mine.result} where={settings(mine.damage)} /></div>}</div>
+          <div role="status">{mine && <div className="tray-result"><BigResult r={mine} guest={guest} /><Hints r={mine.result} where={settings(mine.damage)} /></div>}</div>
           {destiny}
           <div className="dice-grid">
             {EXTRAS.map(([d, label]) => (
@@ -212,12 +218,13 @@ function Line({ r, short }: { r: Shown; short?: boolean }) {
 }
 
 // Your own roll, large enough to read across a table.
-function BigResult({ r }: { r: Mine }) {
+function BigResult({ r, guest }: { r: Mine; guest: boolean }) {
+  const only = guest ? 'ONLY YOU SEE THIS' : 'SECRET'
   const force = !usesDice(r.result.faces, 'gyprbs')
-  if (!r.result.faces.length) return <span className="big-result">{r.secret && <small>SECRET</small>}<strong>{r.title}</strong></span>
+  if (!r.result.faces.length) return <span className="big-result">{r.secret && <small>{only}</small>}<strong>{r.title}</strong></span>
   return (
     <span className="big-result">
-      <small>{r.title}{r.secret && ' · SECRET'}</small>
+      <small>{r.title}{r.secret && ` · ${only}`}</small>
       <strong className={force ? '' : r.result.succeeded ? 'ok-text' : 'bad-text'}>{force ? 'Force' : r.result.succeeded ? 'Success' : 'Failure'}{r.damage !== null && r.result.succeeded && ` · ${r.damage + r.result.success} damage`}</strong>
       <Net r={r.result} />
       <Faces faces={r.result.faces} big />

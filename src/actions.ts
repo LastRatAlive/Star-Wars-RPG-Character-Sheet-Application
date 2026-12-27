@@ -1,5 +1,6 @@
 // Every change the console makes to the database, in one place. GM actions write under the
 // campaign; the access rules decide who may make each one.
+import { changeSample, changeSampleSheet, SAMPLE } from './sample'
 import {
   addDoc, arrayRemove, arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch,
 } from 'firebase/firestore'
@@ -239,13 +240,15 @@ type RequestT = import('./rules/character').Request
 export type OwnFields = Partial<Pick<SheetT, 'wounds' | 'strain' | 'crits' | 'credits' | 'weapons' | 'gear' | 'background' | 'drives'>>
 const sheetRef = (id: string) => doc(db, at(`sheets/${id}`))
 
-export const updateSheet = (id: string, fields: OwnFields) => updateDoc(sheetRef(id), fields)
+// Everything a player can do to a sheet goes through here, so the sample is never saved.
+const changeSheet = (id: string, fn: (s: SheetT) => Partial<SheetT>): Promise<unknown> => (id === SAMPLE ? changeSampleSheet(fn) : runTransaction(db, async (tx) => {
+  tx.update(sheetRef(id), fn((await tx.get(sheetRef(id))).data() as SheetT))
+}))
+
+export const updateSheet = (id: string, fields: OwnFields) => (id === SAMPLE ? changeSampleSheet(() => fields) : updateDoc(sheetRef(id), fields))
 // Injuries are changed on the saved copy, so the GM and the player can't undo each other's.
 type InjuryChange = (list: Injury[]) => Injury[]
-export const changeInjuries = (id: string, fn: InjuryChange, strain = 0) => runTransaction(db, async (tx) => {
-  const s = (await tx.get(sheetRef(id))).data() as SheetT
-  tx.update(sheetRef(id), { crits: fn(s.crits), ...(strain && { strain: s.strain + strain }) })
-})
+export const changeInjuries = (id: string, fn: InjuryChange, strain = 0) => changeSheet(id, (s) => ({ crits: fn(s.crits), ...(strain && { strain: s.strain + strain }) }))
 export const changeNpcInjuries = (id: string, fn: InjuryChange, strain = 0) => runTransaction(db, async (tx) => {
   const { hurt } = await import('./rules/npc')
   const ref = doc(db, at(`npcs/${id}`)), n = (await tx.get(ref)).data() as NpcT, next = hurt(n, 0, strain)
@@ -258,7 +261,8 @@ export const healOne = (change: (fn: InjuryChange) => Promise<unknown>, i: numbe
     const found = same(list[i]) ? i : list.findIndex(same)
     return found < 0 ? list : healInjury(list, found)
   })
-export const updateBio = (id: string, fields: { appearance?: string; background?: string }) => updateDoc(doc(db, at(`characters/${id}`)), fields)
+export const updateBio = (id: string, fields: { appearance?: string; background?: string }) =>
+  (id === SAMPLE ? changeSample((s) => ({ bio: { ...s.bio, ...fields } })) : updateDoc(doc(db, at(`characters/${id}`)), fields))
 
 // Notes. Private ones belong to a player; sharing one moves it to where everyone can read it.
 type NoteT = import('./rules/notes').Note
@@ -291,17 +295,9 @@ export const saveShared = (id: string, n: Words, base: number, who: string) =>
 
 // Wounds and strain move inside a transaction, so quick clicks all count.
 export const bump = (id: string, field: 'wounds' | 'strain', delta: number) =>
-  runTransaction(db, async (tx) => {
-    const s = (await tx.get(sheetRef(id))).data() as SheetT
-    tx.update(sheetRef(id), { [field]: Math.max(0, s[field] + delta) })
-  })
+  changeSheet(id, (s) => ({ [field]: Math.max(0, s[field] + delta) }))
 
-async function changeRequests(id: string, fn: (r: RequestT[]) => RequestT[]) {
-  await runTransaction(db, async (tx) => {
-    const s = (await tx.get(sheetRef(id))).data() as SheetT
-    tx.update(sheetRef(id), { requests: fn(s.requests) })
-  })
-}
+const changeRequests = (id: string, fn: (r: RequestT[]) => RequestT[]) => changeSheet(id, (s) => ({ requests: fn(s.requests) }))
 // A second tap on the same talent or ability shouldn't ask twice. Skills can be raised more than once.
 const sameThing = (a: RequestT, b: RequestT) => a.kind === b.kind && (['spec', 'cell', 'ability'] as const).every((k) => (a as unknown as Record<string, unknown>)[k] === (b as unknown as Record<string, unknown>)[k])
 export const addRequest = (id: string, r: RequestT) => changeRequests(id, (list) => (r.kind !== 'skill' && list.some((x) => sameThing(x, r)) ? list : [...list, r]))
@@ -473,10 +469,7 @@ export async function tellPlayer(who: string, item: SecretObligation) {
 }
 
 const changeObligationRequests = (id: string, fn: (r: ObligationRequest[]) => ObligationRequest[]) =>
-  runTransaction(db, async (tx) => {
-    const s = (await tx.get(sheetRef(id))).data() as SheetT
-    tx.update(sheetRef(id), { obligationRequests: fn(s.obligationRequests ?? []) })
-  })
+  changeSheet(id, (s) => ({ obligationRequests: fn(s.obligationRequests ?? []) }))
 export const askObligation = (id: string, r: ObligationRequest) => changeObligationRequests(id, (list) => [...list, r])
 export const dropObligationRequest = (id: string, request: string) => changeObligationRequests(id, (list) => list.filter((r) => r.id !== request))
 
@@ -497,7 +490,8 @@ export async function approveObligation(who: string, id: string, request: string
   await log(who, `${id}: approved ${what}`)
 }
 
-export const saveObligationNote = (id: string, obligation: string, text: string) => updateDoc(sheetRef(id), { [`obligationNotes.${obligation}`]: text })
+export const saveObligationNote = (id: string, obligation: string, text: string) =>
+  (id === SAMPLE ? changeSampleSheet((s) => ({ obligationNotes: { ...s.obligationNotes, [obligation]: text } })) : updateDoc(sheetRef(id), { [`obligationNotes.${obligation}`]: text }))
 
 export async function rollObligation(who: string, roll: number) {
   if (!isD100(roll)) throw new Error('A d100 roll is a whole number from 1 to 100')

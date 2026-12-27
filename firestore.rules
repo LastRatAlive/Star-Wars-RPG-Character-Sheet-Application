@@ -28,6 +28,10 @@ service cloud.firestore {
       function isGM() {
         return isMember() && me().role == 'gm';
       }
+      // A guest looks around but changes nothing: everything a player may write asks for isPlayer.
+      function isPlayer() {
+        return isMember() && me().role in ['gm', 'player'];
+      }
       function changesOnly(keys) {
         return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
       }
@@ -47,13 +51,13 @@ service cloud.firestore {
       match /ship/{doc} {
         allow read: if isMember();
         allow write: if isGM();
-        allow update: if isMember() && me().station == 'engineering'
+        allow update: if isPlayer() && me().station == 'engineering'
           && changesOnly(['power'])
           && request.resource.data.power.pool == resource.data.power.pool
           && request.resource.data.power.keys().hasOnly(['pool', 'spent'])
           && request.resource.data.power.spent is list
           && request.resource.data.power.spent.size() <= resource.data.power.pool;
-        allow update: if isMember() && me().station == 'command'
+        allow update: if isPlayer() && me().station == 'command'
           && changesOnly(['redAlert']) && request.resource.data.redAlert is bool;
       }
 
@@ -61,11 +65,11 @@ service cloud.firestore {
       match /departments/{dept} {
         allow read: if isMember();
         allow write: if isGM();
-        allow update: if isMember() && resource.data.station == me().station
+        allow update: if isPlayer() && resource.data.station == me().station
           && changesOnly(['acted'])
           && request.resource.data.acted is bool;
         // During a ship fight any officer may send a mobile team to another zone.
-        allow update: if isMember() && resource.data.mobile == true
+        allow update: if isPlayer() && resource.data.mobile == true
           && changesOnly(['currentZone'])
           && request.resource.data.currentZone in ['bridge', 'fore', 'aft', 'port', 'starboard', 'core']
           && exists(/databases/$(database)/documents/campaigns/$(campaign)/combat/ship);
@@ -111,10 +115,11 @@ service cloud.firestore {
         allow write: if isGM();
       }
 
-      // Each player's downtime pick and write-up. Everyone can read; only the owner writes.
+      // Each player's downtime pick and write-up. Players can all read them; only the owner writes.
+      // Guests can't: picks are filed under each player's email.
       match /picks/{memberEmail} {
-        allow read: if isMember();
-        allow write: if isGM() || (isMember() && memberEmail == email());
+        allow read: if isPlayer();
+        allow write: if isGM() || (isPlayer() && memberEmail == email());
       }
 
       // Character bios: everyone in the campaign can read them. The player may change only
@@ -122,10 +127,16 @@ service cloud.firestore {
       match /characters/{id} {
         allow read: if isMember();
         allow write: if isGM();
-        allow update: if isMember() && ownsSheet(id) && changesOnly(['background', 'appearance']);
+        allow update: if isPlayer() && ownsSheet(id) && changesOnly(['background', 'appearance']);
       }
       function ownsSheet(id) {
         return get(/databases/$(database)/documents/campaigns/$(campaign)/sheets/$(id)).data.owner == email();
+      }
+
+      // A made-up character for guests to try. Whatever they change stays in their browser.
+      match /samples/{id} {
+        allow read: if isGM() || (isMember() && me().role == 'guest');
+        allow write: if isGM();
       }
 
       // Full sheets: only the player and the GM. The player keeps wounds, gear and story up
@@ -134,7 +145,7 @@ service cloud.firestore {
       match /sheets/{id} {
         allow read: if isGM() || (isMember() && resource.data.owner == email());
         allow write: if isGM();
-        allow update: if isMember() && resource.data.owner == email()
+        allow update: if isPlayer() && resource.data.owner == email()
           && changesOnly(['wounds', 'strain', 'crits', 'credits', 'weapons', 'gear', 'background', 'drives', 'obligationNotes', 'obligationRequests', 'requests'])
           && (!xpLocked() || !('requests' in request.resource.data.diff(resource.data).affectedKeys())
             || request.resource.data.requests.size() < resource.data.requests.size());
@@ -147,28 +158,28 @@ service cloud.firestore {
       // Characters being made. A player works on their own; only the GM can turn one into a
       // character, because players can't create sheets.
       match /drafts/{id} {
-        allow read, delete: if isGM() || (isMember() && resource.data.owner == email());
-        allow create: if isGM() || (isMember() && request.resource.data.owner == email());
-        allow update: if isGM() || (isMember() && resource.data.owner == email()
+        allow read, delete: if isGM() || (isPlayer() && resource.data.owner == email());
+        allow create: if isGM() || (isPlayer() && request.resource.data.owner == email());
+        allow update: if isGM() || (isPlayer() && resource.data.owner == email()
           && changesOnly(['draft', 'submitted']));
       }
       // Private notes, as many as a player likes: only they and the GM can read them, and only
       // they can change them. The GM's own are theirs alone.
       match /journal/{id} {
         allow read: if isGM() || (isMember() && resource.data.owner == email());
-        allow create: if isMember() && noteOk(['owner', 'title', 'text', 'at'], ['about']) && request.resource.data.owner == email();
-        allow update: if isMember() && noteOk(['owner', 'title', 'text', 'at'], ['about'])
+        allow create: if isPlayer() && noteOk(['owner', 'title', 'text', 'at'], ['about']) && request.resource.data.owner == email();
+        allow update: if isPlayer() && noteOk(['owner', 'title', 'text', 'at'], ['about'])
           && resource.data.owner == email() && request.resource.data.owner == email();
-        allow delete: if isMember() && resource.data.owner == email();
+        allow delete: if isPlayer() && resource.data.owner == email();
       }
       // Shared notes: everyone reads and edits them. Each save has to follow the version before
       // it, so nobody can overwrite a change they haven't seen.
       match /sharedNotes/{id} {
         allow read: if isMember();
-        allow create: if isMember() && sharedOk() && request.resource.data.author == me().name && request.resource.data.rev == 1;
-        allow update: if isMember() && sharedOk() && request.resource.data.author == resource.data.author
+        allow create: if isPlayer() && sharedOk() && request.resource.data.author == me().name && request.resource.data.rev == 1;
+        allow update: if isPlayer() && sharedOk() && request.resource.data.author == resource.data.author
           && request.resource.data.rev == resource.data.rev + 1;
-        allow delete: if isGM() || (isMember() && resource.data.author == me().name);
+        allow delete: if isGM() || (isPlayer() && resource.data.author == me().name);
       }
       function noteOk(keys, extra) {
         let d = request.resource.data;
@@ -183,7 +194,7 @@ service cloud.firestore {
       // The single notes page each character had before; kept until those are cleared out.
       match /notes/{id} {
         allow read: if isGM() || (isMember() && ownsSheet(id));
-        allow write: if isMember() && ownsSheet(id);
+        allow write: if isPlayer() && ownsSheet(id);
       }
 
       // NPC statblocks are the GM's, except one lent to a player to run in a fight: that
@@ -194,7 +205,7 @@ service cloud.firestore {
         allow read: if isGM() || (isMember() && resource.data.player == email());
         allow create, update: if isGM() && !('notes' in request.resource.data);
         allow delete: if isGM();
-        allow update: if isMember() && resource.data.player == email()
+        allow update: if isPlayer() && resource.data.player == email()
           && changesOnly(['taken', 'strainTaken', 'crits'])
           && request.resource.data.get('crits', []) is list && request.resource.data.get('crits', []).size() <= 50
           && request.resource.data.taken is int && request.resource.data.taken >= 0
@@ -210,19 +221,19 @@ service cloud.firestore {
       match /combat/{id} {
         allow read: if isMember();
         allow write: if isGM();
-        allow update: if isMember() && changesOnly(['init'])
+        allow update: if isPlayer() && changesOnly(['init'])
           && request.resource.data.init.diff(resource.data.init).affectedKeys().hasOnly([me().name])
           && !(me().name in resource.data.init)
           && request.resource.data.init[me().name].keys().hasOnly(['who', 's', 'a'])
           && request.resource.data.init[me().name].who is string && request.resource.data.init[me().name].who.size() <= 200
           && request.resource.data.init[me().name].s is int && request.resource.data.init[me().name].a is int;
-        allow update: if isMember() && changesOnly(['turns'])
+        allow update: if isPlayer() && changesOnly(['turns'])
           && request.resource.data.turns is map
           && resource.data.init.keys().toSet().hasAll(request.resource.data.turns.keys());
         // In a ship fight, officers' orders also leave effects, use up teams, and ask the GM's app
         // for repairs, or to land a hit on an enemy ship. However a request is written, the app only
         // ever repairs our ship, uses up its ammunition, or harms an enemy one.
-        allow update: if id == 'ship' && isMember() && changesOnly(['turns', 'effects', 'due', 'alone', 'fired'])
+        allow update: if id == 'ship' && isPlayer() && changesOnly(['turns', 'effects', 'due', 'alone', 'fired'])
           && request.resource.data.turns is map
           && resource.data.init.keys().toSet().hasAll(request.resource.data.turns.keys())
           && request.resource.data.effects is list && request.resource.data.effects.size() <= 60
@@ -234,7 +245,7 @@ service cloud.firestore {
       // only hit enemies.
       match /combatHits/{id} {
         allow read, delete: if isGM();
-        allow create: if isMember()
+        allow create: if isPlayer()
           && request.resource.data.keys().hasOnly(['at', 'encounter', 'by', 'player', 'attacker', 'weapon', 'kind', 'target', 'damage', 'pierce', 'stun', 'crit'])
           && request.resource.data.at == request.time
           && request.resource.data.by == email() && request.resource.data.player == me().name
@@ -249,12 +260,13 @@ service cloud.firestore {
       }
 
       // Dice rolls: everyone sees them. A player can only add rolls under their own name, at the
-      // current time, and can't change or remove one. The GM's secret rolls are kept in /gm.
+      // current time, and can't change or remove one. Guests see these too, so a roll never holds
+      // an email. The GM's secret rolls are kept in /gm.
       match /rolls/{id} {
         allow read: if isMember();
-        allow create: if isMember()
-          && request.resource.data.keys().hasOnly(['at', 'by', 'player', 'who', 'what', 'faces', 'damage'])
-          && request.resource.data.by == email() && request.resource.data.player == me().name
+        allow create: if isPlayer()
+          && request.resource.data.keys().hasOnly(['at', 'player', 'who', 'what', 'faces', 'damage'])
+          && request.resource.data.player == me().name
           && request.resource.data.at == request.time
           && request.resource.data.who is string && request.resource.data.who.size() <= 200
           && request.resource.data.what is string && request.resource.data.what.size() <= 200
@@ -264,16 +276,16 @@ service cloud.firestore {
 
       // Campaign settings everyone's app needs, such as where to send sounds.
       match /settings/{id} {
-        allow read: if isMember();
+        allow read: if isPlayer() || (isMember() && id != 'sounds');
         allow write: if isGM();
         // Any player may spend one light side point, which turns it dark.
-        allow update: if id == 'destiny' && isMember() && changesOnly(['light', 'dark', 'last'])
+        allow update: if id == 'destiny' && isPlayer() && changesOnly(['light', 'dark', 'last'])
           && resource.data.light >= 1
           && request.resource.data.light == resource.data.light - 1
           && request.resource.data.dark == resource.data.dark + 1
           && request.resource.data.last == me().name + ' spent a light side point';
         // While the pool is open, each player may add one Force die's points, once.
-        allow update: if id == 'destiny' && isMember() && changesOnly(['light', 'dark', 'last', 'rolled'])
+        allow update: if id == 'destiny' && isPlayer() && changesOnly(['light', 'dark', 'last', 'rolled'])
           && resource.data.open == true && !(me().name in resource.data.rolled)
           && request.resource.data.rolled == resource.data.rolled.concat([me().name])
           && [request.resource.data.light - resource.data.light, request.resource.data.dark - resource.data.dark]
@@ -286,7 +298,7 @@ service cloud.firestore {
       // themselves can't be listed.
       match /soundFeeds/{feed}/events/{id} {
         allow read: if true;
-        allow create: if isMember()
+        allow create: if isPlayer()
           && request.resource.data.keys().hasOnly(['sound', 'at'])
           && request.resource.data.sound is string && request.resource.data.sound.matches('[a-z0-9-]{1,40}')
           && request.resource.data.at == request.time;
