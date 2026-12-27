@@ -9,6 +9,7 @@ import { crewSetback, teamStatus, teamStrength } from './rules/crew'
 import { commandDice } from './rules/dice'
 import { RedAlertSwitch } from './RedAlert'
 import { DicePool, useRoll } from './Rolls'
+import { WideOnly } from './Fold'
 import { teamSound } from './rules/sounds'
 import { canSpend, POWER_ACTIONS, tokensSpent } from './rules/power'
 import { weaponReady } from './rules/combat'
@@ -81,7 +82,7 @@ export function Station({ station, ship, departments, crew, canAct, isGM, email,
 
 function CopyRoll({ text }: { text: string }) {
   const [done, setDone] = useState(false)
-  return <button className="copy" title={text} onClick={() => navigator.clipboard.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1200) }, () => {})}>{done ? 'Copied' : 'Copy for Discord'}</button>
+  return <WideOnly><button className="copy" title={text} onClick={() => navigator.clipboard.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1200) }, () => {})}>{done ? 'Copied' : 'Copy for Discord'}</button></WideOnly>
 }
 
 function TeamRow({ t, officer, skills, rapport = { boost: 0, setback: 0 }, showActed, onActed, onRapport }: {
@@ -107,7 +108,7 @@ function TeamRow({ t, officer, skills, rapport = { boost: 0, setback: 0 }, showA
         {t.d.mobile && <span>Now in {t.d.currentZone ?? t.d.zone}</span>}
         {showActed && !onActed && <em className={t.d.acted ? 'ok-text' : 'muted'}>{t.d.acted ? 'ACTED' : 'READY'}</em>}
       </div>
-      <div className="team-line">
+      <div className="team-line team-actions">
         {officer && command && <>
           <DicePool dice={command} />
           <button className="primary" disabled={down} title={`Team rank ${t.d.rank}, ${officer.name}'s ${skills[skill]?.name ?? t.d.skill} ${officer.sheet.skills[skill] ?? 0}`} onClick={() => rollIt(officer.name, `commands ${t.d.name}`, command, undefined, sound)}>Command ({skills[skill]?.name ?? t.d.skill})</button>
@@ -137,7 +138,7 @@ function SpecialActions({ info, officer, skills }: { info: StationInfo; officer:
           <div key={a.name} className="team">
             <div className="team-head"><b>{a.name}</b><span className="muted">{s?.name ?? a.skill}</span></div>
             <p className="action-effect">{a.effect}</p>
-            {officer && <div className="team-line"><DicePool dice={dice} /><button className="primary" onClick={() => rollIt(officer.name, a.name, dice)}>Roll</button><CopyRoll text={`/oldroll input:${dice.join('')} text:${officer.name} — ${a.name}`} /></div>}
+            {officer && <div className="team-line team-actions"><DicePool dice={dice} /><button className="primary" onClick={() => rollIt(officer.name, a.name, dice)}>Roll</button><CopyRoll text={`/oldroll input:${dice.join('')} text:${officer.name} — ${a.name}`} /></div>}
           </div>
         )
       })}
@@ -180,13 +181,13 @@ function GunneryPanel({ ship }: { ship: Ship }) {
   return (
     <section className="panel station-guns">
       <h2>Batteries</h2>
-      <table>
+      <table className="cards">
         <thead><tr><th>Weapon</th><th>Arc</th><th>Dmg</th><th>Crit</th><th>Range</th><th>Ammo</th><th></th></tr></thead>
         <tbody>
           {Object.entries(ship.weapons).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, w]) => (
             <tr key={id} className={weaponReady(ship, id) ? '' : 'offline'}>
-              <td>{w.name}<small className="muted">{w.qualities}</small></td><td>{w.arc}</td><td>{w.damage}</td><td>{w.crit}</td><td>{w.range}</td>
-              <td>{w.maxAmmo === null ? '—' : `${w.ammo} / ${w.maxAmmo}`}</td>
+              <td>{w.name}<small className="muted">{w.qualities}</small></td><td data-label="Arc">{w.arc}</td><td data-label="Dmg">{w.damage}</td><td data-label="Crit">{w.crit}</td><td data-label="Range">{w.range}</td>
+              <td data-label="Ammo">{w.maxAmmo === null ? '—' : `${w.ammo} / ${w.maxAmmo}`}</td>
               <td>{weaponReady(ship, id) ? <em className="ok-text">READY</em> : <em className="bad-text">CAN'T FIRE</em>}</td>
             </tr>
           ))}

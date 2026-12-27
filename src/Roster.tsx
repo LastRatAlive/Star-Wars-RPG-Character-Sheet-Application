@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import * as act from './actions'
 import type { Bio, CrewMember, Department, DutyStatus } from './model'
 import type { Npc } from './rules/npc'
+import { Fold } from './Fold'
 
 const STATUSES: DutyStatus[] = ['ACTIVE / ON DUTY', 'WOUNDED', 'KIA', 'SWAPPED']
 
@@ -32,10 +33,10 @@ export function Roster({ crew, departments, isGM, who, npcs, bios, onStatblock }
       <section className="panel roster">
         <h2>Crew roster <input placeholder="Search name, role or status" value={filter} onChange={(e) => setFilter(e.target.value)} /></h2>
         {error && <p className="bad-text">{error}</p>}
+        {groups.length === 0 && <p className="muted">Nobody matches that search.</p>}
         {groups.map(([name, list]) => (
-          <div key={name}>
-            <h3>{name}</h3>
-            <table>
+          <Fold key={name} title={name} open={!!filter} note={`${list.filter((c) => c.dutyStatus === 'ACTIVE / ON DUTY').length} of ${list.length} on duty`}>
+            <table className="crew">
               <tbody>
                 {list.map((c) => (
                   <tr key={c.serviceId} className={c.dutyStatus === 'ACTIVE / ON DUTY' ? '' : 'offline'}>
@@ -50,7 +51,7 @@ export function Roster({ crew, departments, isGM, who, npcs, bios, onStatblock }
                 ))}
               </tbody>
             </table>
-          </div>
+          </Fold>
         ))}
       </section>
     </div>

@@ -51,13 +51,13 @@ export function Logistics({ logistics, cargo, captives, isGM, who }: {
       <section className="panel log-cargo">
         <h2>Cargo hold <span>{used} / {logistics.cargoCapacity} encumbrance{uncounted(items.map(([, c]) => c)) > 0 && ` · ${uncounted(items.map(([, c]) => c))} not yet counted`}</span></h2>
         <div className="bar"><div className="bar-fill ok" style={{ width: `${Math.min(100, (used / logistics.cargoCapacity) * 100)}%` }} /></div>
-        <table>
+        <table className="cards">
           <thead><tr><th>Item</th><th>Category</th><th>Bay</th><th>Qty</th><th>Enc</th><th>Origin</th>{isGM && <th></th>}</tr></thead>
           <tbody>
             {items.map(([id, c]) => (
               <tr key={id}>
-                <td>{c.name}<small className="muted">{c.note}</small></td><td>{c.category}</td><td>{c.bay}</td>
-                <td>{c.quantity ?? 'TBD'}</td><td>{c.encumbrance ?? 'TBD'}</td><td className="muted">{c.origin}</td>
+                <td>{c.name}<small className="muted">{c.note}</small></td><td data-label="Type">{c.category}</td><td data-label="Bay">{c.bay}</td>
+                <td data-label="Qty">{c.quantity ?? 'TBD'}</td><td data-label="Enc">{c.encumbrance ?? 'TBD'}</td><td className="muted" data-label="From">{c.origin}</td>
                 {isGM && <td><CargoEdit id={id} item={c} run={run} /></td>}
               </tr>
             ))}
@@ -68,22 +68,22 @@ export function Logistics({ logistics, cargo, captives, isGM, who }: {
 
       <section className="panel log-brig">
         <h2>Brig & passengers</h2>
-        <table>
+        <table className="cards">
           <thead><tr><th>Group</th><th>Total</th><th>Aboard</th><th>Elsewhere</th><th>Status</th></tr></thead>
           <tbody>
             {groups.map(([id, g]) => (
               <tr key={id}>
-                <td>{g.name}<small className="muted">{g.note}</small></td><td>{g.total}</td>
-                <td>{isGM ? <span className="row tight">
+                <td>{g.name}<small className="muted">{g.note}</small></td><td data-label="Total">{g.total}</td>
+                <td data-label="Aboard">{isGM ? <span className="row tight">
                   <button onClick={() => run(act.saveCaptive(id, { ...g, aboard: Math.max(0, (g.aboard ?? 0) - 1) }))}>−</button>{g.aboard}
                   <button onClick={() => run(act.saveCaptive(id, { ...g, aboard: (g.aboard ?? 0) + 1 }))}>+</button></span> : g.aboard}</td>
-                <td>{g.elsewhere}{g.elsewhereWith && ` (${g.elsewhereWith})`}</td><td>{g.status}</td>
+                <td data-label="Elsewhere">{g.elsewhere}{g.elsewhereWith && ` (${g.elsewhereWith})`}</td><td>{g.status}</td>
               </tr>
             ))}
           </tbody>
         </table>
         <h3>Named individuals</h3>
-        <table>
+        <table className="cards">
           <tbody>
             {people.map(([id, p]) => (
               <tr key={id}><td><b>{p.name}</b><small className="muted">{p.note}</small></td><td>{p.group}</td><td>{p.location}</td><td>{p.status}</td></tr>

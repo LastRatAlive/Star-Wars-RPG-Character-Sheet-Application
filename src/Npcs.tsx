@@ -192,10 +192,10 @@ function Statblock({ id, n, skills, rollIt, run, gm }: {
       </div>
       <h3>Weapons</h3>
       {n.weapons.length === 0 && <p className="muted">None listed.</p>}
-      <table><tbody>{n.weapons.map((w, i) => (
+      <table className="cards"><tbody>{n.weapons.map((w, i) => (
         <tr key={i}><td><b>{w.name}</b><small className="muted">{[skills[w.skill]?.name ?? 'No skill set', w.range, w.qualities].filter(Boolean).join(' · ')}</small></td>
           <td>{damage(w) ?? '–'} dmg</td><td>crit {w.crit ?? '–'}</td><td><DicePool dice={npcDice(n, w.skill, skills)} /></td>
-          <td><button className="primary" disabled={!skills[w.skill]} onClick={() => rollFor(w.name, npcDice(n, w.skill, skills), damage(w), weaponSound(w))}>Attack</button></td></tr>
+          <td className="act-cell"><button className="primary" disabled={!skills[w.skill]} onClick={() => rollFor(w.name, npcDice(n, w.skill, skills), damage(w), weaponSound(w))}>Attack</button></td></tr>
       ))}</tbody></table>
       <h3>Skills</h3>
       {known.length === 0 && <p className="muted">None listed.</p>}

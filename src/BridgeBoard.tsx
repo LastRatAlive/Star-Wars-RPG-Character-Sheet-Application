@@ -5,6 +5,8 @@ import { teamRoll } from './rules/dice'
 import { weaponReady } from './rules/combat'
 import { tokensSpent } from './rules/power'
 import { netDefense } from './rules/zones'
+import { Fold, WideOnly } from './Fold'
+import { usePhone } from './usePhone'
 
 const ZONE_ORDER: ZoneId[] = ['bridge', 'fore', 'port', 'core', 'starboard', 'aft']
 const STATION_LABEL: Record<StationId, string> = {
@@ -21,10 +23,16 @@ function Bar({ value, max, invert = false }: { value: number; max: number; inver
 function Copy({ text }: { text: string }) {
   const [done, setDone] = useState(false)
   return (
-    <button className="copy" title={text} onClick={() => navigator.clipboard.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1200) })}>
+    <WideOnly><button className="copy" title={text} onClick={() => navigator.clipboard.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1200) })}>
       {done ? 'Copied' : 'Copy roll'}
-    </button>
+    </button></WideOnly>
   )
+}
+
+// On a phone the teams are folded away, so say up front if any have losses.
+function teamNote(teams: { status: string }[]) {
+  const hurt = teams.filter((t) => t.status !== 'FULL STRENGTH').length
+  return hurt ? <em className="warn-text">{hurt} of {teams.length} with losses</em> : `${teams.length} ${teams.length === 1 ? 'team' : 'teams'}, full strength`
 }
 
 export function BridgeBoard({ ship, departments, crew, craft }: {
@@ -44,6 +52,7 @@ export function BridgeBoard({ ship, departments, crew, craft }: {
   }, [departments, crew])
 
   const stations = (Object.keys(STATION_LABEL) as StationId[]).filter((st) => teams.some((t) => t.d.station === st))
+  const phone = usePhone()
   const hullLeft = ship.hullThreshold - ship.hullTrauma
   const arcs: Arc[] = ['fore', 'port', 'starboard', 'aft']
 
@@ -97,7 +106,8 @@ export function BridgeBoard({ ship, departments, crew, craft }: {
                 <div className="vital-head"><span>{z.name}</span><b>{z.integrity} / {z.maxIntegrity}</b></div>
                 <Bar value={z.integrity} max={z.maxIntegrity} />
                 <ul>
-                  {Object.entries(z.systems).map(([sid, s]) => (
+                  {phone && Object.values(z.systems).some((s) => s.online) && <li className="online"><em>{Object.values(z.systems).filter((s) => s.online).length} ONLINE</em></li>}
+                  {Object.entries(z.systems).filter(([, s]) => !phone || !s.online).map(([sid, s]) => (
                     <li key={sid} className={s.online ? 'online' : 'offline'} title={s.online ? '' : s.offlineEffect}>
                       <span>{s.name}</span><em>{s.online ? 'ONLINE' : 'OFFLINE'}</em>
                       {!s.online && <small>{s.offlineEffect}</small>}
@@ -112,13 +122,13 @@ export function BridgeBoard({ ship, departments, crew, craft }: {
 
       <section className="panel weapons">
         <h2>Batteries</h2>
-        <table>
+        <table className="cards">
           <thead><tr><th>Weapon</th><th>Arc</th><th>Dmg</th><th>Crit</th><th>Range</th><th>Qualities</th><th>Ammo</th><th>Status</th></tr></thead>
           <tbody>
             {Object.entries(ship.weapons).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, w]) => (
               <tr key={id} className={weaponReady(ship, id) ? '' : 'offline'}>
-                <td>{w.name}</td><td>{w.arc}</td><td>{w.damage}</td><td>{w.crit}</td><td>{w.range}</td><td>{w.qualities}</td>
-                <td>{w.maxAmmo === null ? '—' : `${w.ammo} / ${w.maxAmmo}`}</td>
+                <td>{w.name}</td><td data-label="Arc">{w.arc}</td><td data-label="Dmg">{w.damage}</td><td data-label="Crit">{w.crit}</td><td data-label="Range">{w.range}</td><td className="wide-cell">{w.qualities}</td>
+                <td data-label="Ammo">{w.maxAmmo === null ? '—' : `${w.ammo} / ${w.maxAmmo}`}</td>
                 <td><em className={weaponReady(ship, id) ? 'ok-text' : 'bad-text'}>{weaponReady(ship, id) ? 'READY' : !w.online || ship.zones[w.zone]?.integrity === 0 ? 'OFFLINE' : w.maxAmmo !== null && !w.ammo ? 'NO AMMO' : 'OFFLINE'}</em></td>
               </tr>
             ))}
@@ -151,8 +161,7 @@ export function BridgeBoard({ ship, departments, crew, craft }: {
         <h2>Departments {ship.combat.active && <span className="round">Round {ship.combat.round}</span>}</h2>
         <div className="station-grid">
           {stations.map((st) => (
-            <div key={st} className="station">
-              <h3>{STATION_LABEL[st]}</h3>
+            <div key={st} className="station"><Fold title={STATION_LABEL[st]} note={teamNote(teams.filter((t) => t.d.station === st))}>
               {teams.filter((t) => t.d.station === st).map((t) => (
                 <div key={t.id} className={`team ${t.d.acted ? 'acted' : ''}`}>
                   <div className="team-head">
@@ -167,7 +176,7 @@ export function BridgeBoard({ ship, departments, crew, craft }: {
                   </div>
                 </div>
               ))}
-            </div>
+            </Fold></div>
           ))}
         </div>
       </section>

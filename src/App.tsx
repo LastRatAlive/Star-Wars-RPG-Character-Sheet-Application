@@ -102,7 +102,7 @@ function Console({ user }: { user: User }) {
         )}
       </nav>
       {message?.text && <div className="gm-message"><b>Message from the GM:</b> {message.text}</div>}
-      {lent.length > 0 && current !== 'squad' && <div className="gm-message">The GM has put you in charge of <b>{lent.map((n) => n.name).join(', ')}</b>. <button onClick={() => setView('squad')}>Open</button></div>}
+      {lent.length > 0 && current !== 'squad' && <div className="gm-message lent"><span>The GM has put you in charge of <b>{lent.map((n) => n.name).join(', ')}</b>.</span> <button onClick={() => setView('squad')}>Open</button></div>}
       {campaign === undefined ? <p className="loading">Loading campaign…</p>
         : current === 'threads' ? <Threads threads={threads ?? {}} picks={picks ?? {}} members={members} email={email} isGM={isGM} who={member.name} />
         : current === 'characters' ? <Characters bios={bios} npcCards={npcCards ?? {}} members={members} email={email} isGM={isGM} who={member.name} />

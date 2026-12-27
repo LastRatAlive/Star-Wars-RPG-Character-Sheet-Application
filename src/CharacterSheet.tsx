@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import * as act from './actions'
 import { at } from './campaign'
 import { OwnerSelect } from './Characters'
@@ -12,17 +12,23 @@ import {
 } from './rules/character'
 import type { Die } from './rules/roller'
 import { useGameData, type SpecIndex } from './useCharacters'
+import { usePhone } from './usePhone'
 import { BLANK_WEAPON, WeaponForm } from './WeaponForm'
 
 type Tab = 'actions' | 'talents' | 'equipment' | 'background' | 'notes'
 const TABS: Record<Tab, string> = { actions: 'Actions', talents: 'Talents', equipment: 'Equipment', background: 'Background', notes: 'Notes' }
+// On a phone the skills are a section of their own, and the labels have to fit six across.
+const PHONE_TABS: Record<Tab | 'skills', string> = { skills: 'Skills', actions: 'Actions', talents: 'Talents', equipment: 'Gear', background: 'Bio', notes: 'Notes' }
 type Run = (p: Promise<unknown>) => void
 
 export function CharacterSheet({ id, bio, sheet, members, isGM, who, onBack }: {
   id: string; bio: Bio; sheet: Sheet; members: Record<string, Member> | undefined; isGM: boolean; who: string; onBack: () => void
 }) {
   const { data, index, error: dataError } = useGameData(sheet)
-  const [tab, setTab] = useState<Tab>('actions')
+  const phone = usePhone()
+  const [picked, setTab] = useState<Tab | 'skills' | null>(null)
+  const tab = !picked || (picked === 'skills' && !phone) ? (phone ? 'skills' : 'actions') : picked
+  const top = useRef<HTMLDivElement>(null)
   const [error, setError] = useState('')
   const rollFor = useRoll()
   const run: Run = (p) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }
@@ -32,6 +38,30 @@ export function CharacterSheet({ id, bio, sheet, members, isGM, who, onBack }: {
   if (!data || !index || !stats || sheet.specs.some((s) => !data.specs[s.key])) return <p className="loading">Loading sheet…</p>
 
   const rollIt = (what: string, dice: Die[], damage?: number, sound?: string) => rollFor(bio.name, what, dice, damage, sound)
+
+  const section = <>
+    {tab === 'actions' && <Actions id={id} sheet={sheet} data={data} rollIt={rollIt} run={run} />}
+    {tab === 'talents' && <Talents id={id} sheet={sheet} data={data} index={index} run={run} />}
+    {tab === 'equipment' && <Equipment id={id} sheet={sheet} data={data} limit={stats.encumbrance} run={run} />}
+    {tab === 'background' && <Background id={id} bio={bio} sheet={sheet} run={run} />}
+    {tab === 'notes' && <Notes id={id} isGM={isGM} run={run} />}
+  </>
+  const chars = (
+    <div className="chars">
+      {(Object.keys(CHARACTERISTICS) as CharKey[]).map((k) => <div key={k} className="char"><b>{sheet.chars[k]}</b><span>{CHARACTERISTICS[k]}</span></div>)}
+    </div>
+  )
+  const wounds = <Tracker label="Wounds" now={sheet.wounds} max={stats.wounds} over="Incapacitated" onBump={(d) => run(act.bump(id, 'wounds', d))} />
+  const strain = <Tracker label="Strain" now={sheet.strain} max={stats.strain} over="Incapacitated" onBump={(d) => run(act.bump(id, 'strain', d))} />
+  const defenses = <>
+    <Stat label="Melee defense" stat={stats.meleeDefense} /><Stat label="Ranged defense" stat={stats.rangedDefense} />
+    {stats.forceRating.value > 0 && <Stat label="Force rating" stat={stats.forceRating} />}
+  </>
+  const goTo = (t: Tab | 'skills') => {
+    setTab(t)
+    // Start the new section from its top if the last one was scrolled.
+    if (top.current && top.current.getBoundingClientRect().top < 0) top.current.scrollIntoView()
+  }
 
   return (
     <div className="sheet">
@@ -50,32 +80,30 @@ export function CharacterSheet({ id, bio, sheet, members, isGM, who, onBack }: {
         </div>
       </section>
 
-      <div className="chars">
-        {(Object.keys(CHARACTERISTICS) as CharKey[]).map((k) => <div key={k} className="char"><b>{sheet.chars[k]}</b><span>{CHARACTERISTICS[k]}</span></div>)}
-      </div>
-
-      <div className="trackers">
-        <Tracker label="Wounds" now={sheet.wounds} max={stats.wounds} over="Incapacitated" onBump={(d) => run(act.bump(id, 'wounds', d))} />
-        <Tracker label="Strain" now={sheet.strain} max={stats.strain} over="Incapacitated" onBump={(d) => run(act.bump(id, 'strain', d))} />
-        <Stat label="Soak" stat={stats.soak} /><Stat label="Melee defense" stat={stats.meleeDefense} /><Stat label="Ranged defense" stat={stats.rangedDefense} />
-        {stats.forceRating.value > 0 && <Stat label="Force rating" stat={stats.forceRating} />}
-      </div>
+      {phone ? <>
+        <div ref={top} className="section-top" />
+        <div className="sheet-sticky">
+          <div className="vitals-bar">{wounds}<Stat label="Soak" stat={stats.soak} />{strain}</div>
+          <nav className="sections" aria-label="Character sheet sections">{(Object.keys(PHONE_TABS) as (Tab | 'skills')[]).map((t) => <button key={t} aria-current={tab === t ? 'true' : undefined} onClick={() => goTo(t)}>{PHONE_TABS[t]}</button>)}</nav>
+        </div>
+      </> : <>
+        {chars}
+        <div className="trackers">{wounds}{strain}<Stat label="Soak" stat={stats.soak} />{defenses}</div>
+      </>}
 
       <Requests id={id} sheet={sheet} data={data} index={index} isGM={isGM} who={who} run={run} />
 
-      <div className="sheet-cols">
+      {phone ? (tab === 'skills' ? <>{chars}<Skills id={id} sheet={sheet} data={data} rollIt={rollIt} run={run} /></>
+        : <>{tab === 'actions' && <div className="trackers">{defenses}</div>}<section className="panel">{section}</section></>)
+      : <div className="sheet-cols">
         <Skills id={id} sheet={sheet} data={data} rollIt={rollIt} run={run} />
         <div className="sheet-right">
           <section className="panel">
             <nav className="subtabs">{(Object.keys(TABS) as Tab[]).map((t) => <button key={t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>{TABS[t]}</button>)}</nav>
-            {tab === 'actions' && <Actions id={id} sheet={sheet} data={data} rollIt={rollIt} run={run} />}
-            {tab === 'talents' && <Talents id={id} sheet={sheet} data={data} index={index} run={run} />}
-            {tab === 'equipment' && <Equipment id={id} sheet={sheet} data={data} limit={stats.encumbrance} run={run} />}
-            {tab === 'background' && <Background id={id} bio={bio} sheet={sheet} run={run} />}
-            {tab === 'notes' && <Notes id={id} isGM={isGM} run={run} />}
+            {section}
           </section>
         </div>
-      </div>
+      </div>}
     </div>
   )
 }
@@ -170,12 +198,12 @@ function Actions({ id, sheet, data, rollIt, run }: { id: string; sheet: Sheet; d
     <>
       <h3>Attacks</h3>
       {sheet.weapons.length === 0 && <p className="muted">No weapons yet. Add one under Equipment.</p>}
-      {sheet.weapons.length > 0 && <table>
+      {sheet.weapons.length > 0 && <table className="cards">
         <thead><tr><th>Weapon</th><th>Damage</th><th>Crit</th><th>Range</th><th></th></tr></thead>
         <tbody>{sheet.weapons.map((w, i) => (
           <tr key={i}><td>{w.name}<small className="muted">{[data.skills[w.skill]?.name, w.qualities].filter(Boolean).join(' · ')}</small></td>
-            <td>{damage(w) ?? '—'}</td><td>{w.crit ?? '—'}</td><td>{w.range || '—'}</td>
-            <td><button className="primary" disabled={!data.skills[w.skill]} title={data.skills[w.skill] ? '' : 'Choose its skill under Equipment first'} onClick={() => rollIt(w.name, skillDice(sheet, w.skill, data), damage(w), weaponSound(w))}>Attack</button></td></tr>
+            <td data-label="Damage">{damage(w) ?? '—'}</td><td data-label="Crit">{w.crit ?? '—'}</td><td data-label="Range">{w.range || '—'}</td>
+            <td className="act-cell"><button className="primary" disabled={!data.skills[w.skill]} title={data.skills[w.skill] ? '' : 'Choose its skill under Equipment first'} onClick={() => rollIt(w.name, skillDice(sheet, w.skill, data), damage(w), weaponSound(w))}>Attack</button></td></tr>
         ))}</tbody>
       </table>}
       {active.length > 0 && <h3>Active talents</h3>}
@@ -189,6 +217,7 @@ function Actions({ id, sheet, data, rollIt, run }: { id: string; sheet: Sheet; d
 }
 
 function Talents({ id, sheet, data, index, run }: { id: string; sheet: Sheet; data: GameData; index: SpecIndex; run: Run }) {
+  const phone = usePhone()
   const [raise, setRaise] = useState<{ spec: string; cell: number } | null>(null)
   const [newSpec, setNewSpec] = useState('')
   const after = preview(sheet, data).after
@@ -198,7 +227,7 @@ function Talents({ id, sheet, data, index, run }: { id: string; sheet: Sheet; da
   const price = newSpec ? specPrice(after, newSpec, index[newSpec].universal, data) : undefined
   return (
     <>
-      <p className="muted">Click a lit talent to ask the GM for it. Green is bought, blue is available, dashed is waiting for approval.</p>
+      <p className="muted">{phone ? 'Tap' : 'Click'} a lit talent to ask the GM for it. Green is bought, blue is available, dashed is waiting for approval.{phone && ' Swipe a tree sideways to see all of it.'}</p>
       {sheet.specs.map(({ key, bought }) => {
         const spec = data.specs[key]
         return (
