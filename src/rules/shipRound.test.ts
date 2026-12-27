@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Ship } from '../model'
 import { currentSlot, turnKey } from './encounter'
-import { applyDue, canOrder, type Effect, effectText, enemyShip, type Gives, helping, newShipRound, nextShipRound, type Order, outcome, powerEffects, type ShipRound, undoDue, usedBy, withEffects } from './shipRound'
+import { applyDue, bonusDamage, canOrder, type Effect, effectText, enemyShip, type Gives, helping, newShipRound, nextShipRound, type Order, outcome, powerEffects, type ShipRound, undoDue, usedBy, withEffects } from './shipRound'
 
 const order = (kind: Order['kind'], team?: string): Order => ({ id: 'o', kind, name: '', said: '', result: '', ...(team && { team }) })
 const eff = (over: Partial<Effect>): Effect => ({ id: 'e', order: 'e', name: 'E', boost: 0, setback: 0, upgrade: 0, calm: 0, next: false, note: '', ...over })
@@ -44,6 +44,11 @@ describe('what an order leaves behind', () => {
     expect(outcome('1', 'Shields', { pick: 'zone', note: '+1 defense, {zone}' }, hit(1), { zone: 'port' }).effect?.note).toBe('+1 defense, port')
     expect(outcome('1', 'Patch', { pick: 'zone', hull: 'each' }, hit(2), { zone: 'aft' })).toEqual({ effect: null, due: { id: '1', text: 'Patch', strain: 0, hull: 2, zone: 'aft' } })
   })
+  it('adds damage to hits and defense to a zone', () => {
+    const e = outcome('1', 'Salvo', { teams: ['guns'], damage: 'each' }, hit(2)).effect!
+    expect([bonusDamage([e, eff({})]), effectText(e, { guns: { name: 'Guns' } }, {})]).toEqual([2, 'Guns: +2 damage on a hit'])
+    expect(outcome('1', 'Shields', { pick: 'zone', defense: 1 }, hit(1), { zone: 'aft' }).effect).toMatchObject({ defense: 1, zone: 'aft' })
+  })
   it('keeps unused "next check" effects into the next round and drops the rest', () => {
     const r = round({ effects: [eff({ id: 'a', next: true }), eff({ id: 'b' })] })
     expect(nextShipRound(r).effects.map((e) => e.id)).toEqual(['a'])
@@ -71,8 +76,9 @@ describe('effects on a check', () => {
 describe('power tokens', () => {
   it('upgrade the forward guns and describe the rest', () => {
     const ship = { power: { pool: 3, spent: [{ action: 'concentrateForwardFirepower' }, { action: 'angleDeflectors', zone: 'aft' }] } } as unknown as Ship
-    const [guns, shields] = powerEffects(ship, { pd: { zone: 'fore', commandSkill: 'GUNN' }, deck: { zone: 'fore', commandSkill: 'MECH' } })
-    expect(guns).toMatchObject({ teams: ['pd'], upgrade: 1 })
+    const [guns, shields] = powerEffects(ship)
+    expect(guns).toMatchObject({ guns: 'fore', upgrade: 1 })
+    expect([helping([guns], { skill: 'GUNN', officer: true, gun: 'fore' }).length, helping([guns], { skill: 'GUNN', officer: true, gun: 'port' }).length]).toEqual([1, 0])
     expect(shields.note).toContain('aft')
   })
 })

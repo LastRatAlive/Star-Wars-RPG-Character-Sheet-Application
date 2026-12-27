@@ -2,6 +2,7 @@ import type { Department, Ship, StationId, ZoneId } from '../model'
 import { currentSlot, type Encounter, nextEncounterRound, type Score } from './encounter'
 import { POWER_ACTIONS } from './power'
 import type { Die, RollResult } from './roller'
+import type { Shot, ShownShip } from './shipFire'
 
 // A ship fight. A turn is one officer spending orders, and the teams do the work. Turn order
 // works as it does between people, so this builds on the same record.
@@ -17,6 +18,9 @@ export interface Gives {
   boost?: Amount; setback?: Amount; upgrade?: number
   calm?: number // setback dice removed
   until?: 'next' | 'round' // used up by the next check it helps, or lasts the round
+  damage?: Amount // added to battery hits
+  defense?: number // added to the shields of the zone picked
+  fire?: string[] | 'any' // the officer fires one of these weapons in person
   strain?: Amount; hull?: Amount // recovered by the ship
   cost?: number // strain the officer suffers, whatever the result
   note?: string // anything else; {n} is the number of successes
@@ -26,20 +30,24 @@ export interface Effect {
   teams?: string[]; skills?: string[]; all?: 'teams' | 'officers'; enemy?: boolean
   boost: number; setback: number; upgrade: number; calm: number
   next: boolean; note: string
+  damage?: number; defense?: number; zone?: ZoneId
+  guns?: ZoneId // helps weapons mounted in this zone
 }
 export type OrderKind = 'action' | 'team' | 'move'
-export interface Order { id: string; kind: OrderKind; name: string; team?: string; said: string; result: string }
+export interface Order { id: string; kind: OrderKind; name: string; team?: string; said: string; result: string; gun?: string }
 export interface ShipTurn { who: string; by: string; station: StationId | ''; done: boolean; orders: Order[] }
 // Changes to the ship itself wait for the GM's app, which makes them and can take them back.
-export interface Due { id: string; text: string; strain: number; hull: number; zone: ZoneId | '' }
-export interface ShipRound extends Omit<Encounter, 'turns'> {
+export interface Due { id: string; text: string; strain: number; hull: number; zone: ZoneId | ''; ammo?: string; hit?: { foe: string; shot: Shot } }
+export interface ShipRound extends Omit<Encounter, 'turns' | 'foes'> {
+  foes: Record<string, ShownShip>
+  fired?: Record<string, number> // the round each weapon last fired; enemy ones are "ship:number"
   turns: Record<string, ShipTurn>
   alone: Record<string, string> // teams that acted without an officer, and what came of it
   effects: Effect[]
   due: Due[]
 }
 export const newShipRound = (id: string): ShipRound => ({ id, round: 1, init: {}, turns: {}, foes: {}, foeTurns: {}, alone: {}, effects: [], due: [] })
-export const enemyShip = (name: string, init: Score) => ({ name, state: '', down: false, melee: 0, ranged: 0, adversary: 0, init })
+export const enemyShip = (name: string, init: Score): ShownShip => ({ name, state: '', down: false, melee: 0, ranged: 0, adversary: 0, init })
 
 // Effects for "this round" go; one waiting for the next check it helps stays until it's used.
 export const nextShipRound = (r: ShipRound) => ({ ...nextEncounterRound(r), turns: {}, alone: {}, effects: r.effects.filter((e) => e.next) })
@@ -56,9 +64,10 @@ export function usedBy(r: ShipRound, team: string): string {
 }
 
 // Effects that change a check. A team's check also counts as its skill.
-export interface Check { team?: string; skill: string; officer: boolean }
+export interface Check { team?: string; skill: string; officer: boolean; gun?: ZoneId }
 export const helping = (effects: Effect[], c: Check) => effects.filter((e) => !e.enemy && (
-  (e.all === 'officers' && c.officer) || (e.all === 'teams' && !!c.team) || (!!c.team && !!e.teams?.includes(c.team)) || !!e.skills?.includes(c.skill)))
+  (e.all === 'officers' && c.officer) || (e.all === 'teams' && !!c.team) || (!!c.team && !!e.teams?.includes(c.team)) || !!e.skills?.includes(c.skill) || (!!e.guns && e.guns === c.gun)))
+export const bonusDamage = (effects: Effect[]) => effects.reduce((n, e) => n + (e.damage ?? 0), 0)
 
 export function withEffects(dice: Die[], effects: Effect[]): Die[] {
   const sum = (k: 'boost' | 'setback' | 'upgrade' | 'calm') => effects.reduce((n, e) => n + e[k], 0)
@@ -81,27 +90,29 @@ export function outcome(id: string, name: string, gives: Gives | undefined, r: P
     id, order: id, name, boost: amount(gives.boost, n), setback: amount(gives.setback, n), upgrade: gives.upgrade ?? 0, calm: gives.calm ?? 0,
     next: gives.until === 'next', note: (gives.note ?? '').replace('{n}', String(n)).replace('{zone}', pick.zone ?? ''),
     ...(teams && { teams }), ...(gives.skills && { skills: gives.skills }), ...(gives.all && { all: gives.all }), ...(gives.enemy && { enemy: true }),
+    ...(gives.damage && { damage: amount(gives.damage, n) }), ...(gives.defense && pick.zone && { defense: gives.defense, zone: pick.zone }),
   }
   const strain = amount(gives.strain, n), hull = amount(gives.hull, n)
   return {
-    effect: e.boost || e.setback || e.upgrade || e.calm || e.note ? e : null,
+    effect: e.boost || e.setback || e.upgrade || e.calm || e.damage || e.defense || e.note ? e : null,
     due: strain || hull ? { id, text: name, strain, hull, zone: hull ? pick.zone ?? '' : '' } : null,
   }
 }
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 export function effectText(e: Effect, teams: Record<string, Pick<Department, 'name'>>, skills: Record<string, { name: string }>): string {
-  const what = [e.boost && `+${e.boost} boost`, e.setback && `+${e.setback} setback`, e.upgrade && (e.enemy ? `difficulty upgraded ${e.upgrade === 1 ? 'once' : `${e.upgrade} times`}` : `${count(e.upgrade, 'upgrade')}`), e.calm && `up to ${count(e.calm, 'setback')} removed`].filter(Boolean).join(', ')
-  const who = e.enemy ? 'Attacks on the ship' : e.all === 'teams' ? 'All teams' : e.all === 'officers' ? 'Every bridge check' : [...(e.teams ?? []).map((t) => teams[t]?.name ?? t), ...(e.skills ?? []).map((s) => `${skills[s]?.name ?? s} checks`)].join(', ')
-  return [what && `${who}: ${what}${e.next ? ', next check only' : ''}`, e.note].filter(Boolean).join('. ')
+  const what = [e.boost && `+${e.boost} boost`, e.setback && `+${e.setback} setback`, e.upgrade && (e.enemy ? `difficulty upgraded ${e.upgrade === 1 ? 'once' : `${e.upgrade} times`}` : `${count(e.upgrade, 'upgrade')}`), e.calm && `up to ${count(e.calm, 'setback')} removed`, e.damage && `+${e.damage} damage on a hit`].filter(Boolean).join(', ')
+  const who = e.enemy ? 'Attacks on the ship' : e.all === 'teams' ? 'All teams' : e.all === 'officers' ? 'Every bridge check' : [...(e.guns ? [`${e.guns} weapons`] : []), ...(e.teams ?? []).map((t) => teams[t]?.name ?? t), ...(e.skills ?? []).map((s) => `${skills[s]?.name ?? s} checks`)].join(', ')
+  const shields = e.defense ? `+${e.defense} defense, ${e.zone}` : ''
+  return [what && `${who}: ${what}${e.next ? ', next check only' : ''}`, shields, e.note].filter(Boolean).join('. ')
 }
 
 // Power tokens the Engineer has spent count as effects too, until the round ends.
-export function powerEffects(ship: Ship, teams: Record<string, Pick<Department, 'zone' | 'commandSkill'>>): Effect[] {
+export function powerEffects(ship: Ship): Effect[] {
   const none = { boost: 0, setback: 0, upgrade: 0, calm: 0, next: false, note: '' }
   return ship.power.spent.map((s, i): Effect => {
     const base = { ...none, id: `power${i}`, order: '', name: POWER_ACTIONS[s.action].label }
-    if (s.action === 'concentrateForwardFirepower') return { ...base, upgrade: 1, teams: Object.keys(teams).filter((t) => teams[t].zone === 'fore' && teams[t].commandSkill === 'GUNN') }
+    if (s.action === 'concentrateForwardFirepower') return { ...base, upgrade: 1, guns: 'fore' }
     return { ...base, note: `${POWER_ACTIONS[s.action].effect}${s.zone ? ` (${s.zone})` : ''}` }
   })
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { byName } from './rules/order'
 import * as act from './actions'
 import { endShip, nextShip, startShip } from './shipRoundActions'
@@ -9,7 +9,7 @@ import { db } from './firebase'
 import { at } from './campaign'
 import { hasStats } from './model'
 import type { Craft, CrewMember, Department, Member, Ship, ZoneId } from './model'
-import { suggestCasualties } from './rules/casualties'
+import { Casualties } from './Casualties'
 import { weaponReady } from './rules/combat'
 import { ShipCrits } from './Crits'
 import { hullLimit, strainLimit } from './rules/crits'
@@ -97,18 +97,9 @@ function DamageEntry({ ship, departments, crew, run, who }: {
   const [zone, setZone] = useState<ZoneId>('port')
   const [damage, setDamage] = useState(3)
   const [note, setNote] = useState('')
-  const [count, setCount] = useState(1)
-  const [suggested, setSuggested] = useState<CrewMember[]>([])
-
-  // Mobile teams are hit where they are now, not where they're based.
-  const whereNow = useMemo(() => (c: CrewMember) => {
-    const d = c.team ? departments[c.team] : undefined
-    return d?.mobile && d.currentZone ? d.currentZone : c.zone
-  }, [departments])
 
   const hit = () => run(act.recordHit(who, zone, damage).then((r) => {
     setNote(`${ship.zones[zone].name} took ${damage}. Hull ${r.ship.hullTrauma}/${hullLimit(r.ship)}.${r.zoneDisabled ? ` ${ship.zones[zone].name} zone knocked out: its systems are offline.` : ''}${r.shipLost ? ' HULL TRAUMA PAST THRESHOLD: SHIP LOST.' : ''}`)
-    setSuggested([])
   }))
 
   return (
@@ -122,24 +113,7 @@ function DamageEntry({ ship, departments, crew, run, who }: {
         <button className="primary" onClick={hit}>Apply hit</button>
       </div>
       {note && <p className="note">{note}</p>}
-      <h3>Casualties in {ship.zones[zone].name}</h3>
-      <div className="row">
-        <label>How many <input type="number" min={0} value={count} onChange={(e) => setCount(+e.target.value)} /></label>
-        <button onClick={() => setSuggested(suggestCasualties(Object.values(crew).filter((c) => c.team), zone, count, whereNow))}>Suggest who</button>
-      </div>
-      {suggested.length > 0 && (
-        <ul className="casualties">
-          {suggested.map((c) => (
-            <li key={c.serviceId}>
-              <span>{c.name} <small className="muted">{c.role} · {c.team && departments[c.team]?.name}</small></span>
-              <button onClick={() => run(act.setDuty(who, c.serviceId, c.name, 'WOUNDED').then(() => setSuggested((s) => s.filter((x) => x !== c))))}>Wounded</button>
-              <button className="danger" onClick={() => run(act.setDuty(who, c.serviceId, c.name, 'KIA').then(() => setSuggested((s) => s.filter((x) => x !== c))))}>KIA</button>
-              <button onClick={() => setSuggested((s) => s.filter((x) => x !== c))}>Skip</button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {suggested.length === 0 && count > 0 && <p className="muted">Suggestions come only from on-duty crew in this zone, including mobile teams sent here.</p>}
+      <Casualties ship={ship} zone={zone} departments={departments} crew={crew} run={run} who={who} />
       <div className="row">
         <button onClick={() => run(act.repair(who, zone, 1))}>Repair zone +1</button>
         <button onClick={() => run(act.repair(who, zone, 3))}>Repair zone +3</button>

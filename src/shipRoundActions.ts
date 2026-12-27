@@ -1,15 +1,20 @@
 // Every change a ship fight makes to the database.
-import { collection, deleteDoc, deleteField, doc, FieldPath, getDoc, getDocs, runTransaction, serverTimestamp, updateDoc, writeBatch, type Timestamp } from 'firebase/firestore'
+import { collection, deleteField, doc, FieldPath, getDoc, getDocs, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch, type Timestamp } from 'firebase/firestore'
 import { advanceRound, beginCombat, finishCombat, log } from './actions'
 import { at } from './campaign'
 import { db } from './firebase'
-import type { Ship, StationId } from './model'
+import type { Ship, StationId, ZoneId } from './model'
 import type { Score } from './rules/encounter'
-import { applyDue, canOrder, type Done, doneText, type Due, type Effect, enemyShip, newShipRound, nextShipRound, type Order, type ShipRound, undoDue, usedBy } from './rules/shipRound'
+import { loadCrits } from './useCharacters'
+import { type EnemyChange, type EnemyShip, hitEnemy, hitUs, type OurChange, type Shot, shown, unhitEnemy, unhitUs } from './rules/shipFire'
+import { applyDue, canOrder, type Done, doneText, type Due, type Effect, newShipRound, nextShipRound, type Order, type ShipRound, undoDue, usedBy } from './rules/shipRound'
 
 export const newId = () => Math.random().toString(36).slice(2, 10)
 const roundRef = () => doc(db, at('combat/ship'))
 const shipRef = () => doc(db, at('ship/state'))
+const enemyRef = (id: string) => doc(db, at(`gm/shipFight/list/${id}`))
+const changeRef = (id: string) => doc(db, at(`gm/shipChanges/list/${id}`))
+const enemies = () => getDocs(collection(db, at('gm/shipFight/list')))
 const change = (fn: (r: ShipRound) => Partial<ShipRound>) => runTransaction(db, async (tx) => {
   const snap = await tx.get(roundRef())
   if (!snap.exists()) throw new Error('The ship fight is over')
@@ -18,9 +23,8 @@ const change = (fn: (r: ShipRound) => Partial<ShipRound>) => runTransaction(db, 
 
 // The ship's own round number, power tokens and team flags move along with the fight.
 export async function startShip(who: string) {
-  const old = await getDocs(collection(db, at('gm/shipChanges/list')))
   const batch = writeBatch(db)
-  old.forEach((d) => batch.delete(d.ref))
+  for (const old of [await getDocs(collection(db, at('gm/shipChanges/list'))), await enemies()]) old.forEach((d) => batch.delete(d.ref))
   batch.set(roundRef(), newShipRound(newId()))
   await batch.commit()
   await beginCombat(who)
@@ -30,14 +34,37 @@ export async function nextShip(who: string) {
   await advanceRound(who)
 }
 export async function endShip(who: string) {
-  await deleteDoc(roundRef())
+  const batch = writeBatch(db)
+  ;(await enemies()).forEach((d) => batch.delete(d.ref))
+  batch.delete(roundRef())
+  await batch.commit()
   await finishCombat(who)
 }
 
 export const shipInitiative = (player: string, who: string, score: Score) => updateDoc(roundRef(), new FieldPath('init', player), { who, ...score })
 export const dropShipSlot = (slot: string) => updateDoc(roundRef(), new FieldPath('init', slot), deleteField(), new FieldPath('turns', slot), deleteField())
-export const addEnemyShip = (name: string, init: Score) => updateDoc(roundRef(), new FieldPath('foes', newId()), enemyShip(name, init))
-export const dropEnemyShip = (id: string) => updateDoc(roundRef(), new FieldPath('foes', id), deleteField(), new FieldPath('foeTurns', id), deleteField())
+// The full record stays with the GM; the round holds only what players can see.
+export async function addEnemyShip(e: EnemyShip, init: Score) {
+  const id = newId(), batch = writeBatch(db)
+  batch.set(enemyRef(id), e)
+  batch.update(roundRef(), new FieldPath('foes', id), shown(e, init))
+  await batch.commit()
+}
+export async function dropEnemyShip(id: string) {
+  const batch = writeBatch(db)
+  batch.delete(enemyRef(id))
+  batch.update(roundRef(), new FieldPath('foes', id), deleteField(), new FieldPath('foeTurns', id), deleteField())
+  await batch.commit()
+}
+export const changeEnemy = (id: string, fn: (e: EnemyShip) => EnemyShip) => runTransaction(db, async (tx) => {
+  const [e, r] = [await tx.get(enemyRef(id)), await tx.get(roundRef())]
+  if (!e.exists()) throw new Error('That ship has left the fight')
+  const next = fn(e.data() as EnemyShip)
+  tx.set(enemyRef(id), next)
+  tx.update(roundRef(), new FieldPath('foes', id), shown(next, (r.data() as ShipRound).foes[id]?.init))
+})
+// Kept for later fights, with the damage it has now.
+export const saveToShipyard = ({ listed, ...e }: EnemyShip) => listed ? setDoc(doc(db, at(`gm/shipyard/list/${listed.id}`)), { ...e, name: listed.name }) : setDoc(doc(db, at(`gm/shipyard/list/${e.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || newId()}`)), e)
 export const enemyShipDone = (id: string, done: boolean) => updateDoc(roundRef(), new FieldPath('foeTurns', id), done)
 
 // Two officers may tap at once; the first one gets the turn.
@@ -59,43 +86,98 @@ export const placeOrder = (slot: string, order: Order, used: string[], made: { e
   return {
     turns: { ...r.turns, [slot]: { ...turn, orders: [...turn.orders, order] } },
     effects: [...r.effects.filter((e) => !(e.next && used.includes(e.id))), ...(made.effect ? [made.effect] : [])],
-    due: [...r.due, ...(made.due ? [made.due] : [])],
+    due: [...r.due, ...(made.due ? [made.due] : []), ...ammoFor(order)],
+    ...(order.gun && { fired: { ...r.fired, [order.gun]: r.round } }),
   }
 })
+const ammoFor = (o: Pick<Order, 'id' | 'gun'>): Due[] => (o.gun ? [{ id: `${o.id}a`, text: 'Ammunition', strain: 0, hull: 0, zone: '', ammo: o.gun }] : [])
+export const landHit = (id: string, text: string, foe: string, shot: Shot) => change((r) => ({ due: [...r.due, { id, text, strain: 0, hull: 0, zone: '', hit: { foe, shot } }] }))
 // Frees the order and removes any effect it left. Repairs already made are undone from the GM's list.
-export const takeBackOrder = (slot: string, id: string) => change((r) => ({
+export const takeBackOrder = (slot: string, id: string) => change((r) => { const gun = r.turns[slot].orders.find((o) => o.id === id)?.gun; return {
+  ...(gun && { fired: Object.fromEntries(Object.entries(r.fired ?? {}).filter(([k]) => k !== gun)) }),
   turns: { ...r.turns, [slot]: { ...r.turns[slot], orders: r.turns[slot].orders.filter((o) => o.id !== id) } },
-  effects: r.effects.filter((e) => e.order !== id), due: r.due.filter((d) => d.id !== id),
-}))
-export const teamAlone = (team: string, result: string, used: string[], made: { due: Due | null }) => change((r) => {
+  effects: r.effects.filter((e) => e.order !== id), due: r.due.filter((d) => !d.id.startsWith(id)),
+} })
+export const teamAlone = (team: string, result: string, used: string[], made: { due: Due | null }, gun?: string) => change((r) => {
   if (usedBy(r, team)) throw new Error('That team has already acted this round')
-  return { alone: { ...r.alone, [team]: result }, effects: r.effects.filter((e) => !(e.next && used.includes(e.id))), due: [...r.due, ...(made.due ? [made.due] : [])] }
+  return { alone: { ...r.alone, [team]: result }, effects: r.effects.filter((e) => !(e.next && used.includes(e.id))), due: [...r.due, ...(made.due ? [made.due] : []), ...ammoFor({ id: newId(), gun })], ...(gun && { fired: { ...r.fired, [gun]: r.round } }) }
 })
 export const freeTeam = (team: string) => change((r) => { const alone = { ...r.alone }; delete alone[team]; return { alone } })
 export const addEffect = (e: Effect) => change((r) => ({ effects: [...r.effects, e] }))
 export const dropEffect = (id: string) => change((r) => ({ effects: r.effects.filter((e) => e.id !== id) }))
 
-// The GM's app makes waiting changes to the ship. Another open tab may have got there first.
-export interface ShipChange { at: Timestamp; text: string; did: Done }
-export const makeDue = (due: Due) => runTransaction(db, async (tx) => {
-  const [r, s] = [await tx.get(roundRef()), await tx.get(shipRef())]
-  const round = r.data() as ShipRound | undefined
-  if (!round?.due.some((d) => d.id === due.id)) return ''
-  const { ship, did } = applyDue(s.data() as Ship, due)
-  const text = `${due.text}: ${doneText(did)}`
-  tx.set(shipRef(), ship)
-  tx.update(roundRef(), { due: round.due.filter((d) => d.id !== due.id) })
-  tx.set(doc(db, at(`gm/shipChanges/list/${due.id}`)), { at: serverTimestamp(), text, did })
-  return doneText(did)
+// The GM's app makes waiting changes. Another open tab may have got there first.
+export type Did = { repair: Done } | { ammo: string } | { foe: string; enemy: EnemyChange } | { us: OurChange }
+export interface ShipChange { at: Timestamp; text: string; did: Did }
+export async function makeDue(due: Due) {
+  const rows = due.hit?.shot.crit ? (await loadCrits())?.hits ?? null : null
+  return runTransaction(db, async (tx) => {
+    const r = await tx.get(roundRef()), s = await tx.get(shipRef()), e = due.hit ? await tx.get(enemyRef(due.hit.foe)) : null
+    const round = r.data() as ShipRound | undefined
+    if (!round?.due.some((d) => d.id === due.id)) return ''
+    const rest = { due: round.due.filter((d) => d.id !== due.id) }
+    const note = (text: string, did: Did) => tx.set(changeRef(due.id), { at: serverTimestamp(), text, did })
+    if (due.hit) {
+      if (!e?.exists()) { tx.update(roundRef(), rest); return 'That ship has left the fight.' }
+      const { shot, foe } = due.hit
+      // Players write these numbers, so keep them within reason.
+      const { ship, did, text } = hitEnemy(e.data() as EnemyShip, { ...shot, damage: Math.min(200, Math.max(0, +shot.damage || 0)) }, rows)
+      tx.set(e.ref, ship)
+      tx.update(roundRef(), { ...rest, [`foes.${foe}`]: shown(ship, round.foes[foe]?.init) })
+      note(`${due.text}: ${text}`, { foe, enemy: did })
+      return text
+    }
+    const ship = s.data() as Ship
+    tx.update(roundRef(), rest)
+    if (due.ammo) {
+      const w = ship.weapons[due.ammo]
+      if (!w?.ammo) return ''
+      tx.update(shipRef(), new FieldPath('weapons', due.ammo, 'ammo'), w.ammo - 1)
+      note(`${w.name}: 1 shot used, ${w.ammo - 1} left`, { ammo: due.ammo })
+      return ''
+    }
+    const { ship: after, did } = applyDue(ship, due)
+    tx.set(shipRef(), after)
+    note(`${due.text}: ${doneText(did)}`, { repair: did })
+    return doneText(did)
+  })
+}
+// An enemy ship's shot: remember it fired, then land the hit.
+export const enemyFired = (id: string, gun: number) => runTransaction(db, async (tx) => {
+  const e = await tx.get(enemyRef(id)), r = await tx.get(roundRef())
+  if (!e.exists() || !r.exists()) return
+  const weapons = (e.data() as EnemyShip).weapons.map((w, i) => (i === gun && w.ammo ? { ...w, ammo: w.ammo - 1 } : w))
+  tx.update(enemyRef(id), { weapons })
+  tx.update(roundRef(), new FieldPath('fired', `${id}:${gun}`), (r.data() as ShipRound).round)
 })
-export async function undoShipChange(who: string, id: string) {
-  const ref = doc(db, at(`gm/shipChanges/list/${id}`))
+export async function enemyHits(who: string, what: string, zone: ZoneId, shot: Shot) {
+  const rows = shot.crit ? (await loadCrits())?.hits ?? null : null
   const text = await runTransaction(db, async (tx) => {
-    const [c, s] = [await tx.get(ref), await tx.get(shipRef())]
+    const r = hitUs((await tx.get(shipRef())).data() as Ship, zone, shot, rows)
+    tx.set(shipRef(), r.ship)
+    tx.set(changeRef(newId()), { at: serverTimestamp(), text: `${what}: ${r.text}`, did: { us: r.did } })
+    return r.text
+  })
+  await log(who, `${what}: ${text}`)
+  return text
+}
+export async function undoShipChange(who: string, id: string) {
+  const text = await runTransaction(db, async (tx) => {
+    const c = await tx.get(changeRef(id)), s = await tx.get(shipRef()), r = await tx.get(roundRef())
     if (!c.exists()) return ''
-    const { did, text } = c.data() as ShipChange
-    tx.set(shipRef(), undoDue(s.data() as Ship, did))
-    tx.delete(ref)
+    const { did, text } = c.data() as ShipChange, ship = s.data() as Ship
+    if ('enemy' in did) {
+      const e = await tx.get(enemyRef(did.foe))
+      if (e.exists()) {
+        const back = unhitEnemy(e.data() as EnemyShip, did.enemy)
+        tx.set(e.ref, back)
+        if (r.exists()) tx.update(roundRef(), new FieldPath('foes', did.foe), shown(back, (r.data() as ShipRound).foes[did.foe]?.init))
+      }
+    } else if ('ammo' in did) {
+      const w = ship.weapons[did.ammo]
+      tx.update(shipRef(), new FieldPath('weapons', did.ammo, 'ammo'), Math.min(w.maxAmmo ?? 0, (w.ammo ?? 0) + 1))
+    } else tx.set(shipRef(), 'us' in did ? unhitUs(ship, did.us) : undoDue(ship, did.repair))
+    tx.delete(c.ref)
     return text
   })
   if (text) await log(who, `Undid ${text}`)

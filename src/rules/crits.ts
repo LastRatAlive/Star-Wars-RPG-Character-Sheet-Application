@@ -67,7 +67,7 @@ export const strainLimit = (s: Damaged & { strainThreshold: number }) => half(s.
 export const shieldsNow = (s: Damaged, base: number, arc: Arc) => crits(s).some((c) => c.shieldsOut) ? 0
   : Math.max(0, crits(s).reduce((v, c) => v + (c.shields ? (c.arc === arc ? c.shields.here : c.shields.others) : 0), base))
 
-const strainFrom = (row: CritRow, shielded: boolean) => (row.strain ?? 0) + (shielded ? 0 : row.bareStrain ?? 0)
+export const strainFrom = (row: CritRow, shielded: boolean) => (row.strain ?? 0) + (shielded ? 0 : row.bareStrain ?? 0)
 
 export function critShip(ship: Ship, row: CritRow, total: number, zone: ZoneId, arc: Arc): Ship {
   const crit = toShipCrit(row, total, zone, arc)

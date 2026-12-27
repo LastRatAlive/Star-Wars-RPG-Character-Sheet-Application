@@ -434,10 +434,15 @@ describe('a ship fight', () => {
     await assertFails(updateDoc(state(as(MATT)), { 'turns.Nobody': { who: 'x' } }))
     await assertFails(updateDoc(state(as(MATT)), { round: 2 }))
     await assertFails(updateDoc(state(as(MATT)), { 'foes.x': { name: 'x' } }))
+    await assertSucceeds(updateDoc(state(as(MATT)), { 'fired.guns': 1 }))
+    await assertFails(updateDoc(state(as(MATT)), { fired: 'all' }))
     await assertFails(updateDoc(state(as(MATT)), { effects: 'none' }))
     await assertFails(deleteDoc(state(as(MATT))))
     await assertFails(updateDoc(state(as(STRANGER)), orders))
-    await assertFails(getDocs(collection(as(MATT), C, 'gm', 'shipChanges', 'list')))
+    for (const part of ['shipChanges', 'shipyard', 'shipFight']) {
+      await assertFails(getDocs(collection(as(MATT), C, 'gm', part, 'list')))
+      await assertSucceeds(getDocs(collection(as(GM), C, 'gm', part, 'list')))
+    }
   })
   it('allows orders only on the ship fight, not a fight between people', async () => {
     await setDoc(doc(as(GM), C, 'combat', 'state'), { id: 'e', round: 1, init: {}, turns: {}, foes: {}, foeTurns: {} })

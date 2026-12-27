@@ -154,6 +154,7 @@ export async function endDrill(who: string) {
   const restore = writeBatch(db)
   restore.set(shipRef(), (await getDoc(doc(db, at('gm/drill/ship/state')))).data()!)
   restore.delete(doc(db, at('combat/ship'))) // a ship fight begun in the drill ends with it
+  ;(await getDocs(collection(db, at('gm/shipFight/list')))).forEach((d) => restore.delete(d.ref))
   const cleanup = writeBatch(db)
   cleanup.delete(doc(db, at('gm/drill/ship/state')))
   for (const part of DRILL_PARTS) {
