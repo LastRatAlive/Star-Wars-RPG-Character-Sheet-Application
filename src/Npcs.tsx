@@ -6,6 +6,8 @@ import { weaponSound } from './rules/sounds'
 import { CHARACTERISTICS, type CharKey, type SkillInfo, type Weapon } from './rules/character'
 import { handout, isHidden, maxWounds, newNpc, npcDice, npcRank, standing, type Npc, type NpcKind, type NpcTemplate } from './rules/npc'
 import { loadBestiary, useSkills } from './useCharacters'
+import { WeaponCatalog } from './Catalog'
+import { toWeapon } from './rules/catalog'
 import { BLANK_WEAPON, WeaponForm } from './WeaponForm'
 import { useCollection } from './data'
 import { at } from './campaign'
@@ -215,6 +217,7 @@ function Editor({ value, skills, groups, onSave, onCancel }: { value: Editing; s
   const [n, setN] = useState(value.npc)
   const [notes, setNotes] = useState(value.notes)
   const [weapon, setWeapon] = useState<{ at: number; w: Weapon } | null>(null)
+  const [picking, setPicking] = useState(false)
   const set = (p: Partial<Npc>) => setN({ ...n, ...p })
   const number = (label: string, key: 'soak' | 'wounds' | 'strain' | 'meleeDefense' | 'rangedDefense' | 'count', min = 0) =>
     <label>{label} <input type="number" min={min} value={n[key]} onChange={(e) => set({ [key]: Math.max(min, Math.floor(+e.target.value)) })} /></label>
@@ -245,7 +248,9 @@ function Editor({ value, skills, groups, onSave, onCancel }: { value: Editing; s
       {n.weapons.map((w, i) => <div key={i} className="row"><span>{w.name}</span><button onClick={() => setWeapon({ at: i, w })}>Edit</button><button onClick={() => { set({ weapons: n.weapons.filter((_, j) => j !== i) }); setWeapon(null) }}>Remove</button></div>)}
       {weapon ? <WeaponForm value={weapon.w} skills={skills} onChange={(w) => setWeapon({ ...weapon, w })} onCancel={() => setWeapon(null)}
         onSave={() => { const list = [...n.weapons]; list[weapon.at] = weapon.w; set({ weapons: list }); setWeapon(null) }} />
-        : <button onClick={() => setWeapon({ at: n.weapons.length, w: BLANK_WEAPON })}>Add weapon</button>}
+        : picking ? <WeaponCatalog skills={skills} onClose={() => setPicking(false)} onAdd={(w) => set({ weapons: [...n.weapons, toWeapon(w)] })}
+          onBlank={() => { setPicking(false); setWeapon({ at: n.weapons.length, w: BLANK_WEAPON }) }} />
+        : <button onClick={() => setPicking(true)}>Add weapon</button>}
       <h3>Talents and abilities</h3>
       {n.talents.map((t, i) => {
         const put = (p: Partial<typeof t>) => set({ talents: n.talents.map((x, j) => (j === i ? { ...x, ...p } : x)) })

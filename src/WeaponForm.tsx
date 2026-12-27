@@ -8,7 +8,7 @@ export function WeaponForm({ value: w, skills, onChange, onSave, onCancel }: { v
     <div className="form">
       <label>Name <input value={w.name} onChange={(e) => onChange({ ...w, name: e.target.value })} /></label>
       <label>Skill <select value={w.skill} onChange={(e) => onChange({ ...w, skill: e.target.value, addBrawn: ['MELEE', 'BRAWL'].includes(e.target.value) })}>
-        <option value="">Not set</option>{Object.entries(skills).filter(([, s]) => s.group === 'Combat').map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}</select></label>
+        <option value="">Not set</option>{Object.entries(skills).filter(([k, s]) => s.group === 'Combat' || k === w.skill).map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}</select></label>
       <label>Damage <input type="number" value={w.damage ?? ''} onChange={(e) => onChange({ ...w, damage: num(e.target.value) })} /></label>
       <label><input type="checkbox" checked={w.addBrawn} onChange={(e) => onChange({ ...w, addBrawn: e.target.checked })} /> Add Brawn</label>
       <label>Crit <input type="number" value={w.crit ?? ''} onChange={(e) => onChange({ ...w, crit: num(e.target.value) })} /></label>

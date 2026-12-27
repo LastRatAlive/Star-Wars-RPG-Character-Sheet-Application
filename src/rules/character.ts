@@ -26,6 +26,7 @@ export interface Weapon {
 export interface Gear {
   name: string; quantity: number; encumbrance: number; note: string
   worn: boolean; soak: number; defense: number // soak and defense count only while worn
+  link?: string // a page with its full rules
 }
 export interface Adjustment { stat: StatKey; amount: number; why: string }
 export type Request =

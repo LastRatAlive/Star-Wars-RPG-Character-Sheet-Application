@@ -13,6 +13,8 @@ import {
 import type { Die } from './rules/roller'
 import { useGameData, type SpecIndex } from './useCharacters'
 import { usePhone } from './usePhone'
+import { GearCatalog, RulesLink, WeaponCatalog } from './Catalog'
+import { addGear, toWeapon } from './rules/catalog'
 import { BLANK_WEAPON, WeaponForm } from './WeaponForm'
 
 type Tab = 'actions' | 'talents' | 'equipment' | 'background' | 'notes'
@@ -274,6 +276,7 @@ const BLANK_GEAR: Gear = { name: '', quantity: 1, encumbrance: 0, note: '', worn
 function Equipment({ id, sheet, data, limit, run }: { id: string; sheet: Sheet; data: GameData; limit: Derived; run: Run }) {
   const [weapon, setWeapon] = useState<{ at: number; w: Weapon } | null>(null)
   const [gear, setGear] = useState<{ at: number; g: Gear } | null>(null)
+  const [picking, setPicking] = useState<'weapon' | 'gear' | null>(null)
   const load = carried(sheet)
   const put = <T,>(list: T[], i: number, x: T) => (i < list.length ? list.map((y, j) => (j === i ? x : y)) : [...list, x])
   return (
@@ -284,10 +287,14 @@ function Equipment({ id, sheet, data, limit, run }: { id: string; sheet: Sheet; 
       {sheet.weapons.map((w, i) => <div key={i} className="row item"><span>{w.name}<small className="muted">{[data.skills[w.skill]?.name ?? 'No skill set', w.qualities].filter(Boolean).join(' · ')}</small></span>
         <span className="row tight"><button onClick={() => setWeapon({ at: i, w })}>Edit</button><button onClick={() => run(act.updateSheet(id, { weapons: sheet.weapons.filter((_, j) => j !== i) }))}>Remove</button></span></div>)}
       {weapon ? <WeaponForm value={weapon.w} skills={data.skills} onChange={(w) => setWeapon({ ...weapon, w })} onCancel={() => setWeapon(null)}
-        onSave={() => { run(act.updateSheet(id, { weapons: put(sheet.weapons, weapon.at, weapon.w) })); setWeapon(null) }} /> : <button onClick={() => setWeapon({ at: sheet.weapons.length, w: BLANK_WEAPON })}>Add weapon</button>}
+        onSave={() => { run(act.updateSheet(id, { weapons: put(sheet.weapons, weapon.at, weapon.w) })); setWeapon(null) }} /> : picking === 'weapon' ? <WeaponCatalog skills={data.skills} credits={sheet.credits} onClose={() => setPicking(null)}
+        onBlank={() => { setPicking(null); setWeapon({ at: sheet.weapons.length, w: BLANK_WEAPON }) }}
+        onAdd={(w) => run(act.updateSheet(id, { weapons: [...sheet.weapons, toWeapon(w)] }))}
+        onBuy={(w) => run(act.updateSheet(id, { weapons: [...sheet.weapons, toWeapon(w)], credits: sheet.credits - (w.price ?? 0) }))} />
+        : <button onClick={() => setPicking('weapon')}>Add weapon</button>}
 
       <h3>Armor and gear</h3>
-      {sheet.gear.map((g, i) => <div key={i} className="row item"><span>{g.name}{g.quantity !== 1 && ` ×${g.quantity}`}{(g.soak > 0 || g.defense > 0) && <em className={g.worn ? 'ok-text' : 'muted'}> {g.worn ? 'worn' : 'not worn'} · soak {g.soak} · defense {g.defense}</em>}<small className="muted">{g.note}</small></span>
+      {sheet.gear.map((g, i) => <div key={i} className="row item"><span>{g.name}{g.quantity !== 1 && ` ×${g.quantity}`}{(g.soak > 0 || g.defense > 0) && <em className={g.worn ? 'ok-text' : 'muted'}> {g.worn ? 'worn' : 'not worn'} · soak {g.soak} · defense {g.defense}</em>}<small className="muted">{g.note}<RulesLink href={g.link} /></small></span>
         <span className="row tight">{(g.soak > 0 || g.defense > 0) && <button onClick={() => run(act.updateSheet(id, { gear: put(sheet.gear, i, { ...g, worn: !g.worn }) }))}>{g.worn ? 'Take off' : 'Wear'}</button>}
           <button onClick={() => setGear({ at: i, g })}>Edit</button><button onClick={() => run(act.updateSheet(id, { gear: sheet.gear.filter((_, j) => j !== i) }))}>Remove</button></span></div>)}
       {gear ? <div className="form">
@@ -295,7 +302,11 @@ function Equipment({ id, sheet, data, limit, run }: { id: string; sheet: Sheet; 
         {([['quantity', 'Quantity'], ['encumbrance', 'Encumbrance'], ['soak', 'Soak'], ['defense', 'Defense']] as const).map(([k, l]) => <label key={k}>{l} <input type="number" min={0} value={gear.g[k]} onChange={(e) => setGear({ ...gear, g: { ...gear.g, [k]: +e.target.value } })} /></label>)}
         <label className="full">Notes <input value={gear.g.note} onChange={(e) => setGear({ ...gear, g: { ...gear.g, note: e.target.value } })} /></label>
         <span className="row"><button className="primary" disabled={!gear.g.name.trim()} onClick={() => { run(act.updateSheet(id, { gear: put(sheet.gear, gear.at, gear.g) })); setGear(null) }}>Save item</button><button onClick={() => setGear(null)}>Cancel</button></span>
-      </div> : <button onClick={() => setGear({ at: sheet.gear.length, g: BLANK_GEAR })}>Add item</button>}
+      </div> : picking === 'gear' ? <GearCatalog credits={sheet.credits} onClose={() => setPicking(null)}
+        onBlank={() => { setPicking(null); setGear({ at: sheet.gear.length, g: BLANK_GEAR }) }}
+        onAdd={(g) => run(act.updateSheet(id, { gear: addGear(sheet.gear, g) }))}
+        onBuy={(g) => run(act.updateSheet(id, { gear: addGear(sheet.gear, g), credits: sheet.credits - (g.price ?? 0) }))} />
+        : <button onClick={() => setPicking('gear')}>Add item</button>}
     </>
   )
 }

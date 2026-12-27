@@ -15,8 +15,8 @@ export const SOUNDS: Record<string, string> = {
 
 export function weaponSound(w: Pick<Weapon, 'name' | 'skill'>): string {
   if (/grenade|detonator|explosive|mine\b/i.test(w.name)) return 'explosion'
-  // Skill codes as the character data spells them.
-  const bySkill: Record<string, string> = { RANGLT: 'blaster', RANGHVY: 'blaster', GUNN: 'heavy-weapon', LTSABER: 'lightsaber' }
+  // Skill codes as the character data spells them. Weapons set off with Mechanics are charges and mines.
+  const bySkill: Record<string, string> = { RANGLT: 'blaster', RANGHVY: 'blaster', GUNN: 'heavy-weapon', LTSABER: 'lightsaber', MECH: 'explosion' }
   return bySkill[w.skill] ?? 'melee'
 }
 

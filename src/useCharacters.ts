@@ -51,6 +51,9 @@ export function useGameData(sheet: Sheet | undefined) {
   return { ...state, error }
 }
 
+// Weapons or gear to pick from, read when someone first opens the list.
+export const loadCatalog = <T,>(part: 'weapons' | 'gear') => load<{ list: T[] }>(`catalog-${part}`).then((d) => d.list)
+
 export function useSkills() {
   const [skills, setSkills] = useState<Record<string, SkillInfo> | undefined>(undefined)
   const [error, setError] = useState('')
