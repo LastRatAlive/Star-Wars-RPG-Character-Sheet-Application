@@ -158,7 +158,7 @@ function Requests({ id, sheet, isGM, who, run }: { id: string; sheet: Sheet; isG
   return (
     <div className="requests"><h3>Waiting for the GM</h3>{list.map((r) => {
       const { item, problem } = requested(sheet.obligations ?? [], r)
-      return <div key={r.id} className="row item wrap"><span>{r.item ? <>{item.name} <b>{item.value} → {r.value}</b></> : <>New: {r.name} <b>{r.value}</b></>}{problem && <em className="bad-text"> {problem}</em>}{r.why && <small className="muted">{r.why}</small>}</span>
+      return <div key={r.id} className="row item wrap"><span>{r.item ? <>{item.name !== r.name && `${item.name} → `}{r.name} <b>{item.value !== r.value && `${item.value} → `}{r.value}</b></> : <>New: {r.name} <b>{r.value}</b></>}{problem && <em className="bad-text"> {problem}</em>}{r.why && <small className="muted">{r.why}</small>}</span>
         <span className="row tight">{isGM && <button className="primary" disabled={!!problem} onClick={() => run(act.approveObligation(who, id, r.id))}>Approve</button>}
           <button onClick={() => run(act.dropObligationRequest(id, r.id))}>{isGM ? 'Decline' : 'Cancel'}</button></span></div>
     })}</div>
@@ -167,21 +167,22 @@ function Requests({ id, sheet, isGM, who, run }: { id: string; sheet: Sheet; isG
 
 function AskForm({ list, onAsk, onCancel }: { list: Obligation[]; onAsk: (r: ObligationRequest) => void; onCancel: () => void }) {
   const [item, setItem] = useState(list[0]?.id ?? '')
-  const [name, setName] = useState('')
-  const [value, setValue] = useState('5')
+  const [name, setName] = useState(list[0]?.name ?? '')
+  const [value, setValue] = useState(String(list[0]?.value ?? 5))
+  const pick = (id: string) => { const o = list.find((x) => x.id === id); setItem(id); setName(o?.name ?? ''); setValue(String(o?.value ?? 5)) }
   const [why, setWhy] = useState('')
   const [names, setNames] = useState<string[]>([])
   useEffect(() => { loadDriveNames().then((n) => setNames(n.obligation ?? [])).catch(() => {}) }, [])
-  const r: ObligationRequest = { id: newId(), item, name: list.find((o) => o.id === item)?.name ?? name.trim(), value: Math.round(Number(value)), why: why.trim() }
+  const r: ObligationRequest = { id: newId(), item, name: name.trim(), value: Math.round(Number(value)), why: why.trim() }
   const problem = value === '' ? 'Enter a value' : requested(list, r).problem
   return (
     <div className="form">
-      <label className="full">Obligation <select value={item} onChange={(e) => setItem(e.target.value)}>{list.map((o) => <option key={o.id} value={o.id}>{o.name}, now {o.value}</option>)}<option value="">A new one</option></select></label>
-      {!item && <><label className="full">Name <input value={name} list="obligation-names" placeholder="Pick a suggestion or type your own" onChange={(e) => setName(e.target.value)} /></label>
-        <datalist id="obligation-names">{names.map((n) => <option key={n} value={n} />)}</datalist></>}
-      <label>New value <input type="number" min={0} value={value} onChange={(e) => setValue(e.target.value)} /></label>
+      <label className="full">Obligation <select value={item} onChange={(e) => pick(e.target.value)}>{list.map((o) => <option key={o.id} value={o.id}>{o.name}, now {o.value}</option>)}<option value="">A new one</option></select></label>
+      <label className="full">Name <input value={name} list="obligation-names" placeholder="Pick a suggestion or type your own" onChange={(e) => setName(e.target.value)} /></label>
+        <datalist id="obligation-names">{names.map((n) => <option key={n} value={n} />)}</datalist>
+      <label>Value <input type="number" min={0} value={value} onChange={(e) => setValue(e.target.value)} /></label>
       <label className="full">{item ? 'What happened' : 'The story behind it'} <textarea rows={3} value={why} placeholder={item ? 'Paid the Hutts 2,000 credits' : ''} onChange={(e) => setWhy(e.target.value)} /></label>
-      <small className="muted full">{problem || (item && r.value === 0 ? '0 means it is fully paid off.' : 'The GM approves this before anything changes.')}</small>
+      <small className="muted full">{(problem.startsWith("It's already") ? 'Change the name or the value.' : problem) || (item && r.value === 0 ? '0 means it is fully paid off.' : 'The GM approves this before anything changes.')}</small>
       <span className="row"><button className="primary" disabled={!!problem || !r.name || !r.why} onClick={() => onAsk(r)}>Ask the GM</button><button onClick={onCancel}>Cancel</button></span>
     </div>
   )

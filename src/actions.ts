@@ -421,8 +421,8 @@ export async function approveObligation(who: string, id: string, request: string
     if (!r) throw new Error('That request is gone')
     const { item, problem } = requested(s.obligations ?? [], r)
     if (problem) throw new Error(problem)
-    const done = setValue(s.obligations ?? [], s.obligationLog ?? [], item, r.value, r.why, Date.now(), {})
-    what = `${item.name} obligation ${item.value} → ${r.value}`
+    const done = setValue(s.obligations ?? [], s.obligationLog ?? [], { ...item, name: r.name }, r.value, r.why, Date.now(), {})
+    what = `${r.name} obligation ${item.value} → ${r.value}`
     return { sheets: { [id]: {
       obligations: done.list, obligationLog: done.log, obligationRequests: waiting.filter((x) => x.id !== request),
       ...(r.item ? {} : { obligationNotes: { ...s.obligationNotes, [item.id]: r.why } }), // a new one starts with the player's story

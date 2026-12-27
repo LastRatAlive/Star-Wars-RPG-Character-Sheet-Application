@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { derive, type Sheet } from './character'
-import { requested, effect, isD100, isDouble, isLocked, partyTotal, resolve, setValue, table, type SecretObligation } from './obligation'
+import { type ObligationChange, requested, effect, isD100, isDouble, isLocked, partyTotal, resolve, setValue, table, type SecretObligation } from './obligation'
 
 const party = {
   ann: { obligations: [{ id: '1', name: 'Debt', value: 10 }] },
@@ -54,6 +54,10 @@ describe('requests', () => {
     expect(requested(list, ask)).toEqual({ item: list[0], problem: '' })
     expect(requested(list, { ...ask, item: '', name: 'Bounty' })).toEqual({ item: { id: 'r', name: 'Bounty', value: 0 }, problem: '' })
   })
+  it('allows a new name at the same value', () => {
+    expect(requested(list, { ...ask, name: 'Betrayal', value: 10 }).problem).toBe('')
+    expect(requested(list, { ...ask, name: ' ' }).problem).toMatch(/name/)
+  })
   it('explains one that no longer fits', () => {
     expect(requested(list, { ...ask, item: 'x' }).problem).toMatch(/gone/)
     expect(requested(list, { ...ask, item: '', id: '2' }).problem).toMatch(/already on the sheet/)
@@ -61,6 +65,12 @@ describe('requests', () => {
     expect(requested(list, { ...ask, value: -5 }).problem).toMatch(/usable/)
     expect(requested(list, { ...ask, item: '', value: 0 }).problem).toMatch(/already 0/)
   })
+})
+
+it('keeps the old name in the history of a rename', () => {
+  const item = party.bo.obligations[0]
+  const log: ObligationChange[] = []
+  expect(setValue([item], log, { ...item, name: 'Betrayal' }, 10, '', 1, {}).log[0].name).toBe('Family → Betrayal')
 })
 
 describe('changing a value', () => {

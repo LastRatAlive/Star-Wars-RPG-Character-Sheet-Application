@@ -3,7 +3,7 @@
 export interface Obligation { id: string; name: string; value: number }
 export interface SecretObligation extends Obligation { character: string; note: string } // only the GM knows of it
 export interface ObligationChange { at: number; name: string; from: number; to: number; why: string }
-// What a player asks the GM for: a new value for one of theirs (item is its id), or a new one (item is '').
+// What a player asks the GM for: a new name or value for one of theirs (item is its id), or a new one (item is '').
 export interface ObligationRequest { id: string; item: string; name: string; value: number; why: string }
 export interface ObligationNow { strain: number; mine: boolean; name: string } // this session's effect on one character
 export interface ObligationRoll { roll: number; double: boolean; hit: { character: string; name: string; secret: boolean } | null; shared: boolean }
@@ -47,7 +47,7 @@ export function effect(r: ObligationRoll, character: string): ObligationNow | nu
 export function requested(list: Obligation[], r: ObligationRequest): { item: Obligation; problem: string } {
   const item = r.item ? list.find((o) => o.id === r.item) : { id: r.id, name: r.name, value: 0 }
   // A new one may not reuse an existing ID, or approving it would replace that obligation.
-  const problem = !item ? 'That obligation is gone' : !r.item && list.some((o) => o.id === r.id) ? 'That one is already on the sheet' : !Number.isInteger(r.value) || r.value < 0 ? "That isn't a usable value" : item.value === r.value ? `It's already ${r.value}` : ''
+  const problem = !item ? 'That obligation is gone' : !r.item && list.some((o) => o.id === r.id) ? 'That one is already on the sheet' : !Number.isInteger(r.value) || r.value < 0 ? "That isn't a usable value" : !r.name.trim() ? 'Give it a name' : item.value === r.value && (item.name === r.name || r.value === 0) ? `It's already ${r.value}` : ''
   return { item: item ?? { id: r.item, name: r.name, value: 0 }, problem }
 }
 
@@ -55,8 +55,10 @@ const HISTORY = 100
 // Changes one obligation and notes it in the history. At 0 it's paid off and leaves the list.
 export function setValue<T extends Obligation, H extends ObligationChange>(list: T[], log: H[], item: T, value: number, why: string, at: number, more: Omit<H, keyof ObligationChange>): { list: T[]; log: H[] } {
   const to = Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0
-  const from = list.find((o) => o.id === item.id)?.value ?? 0
+  const old = list.find((o) => o.id === item.id)
+  const from = old?.value ?? 0
+  const name = old && old.name !== item.name ? `${old.name} → ${item.name}` : item.name
   const next = { ...item, value: to }
   const rest = list.some((o) => o.id === item.id) ? list.map((o) => (o.id === item.id ? next : o)) : [...list, next]
-  return { list: rest.filter((o) => o.value > 0), log: [{ at, name: item.name, from, to, why: why.trim(), ...more } as H, ...log].slice(0, HISTORY) }
+  return { list: rest.filter((o) => o.value > 0), log: [{ at, name, from, to, why: why.trim(), ...more } as H, ...log].slice(0, HISTORY) }
 }
