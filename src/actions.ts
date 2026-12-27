@@ -207,3 +207,57 @@ export async function downloadBackup(campaignName: string) {
   a.click()
   URL.revokeObjectURL(a.href)
 }
+
+// Character sheets. A player may change only the fields the access rules allow; ranks,
+// talents and XP go through a request that the GM approves.
+type SheetT = import('./rules/character').Sheet
+type RequestT = import('./rules/character').Request
+export type OwnFields = Partial<Pick<SheetT, 'wounds' | 'strain' | 'crits' | 'credits' | 'weapons' | 'gear' | 'background'>>
+const sheetRef = (id: string) => doc(db, at(`sheets/${id}`))
+
+export const updateSheet = (id: string, fields: OwnFields) => updateDoc(sheetRef(id), fields)
+export const updateBio = (id: string, fields: { appearance?: string; background?: string }) => updateDoc(doc(db, at(`characters/${id}`)), fields)
+export const saveNotes = (id: string, text: string) => setDoc(doc(db, at(`notes/${id}`)), { text })
+
+// Wounds and strain move inside a transaction, so quick clicks all count.
+export const bump = (id: string, field: 'wounds' | 'strain', delta: number) =>
+  runTransaction(db, async (tx) => {
+    const s = (await tx.get(sheetRef(id))).data() as SheetT
+    tx.update(sheetRef(id), { [field]: Math.max(0, s[field] + delta) })
+  })
+
+async function changeRequests(id: string, fn: (r: RequestT[]) => RequestT[]) {
+  await runTransaction(db, async (tx) => {
+    const s = (await tx.get(sheetRef(id))).data() as SheetT
+    tx.update(sheetRef(id), { requests: fn(s.requests) })
+  })
+}
+export const addRequest = (id: string, r: RequestT) => changeRequests(id, (list) => [...list, r])
+export const dropRequest = (id: string, requestId: string) => changeRequests(id, (list) => list.filter((r) => r.id !== requestId))
+
+export async function approveRequest(who: string, id: string, requestId: string, what: string, data: import('./rules/character').GameData) {
+  const { applyRequest } = await import('./rules/character')
+  let cost = 0
+  const added = await runTransaction(db, async (tx) => {
+    const s = (await tx.get(sheetRef(id))).data() as SheetT
+    const r = s.requests.find((x) => x.id === requestId)
+    if (!r) throw new Error('That request is gone')
+    const done = applyRequest(s, r, data)
+    cost = done.cost
+    tx.set(sheetRef(id), done.sheet)
+    if (r.kind === 'spec') tx.update(doc(db, at(`characters/${id}`)), { specs: done.sheet.specs.map((x) => data.specs[x.key]?.name ?? x.key) })
+    return done.sheet
+  })
+  await log(who, `${id}: approved ${what} for ${cost} XP (${added.xpAvailable} left)`)
+}
+
+export async function awardXp(who: string, id: string, amount: number) {
+  await runTransaction(db, async (tx) => {
+    const s = (await tx.get(sheetRef(id))).data() as SheetT
+    tx.update(sheetRef(id), { xpTotal: s.xpTotal + amount, xpAvailable: s.xpAvailable + amount })
+  })
+  await log(who, `${id}: ${amount} XP awarded`)
+}
+
+export const assignPlayer = (who: string, id: string, email: string) =>
+  updateDoc(sheetRef(id), { owner: email }).then(() => log(who, `${id}: sheet ${email ? 'given to a player' : 'unassigned'}`))

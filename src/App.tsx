@@ -1,6 +1,7 @@
 import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signOut, type User } from 'firebase/auth'
 import { useEffect, useState } from 'react'
 import { BridgeBoard } from './BridgeBoard'
+import { Characters } from './Characters'
 import { GMPanel } from './GMPanel'
 import { Logistics } from './Logistics'
 import { Threads } from './Threads'
@@ -10,7 +11,7 @@ import { useCollection, useDoc, useSyncing } from './data'
 import { at, campaignPath } from './campaign'
 import { auth, db, google, useEmulators } from './firebase'
 import { collection, onSnapshot, query, where } from 'firebase/firestore'
-import type { Campaign, Captive, Craft, CrewMember, Department, Logistics as LogisticsData, Member, Pick, Ship, StationId, Thread } from './model'
+import type { Bio, Campaign, Captive, Craft, CrewMember, Department, Logistics as LogisticsData, Member, Pick, Ship, StationId, Thread } from './model'
 import type { CargoItem } from './rules/logistics'
 import './App.css'
 
@@ -45,6 +46,7 @@ function Console({ user }: { user: User }) {
   const isGM = member?.role === 'gm'
   const threads = useThreads(isGM, ok)
   const picks = useCollection<Pick>(at('picks'), ok)
+  const bios = useCollection<Bio>(at('characters'), ok)
   const members = useCollection<Member>(at('members'), ok && isGM)
   const syncing = useSyncing(campaignPath, ok)
   const message = useDoc<{ text: string }>(at(`messages/${email || '_'}`), ok && member?.role === 'player')
@@ -52,7 +54,7 @@ function Console({ user }: { user: User }) {
   const [view, setView] = useHashView()
   const [gmStation, setGmStation] = useState<StationId>('gunnery')
 
-  const views: View[] = [...(shipOn ? ['bridge', 'station', 'roster', 'logistics'] as View[] : []), 'threads', ...(isGM && shipOn ? ['gm'] as View[] : [])]
+  const views: View[] = [...(shipOn ? ['bridge', 'station', 'roster', 'logistics'] as View[] : []), 'characters', 'threads', ...(isGM && shipOn ? ['gm'] as View[] : [])]
   const current: View = views.includes(view) ? view : views[0]
 
   if (member === undefined) return <Splash>Checking clearance…</Splash>
@@ -83,6 +85,7 @@ function Console({ user }: { user: User }) {
       {message?.text && <div className="gm-message"><b>Message from the GM:</b> {message.text}</div>}
       {campaign === undefined ? <p className="loading">Loading campaign…</p>
         : current === 'threads' ? <Threads threads={threads ?? {}} picks={picks ?? {}} members={members} email={email} isGM={isGM} who={member.name} />
+        : current === 'characters' ? <Characters bios={bios} members={members} email={email} isGM={isGM} who={member.name} />
         : !shipOn ? <p className="loading">This campaign has no ship module switched on.</p>
         : current === 'logistics' ? <Logistics logistics={logistics} cargo={cargo ?? {}} captives={captives ?? {}} isGM={isGM} who={member.name} />
         : !(ship && departments && crew && craft) ? <p className="loading">{ship === null ? 'No ship data yet.' : 'Loading ship status…'}</p>
@@ -111,8 +114,8 @@ function TestLogins() {
   )
 }
 
-type View = 'bridge' | 'station' | 'roster' | 'logistics' | 'threads' | 'gm'
-const VIEW_LABEL: Record<View, string> = { bridge: 'Bridge', station: 'My station', roster: 'Crew roster', logistics: 'Logistics & brig', threads: 'Downtime threads', gm: 'GM control' }
+type View = 'bridge' | 'station' | 'roster' | 'logistics' | 'characters' | 'threads' | 'gm'
+const VIEW_LABEL: Record<View, string> = { bridge: 'Bridge', station: 'My station', roster: 'Crew roster', logistics: 'Logistics & brig', characters: 'Characters', threads: 'Downtime threads', gm: 'GM control' }
 const ALL_VIEWS = Object.keys(VIEW_LABEL)
 
 // Players may only read OPEN and RESOLVED threads, so they ask for just those;

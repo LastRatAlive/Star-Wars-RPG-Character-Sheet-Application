@@ -1,0 +1,54 @@
+import { useState } from 'react'
+import * as act from './actions'
+import { CharacterSheet } from './CharacterSheet'
+import type { Bio, Member } from './model'
+import { useSheets } from './useCharacters'
+
+// The party: a public card for each character. A player can open only their own full sheet.
+export function Characters({ bios, members, email, isGM, who }: {
+  bios: Record<string, Bio> | undefined; members: Record<string, Member> | undefined; email: string; isGM: boolean; who: string
+}) {
+  const sheets = useSheets(isGM, email)
+  const [open, setOpen] = useState<string | null | undefined>(undefined)
+  if (!bios || !sheets) return <p className="loading">Loading characters…</p>
+  const mine = Object.keys(sheets)
+  // A player with one character lands on it; everyone else starts at the party.
+  const current = open === undefined ? (!isGM && mine.length === 1 ? mine[0] : null) : open
+
+  if (current && sheets[current] && bios[current]) return (
+    <CharacterSheet key={current} id={current} bio={bios[current]} sheet={sheets[current]} members={members} isGM={isGM} who={who} onBack={() => setOpen(null)} />
+  )
+  const list = Object.entries(bios).sort(([, a], [, b]) => a.order - b.order)
+  return (
+    <div className="party">
+      {list.length === 0 && <p className="loading">No characters yet.</p>}
+      {list.map(([id, b]) => (
+        <section key={id} className="panel bio-card">
+          <div className="portrait" aria-hidden>{b.name.split(/[\s-]/).map((w) => w[0]).join('').slice(0, 2)}</div>
+          <div className="bio-main">
+            <b>{b.name}</b> <span className="muted">{b.rank}</span>
+            <div className="muted">{b.species} · {b.career} · {b.specs.join(', ')}</div>
+            {b.appearance && <p>{b.appearance}</p>}
+            {b.background && <p>{b.background}</p>}
+            <div className="row wrap">
+              {sheets[id] && <button className="primary" onClick={() => setOpen(id)}>Open sheet</button>}
+              {isGM && sheets[id] && sheets[id].requests.length > 0 && <em className="warn-text">{sheets[id].requests.length} XP request{sheets[id].requests.length > 1 ? 's' : ''}</em>}
+              {isGM && sheets[id] && !sheets[id].owner && <em className="muted">No player assigned</em>}
+            </div>
+          </div>
+        </section>
+      ))}
+    </div>
+  )
+}
+
+export function OwnerSelect({ id, owner, members, who, run }: { id: string; owner: string; members: Record<string, Member> | undefined; who: string; run: (p: Promise<unknown>) => void }) {
+  const players = Object.entries(members ?? {}).filter(([, m]) => m.role === 'player')
+  return (
+    <label>Player <select value={owner} onChange={(e) => run(act.assignPlayer(who, id, e.target.value))}>
+      <option value="">Nobody yet</option>
+      {players.map(([e, m]) => <option key={e} value={e}>{m.name}</option>)}
+      {owner && !players.some(([e]) => e === owner) && <option value={owner}>{owner}</option>}
+    </select></label>
+  )
+}

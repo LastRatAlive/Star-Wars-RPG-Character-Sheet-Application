@@ -50,7 +50,7 @@ describe('dice', () => {
   })
 
   it('builds the same /oldroll text as the sheets', () => {
-    expect(oldroll('Cearig Mod', 'Perception', 2, 1)).toBe('/oldroll input: yg text: Cearig Mod rolls Perception')
+    expect(oldroll('Sample Pilot', 'Perception', 2, 1)).toBe('/oldroll input: yg text: Sample Pilot rolls Perception')
     expect(oldroll('Marines', 'Ranged (Heavy)', 3, 0, { setback: 1 })).toBe('/oldroll input: gggs text: Marines rolls Ranged (Heavy)')
   })
 

@@ -103,6 +103,37 @@ service cloud.firestore {
         allow write: if isGM() || (isMember() && memberEmail == email());
       }
 
+      // Character bios: everyone in the campaign can read them. The player may change only
+      // the public background and appearance on their own.
+      match /characters/{id} {
+        allow read: if isMember();
+        allow write: if isGM();
+        allow update: if isMember() && ownsSheet(id) && changesOnly(['background', 'appearance']);
+      }
+      function ownsSheet(id) {
+        return get(/databases/$(database)/documents/campaigns/$(campaign)/sheets/$(id)).data.owner == email();
+      }
+
+      // Full sheets: only the player and the GM. The player keeps wounds, gear and notes up
+      // to date and may ask to spend XP; ranks, talents, XP and characteristics change only
+      // when the GM approves.
+      match /sheets/{id} {
+        allow read: if isGM() || (isMember() && resource.data.owner == email());
+        allow write: if isGM();
+        allow update: if isMember() && resource.data.owner == email()
+          && changesOnly(['wounds', 'strain', 'crits', 'credits', 'weapons', 'gear', 'background', 'requests']);
+      }
+      match /notes/{id} {
+        allow read: if isGM() || (isMember() && ownsSheet(id));
+        allow write: if isMember() && ownsSheet(id);
+      }
+
+      // Rules reference: skills, careers and talent trees.
+      match /gamedata/{id} {
+        allow read: if isMember();
+        allow write: if isGM();
+      }
+
       // GM secrets, drill backups and the change log. Never sent to players.
       match /gm/{path=**} {
         allow read, write: if isGM();

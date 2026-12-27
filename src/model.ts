@@ -161,3 +161,9 @@ export interface Thread {
 }
 
 export interface Pick { thread: string; approach: string; name: string; at?: unknown }
+
+// The public part of a character: everyone in the campaign can read it.
+export interface Bio {
+  name: string; rank: string; species: string; career: string; specs: string[]
+  appearance: string; background: string; order: number
+}

@@ -2,7 +2,7 @@
 //   npm run test:rules
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing'
 import { readFileSync } from 'node:fs'
-import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore'
+import { collection, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from 'firebase/firestore'
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest'
 
 let env: RulesTestEnvironment
@@ -48,6 +48,11 @@ beforeEach(async () => {
     await setDoc(doc(db, C, 'messages', ENGINEER), { text: 'Hi Lucien' })
     await setDoc(doc(db, C, 'log', 'one'), { what: 'hit' })
     await setDoc(doc(db, C, 'logistics', 'state'), { fuel: 95 })
+    await setDoc(doc(db, C, 'characters', 'gunner'), { name: 'Gunner', background: '' })
+    await setDoc(doc(db, C, 'sheets', 'gunner'), { owner: MATT, wounds: 0, xpAvailable: 10, skills: {}, requests: [] })
+    await setDoc(doc(db, C, 'sheets', 'unclaimed'), { owner: '', wounds: 0 })
+    await setDoc(doc(db, C, 'notes', 'gunner'), { text: 'private' })
+    await setDoc(doc(db, C, 'gamedata', 'skills'), { list: {} })
     await setDoc(doc(db, C, 'captives', 'prisoner'), { name: 'Sample prisoner' })
   })
 })
@@ -135,6 +140,47 @@ describe('logistics, captives and downtime picks', () => {
   })
   it('stops players changing thread progress', async () => {
     await assertFails(updateDoc(doc(as(MATT), C, 'threads', 'open'), { filled: 3 }))
+  })
+})
+
+describe('character sheets', () => {
+  it('shows bios to everyone in the campaign, and to nobody else', async () => {
+    await assertSucceeds(getDoc(doc(as(ENGINEER), C, 'characters', 'gunner')))
+    await assertFails(getDoc(doc(as(STRANGER), C, 'characters', 'gunner')))
+  })
+  it('shows a full sheet and its notes only to its player and the GM', async () => {
+    for (const part of ['sheets', 'notes']) {
+      await assertSucceeds(getDoc(doc(as(MATT), C, part, 'gunner')))
+      await assertSucceeds(getDoc(doc(as(GM), C, part, 'gunner')))
+      await assertFails(getDoc(doc(as(ENGINEER), C, part, 'gunner')))
+    }
+    await assertFails(getDoc(doc(as(MATT), C, 'sheets', 'unclaimed')))
+  })
+  it('lets a player list only their own sheets', async () => {
+    await assertSucceeds(getDocs(query(collection(as(MATT), C, 'sheets'), where('owner', '==', MATT))))
+    await assertFails(getDocs(collection(as(MATT), C, 'sheets')))
+    await assertFails(getDocs(query(collection(as(ENGINEER), C, 'sheets'), where('owner', '==', MATT))))
+    await assertSucceeds(getDocs(collection(as(GM), C, 'sheets')))
+  })
+  it('lets a player track wounds and ask for XP purchases, but not grant them', async () => {
+    const mine = doc(as(MATT), C, 'sheets', 'gunner')
+    await assertSucceeds(updateDoc(mine, { wounds: 3, requests: [{ id: 'a', kind: 'skill', skill: 'GUNN' }] }))
+    await assertFails(updateDoc(mine, { xpAvailable: 500 }))
+    await assertFails(updateDoc(mine, { 'skills.GUNN': 5 }))
+    await assertFails(updateDoc(mine, { owner: ENGINEER }))
+    await assertFails(updateDoc(doc(as(ENGINEER), C, 'sheets', 'gunner'), { wounds: 9 }))
+    await assertSucceeds(updateDoc(doc(as(GM), C, 'sheets', 'gunner'), { xpAvailable: 5 }))
+  })
+  it('lets a player write only the public parts of their own bio', async () => {
+    await assertSucceeds(updateDoc(doc(as(MATT), C, 'characters', 'gunner'), { background: 'A quiet one' }))
+    await assertFails(updateDoc(doc(as(MATT), C, 'characters', 'gunner'), { name: 'Admiral' }))
+    await assertFails(updateDoc(doc(as(ENGINEER), C, 'characters', 'gunner'), { background: 'Forged' }))
+  })
+  it('keeps notes writable by the player alone, and game data by the GM alone', async () => {
+    await assertSucceeds(setDoc(doc(as(MATT), C, 'notes', 'gunner'), { text: 'new' }))
+    await assertFails(setDoc(doc(as(GM), C, 'notes', 'gunner'), { text: 'edited' }))
+    await assertSucceeds(getDoc(doc(as(MATT), C, 'gamedata', 'skills')))
+    await assertFails(setDoc(doc(as(MATT), C, 'gamedata', 'skills'), { list: {} }))
   })
 })
 
