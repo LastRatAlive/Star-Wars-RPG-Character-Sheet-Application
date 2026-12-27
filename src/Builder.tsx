@@ -292,7 +292,7 @@ function SpendXp({ d, change, rules, built, index }: StepProps) {
         const spec = data.specs[key]
         const bought = built.sheet.specs.find((s) => s.key === key)?.bought ?? []
         return <div key={key}><h3>{spec.name} talents{key !== d.spec && <> <button onClick={() => change((x) => dropSpec(x, key))}>Remove specialization</button></>}</h3>
-          <TalentTree spec={spec} cell={(i) => {
+          <TalentTree cells={spec.cells} cell={(i) => {
             if (bought.includes(i)) return { look: 'bought', can: !!withoutTalent(d, key, i, rules), title: 'Bought. Pick it again to take it back, unless another talent depends on it' }
             const p = talentPrice(built.sheet, key, i, data)
             const later = spec.cells[i].key === DEDICATION

@@ -1,15 +1,24 @@
-import type { SpecInfo } from './rules/character'
+import type { ReactNode } from 'react'
+import type { TalentCell } from './rules/character'
 
-// A specialization's talents, five rows of four, joined by lines. Without `cell` it's only for reading.
-export function TalentTree({ spec, cell, onPick }: { spec: SpecInfo; cell?: (i: number) => { look: 'bought' | 'waiting' | 'open' | ''; can: boolean; title: string }; onPick?: (i: number) => void }) {
+export interface CellState { look: 'bought' | 'waiting' | 'open' | ''; can: boolean; title: string }
+
+// A specialization's talents, rows of four, joined by lines. Without `cell` it's only for reading.
+export function TalentTree({ cells, cell, onPick, top }: {
+  cells: TalentCell[]; cell?: (i: number) => CellState; onPick?: (i: number) => void
+  top?: { node: ReactNode; joins: number[] } // a full-width box above, and the columns joined to it
+}) {
   const linked = (i: number, side: 'right' | 'down') => side === 'right'
-    ? i % 4 < 3 && (spec.cells[i].links.includes('right') || spec.cells[i + 1].links.includes('left'))
-    : i < 16 && (spec.cells[i].links.includes('down') || spec.cells[i + 4].links.includes('up'))
+    ? i % 4 < 3 && (cells[i].links.includes('right') || cells[i + 1].links.includes('left'))
+    : i + 4 < cells.length && (cells[i].links.includes('down') || cells[i + 4].links.includes('up'))
   return (
     <div className="tree-wrap"><div className="tree">
-      {spec.cells.map((c, i) => {
+      {top?.node}
+      {cells.map((c, i) => {
         const lines = `${linked(i, 'right') ? 'to-right' : ''} ${linked(i, 'down') ? 'to-down' : ''}`
+        const up = i < 4 && top?.joins.includes(i) && <i className="to-top" />
         const inside = <>
+          {up}
           <span className="node-head"><b>{c.name}</b><span>{c.cost}</span></span>
           <em className="muted">{c.type}{c.ranked && ' · ranked'}</em><span className="node-text">{c.text}</span>
         </>

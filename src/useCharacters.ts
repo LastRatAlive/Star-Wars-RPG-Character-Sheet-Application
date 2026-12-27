@@ -7,6 +7,7 @@ import type { CareerInfo, GameData, Sheet, SkillInfo, SpecInfo } from './rules/c
 import type { CreationInfo, Draft, SpeciesInfo } from './rules/creation'
 import type { DriveKind } from './rules/drives'
 import type { Note } from './rules/notes'
+import type { SignatureInfo } from './rules/signature'
 import type { Npc, NpcTemplate } from './rules/npc'
 
 // A character being made. Submitted ones wait for the GM, who adds them to the party.
@@ -35,6 +36,9 @@ function load<T>(id: string): Promise<T> {
   return loaded.get(id) as Promise<T>
 }
 
+// A campaign that hasn't loaded these yet simply has none.
+const loadSignatures = () => load<{ list: Record<string, SignatureInfo> }>('signatures').then((d) => d.list, (e) => { if (/is missing/.test(e.message)) return {}; throw e })
+
 export const loadSpec = (key: string) => load<SpecInfo>(`spec-${key}`)
 
 export type SpecIndex = Record<string, { name: string; universal: boolean }>
@@ -43,17 +47,17 @@ export type SpecIndex = Record<string, { name: string; universal: boolean }>
 export function useGameData(sheet: Sheet | undefined) {
   const [state, setState] = useState<{ data: GameData; index: SpecIndex } | undefined>(undefined)
   const [error, setError] = useState('')
-  const need = sheet ? [...new Set([...sheet.specs.map((s) => s.key), ...sheet.requests.flatMap((r) => (r.kind === 'skill' ? [] : [r.spec]))])].sort().join(' ') : ''
+  const need = sheet ? [...new Set([...sheet.specs.map((s) => s.key), ...sheet.requests.flatMap((r) => ('spec' in r ? [r.spec] : []))])].sort().join(' ') : ''
   const ready = !!sheet
   useEffect(() => {
     if (!ready) return
     let live = true
     const keys = need ? need.split(' ') : []
     Promise.all([
-      load<{ list: Record<string, SkillInfo> }>('skills'), load<{ list: Record<string, CareerInfo> }>('careers'), load<{ list: SpecIndex }>('specs'),
+      load<{ list: Record<string, SkillInfo> }>('skills'), load<{ list: Record<string, CareerInfo> }>('careers'), load<{ list: SpecIndex }>('specs'), loadSignatures(),
       Promise.all(keys.map(loadSpec)),
-    ]).then(([skills, careers, specs, trees]) => {
-      if (live) setState({ data: { skills: skills.list, careers: careers.list, specs: Object.fromEntries(keys.map((k, i) => [k, trees[i]])) }, index: specs.list })
+    ]).then(([skills, careers, specs, signatures, trees]) => {
+      if (live) setState({ data: { skills: skills.list, careers: careers.list, signatures, specs: Object.fromEntries(keys.map((k, i) => [k, trees[i]])) }, index: specs.list })
     }).catch((e) => live && setError(e.message))
     return () => { live = false }
   }, [need, ready])

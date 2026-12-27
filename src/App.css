@@ -293,3 +293,5 @@ html:has(.sheet-up[open]) { overflow: hidden; }
 .about-note { margin-top: 0.6rem; } .about-note textarea { width: 100%; }
 .app > .notes-page { padding: 1rem; } .app.phone > .notes-page { padding: 0.7rem; } .notes-page h2 { align-items: center; }
 .node.read { color: var(--text); border: 1px solid var(--line); border-radius: 4px; } .app:not(.phone) .sheet-up.wide { width: min(60rem, 94vw); }
+.node.signature { grid-column: 1 / -1; } .node.read.bought { border-color: var(--ok); } .to-top { position: absolute; bottom: 100%; left: 50%; height: 19px; width: 2px; background: var(--muted); }
+.app.phone .signature > span { position: sticky; left: 0.6rem; width: calc(100vw - 5.5rem); }

@@ -1,3 +1,4 @@
+import { type OwnedSignature, type SignatureInfo, signaturePrice, upgradePrice } from './signature'
 import type { Drive } from './drives'
 import type { Obligation, ObligationChange, ObligationNow, ObligationRequest } from './obligation'
 import { dicePool } from './dice'
@@ -35,6 +36,8 @@ export type Request =
   | { id: string; kind: 'skill'; skill: string }
   | { id: string; kind: 'talent'; spec: string; cell: number; char?: CharKey } // char: what Dedication raises
   | { id: string; kind: 'spec'; spec: string }
+  | { id: string; kind: 'signature'; ability: string; spec: string } // spec: the tree it attaches to
+  | { id: string; kind: 'upgrade'; ability: string; cell: number }
 
 export interface Sheet {
   owner: string // the player's email; '' until the GM assigns one
@@ -48,6 +51,7 @@ export interface Sheet {
   credits: number
   career: string
   specs: { key: string; bought: number[] }[]
+  signatures?: OwnedSignature[]
   extraCareerSkills: string[] // from talents such as Well Read
   skills: Record<string, number>
   wounds: number
@@ -72,6 +76,7 @@ export interface GameData {
   skills: Record<string, SkillInfo>
   careers: Record<string, CareerInfo>
   specs: Record<string, SpecInfo> // the trees loaded so far
+  signatures?: Record<string, SignatureInfo>
 }
 
 export interface Derived { value: number; parts: { label: string; amount: number }[] }
@@ -152,7 +157,7 @@ export function skillPrice(sheet: Sheet, skill: string, data: GameData): Price {
 export function neighbors(cells: TalentCell[], i: number) {
   const sides = [
     { ok: i >= 4, to: i - 4, mine: 'up', theirs: 'down' },
-    { ok: i < 16, to: i + 4, mine: 'down', theirs: 'up' },
+    { ok: i + 4 < cells.length, to: i + 4, mine: 'down', theirs: 'up' },
     { ok: i % 4 > 0, to: i - 1, mine: 'left', theirs: 'right' },
     { ok: i % 4 < 3, to: i + 1, mine: 'right', theirs: 'left' },
   ] as const
@@ -181,6 +186,8 @@ export const DEDICATION = 'DEDI'
 export function requestPrice(sheet: Sheet, r: Request, data: GameData): Price {
   if (r.kind === 'skill') return skillPrice(sheet, r.skill, data)
   if (r.kind === 'spec') return data.specs[r.spec] ? specPrice(sheet, r.spec, data.specs[r.spec].universal, data) : no('Unknown specialization')
+  if (r.kind === 'signature') return signaturePrice(sheet, r.ability, r.spec, data)
+  if (r.kind === 'upgrade') return upgradePrice(sheet, r.ability, r.cell, data)
   const price = talentPrice(sheet, r.spec, r.cell, data)
   if (price.ok && data.specs[r.spec].cells[r.cell].key === DEDICATION) {
     if (!r.char) return no('Choose a characteristic to raise')
@@ -197,6 +204,8 @@ export function applyRequest(sheet: Sheet, r: Request, data: GameData): { sheet:
   const next: Sheet = { ...sheet, xpAvailable: sheet.xpAvailable - price.cost, requests: sheet.requests.filter((x) => x.id !== r.id) }
   if (r.kind === 'skill') next.skills = { ...sheet.skills, [r.skill]: (sheet.skills[r.skill] ?? 0) + 1 }
   if (r.kind === 'spec') next.specs = [...sheet.specs, { key: r.spec, bought: [] }]
+  if (r.kind === 'signature') next.signatures = [...(sheet.signatures ?? []), { key: r.ability, spec: r.spec, bought: [] }]
+  if (r.kind === 'upgrade') next.signatures = (sheet.signatures ?? []).map((s) => (s.key === r.ability ? { ...s, bought: [...s.bought, r.cell].sort((a, b) => a - b) } : s))
   if (r.kind === 'talent') {
     next.specs = sheet.specs.map((s) => (s.key === r.spec ? { ...s, bought: [...s.bought, r.cell].sort((a, b) => a - b) } : s))
     if (r.char && data.specs[r.spec].cells[r.cell].key === DEDICATION) next.chars = { ...sheet.chars, [r.char]: sheet.chars[r.char] + 1 }

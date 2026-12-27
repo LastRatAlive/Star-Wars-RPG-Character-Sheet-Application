@@ -17,6 +17,7 @@ import { Drives } from './Drives'
 import { NotesPage, PlayerNotes } from './Notes'
 import { SheetObligation } from './Obligation'
 import { TalentTree } from './TalentTree'
+import { OwnedSignature, SignatureBrowser } from './Signatures'
 import { TreeBrowser } from './TreeBrowser'
 import { BLANK_WEAPON, WeaponForm } from './WeaponForm'
 
@@ -174,6 +175,8 @@ function Skills({ id, sheet, data, rollIt, locked, run }: { locked: boolean; id:
 function requestLabel(r: Request, data: GameData, index: SpecIndex) {
   if (r.kind === 'skill') return `a rank in ${data.skills[r.skill]?.name ?? r.skill}`
   if (r.kind === 'spec') return `${index[r.spec]?.name ?? r.spec} specialization`
+  if (r.kind === 'signature') return `${data.signatures?.[r.ability]?.name ?? 'a signature ability'}, attached to ${index[r.spec]?.name ?? r.spec}`
+  if (r.kind === 'upgrade') return `${data.signatures?.[r.ability]?.cells[r.cell]?.name ?? 'an upgrade'} (${data.signatures?.[r.ability]?.name ?? 'signature ability'})`
   const cell = data.specs[r.spec]?.cells[r.cell]
   return `${cell?.name ?? 'a talent'} (${index[r.spec]?.name ?? r.spec})${r.char ? `, raising ${CHARACTERISTICS[r.char]}` : ''}`
 }
@@ -216,6 +219,9 @@ function Actions({ id, sheet, data, rollIt, run }: { id: string; sheet: Sheet; d
       </table>}
       {(sheet.abilities ?? []).length > 0 && <h3>Species abilities</h3>}
       {(sheet.abilities ?? []).map((a) => <p key={a.name} className="talent-line"><b>{a.name}</b> {a.text}</p>)}
+      {(sheet.signatures ?? []).length > 0 && <h3>Signature abilities</h3>}
+      {(sheet.signatures ?? []).map((s) => { const info = data.signatures?.[s.key]; return info && <div key={s.key} className="talent-line"><p><b>{info.name}</b> {info.short}</p>
+        {s.bought.length > 0 && <ul>{s.bought.map((i) => <li key={i}><b>{info.cells[i].name}</b> {info.cells[i].text}</li>)}</ul>}</div> })}
       {active.length > 0 && <h3>Active talents</h3>}
       {active.map(({ cell, ranks }) => <p key={cell.key} className="talent-line"><b>{cell.name}{ranks > 1 && ` ${ranks}`}</b> <em className="muted">{cell.type}</em> {cell.text}</p>)}
       <h3>Critical injuries</h3>
@@ -231,6 +237,7 @@ function Talents({ id, sheet, data, index, locked, run }: { locked: boolean; id:
   const [raise, setRaise] = useState<{ spec: string; cell: number } | null>(null)
   const after = preview(sheet, data).after
   const ask = (spec: string, cell: number, char?: CharKey) => { setRaise(null); run(act.addRequest(id, { id: newId(), kind: 'talent', spec, cell, ...(char ? { char } : {}) })) }
+  const askSignature: Parameters<typeof SignatureBrowser>[0]['onAsk'] = (r) => run(act.addRequest(id, { ...r, id: newId() }))
   const waitingSpec = (k: string) => sheet.requests.some((r) => r.kind === 'spec' && r.spec === k)
   const price = (k: string) => specPrice(after, k, !!index[k]?.universal, data)
   const summary = (k: string) => {
@@ -253,7 +260,7 @@ function Talents({ id, sheet, data, index, locked, run }: { locked: boolean; id:
         return (
           <div key={key}>
             <h3>{spec.name}</h3>
-            <TalentTree spec={spec} cell={(i) => {
+            <TalentTree cells={spec.cells} cell={(i) => {
               const p = talentPrice(after, key, i, data)
               const waiting = sheet.requests.some((r) => r.kind === 'talent' && r.spec === key && r.cell === i)
               const can = p.ok && !waiting && !locked && p.cost <= after.xpAvailable
@@ -261,9 +268,11 @@ function Talents({ id, sheet, data, index, locked, run }: { locked: boolean; id:
                 title: bought.includes(i) ? 'Bought' : waiting ? 'Waiting for the GM' : !p.ok ? p.why : locked ? 'Party obligation is over 100' : can ? 'Ask the GM for this talent' : 'Not enough XP' }
             }} onPick={(i) => (spec.cells[i].key === DEDICATION ? setRaise({ spec: key, cell: i }) : ask(key, i))} />
             {raise?.spec === key && <div className="row wrap">Dedication raises: {(Object.keys(CHARACTERISTICS) as CharKey[]).map((k) => <button key={k} disabled={after.chars[k] >= 6} onClick={() => ask(key, raise.cell, k)}>{CHARACTERISTICS[k]}</button>)}<button onClick={() => setRaise(null)}>Never mind</button></div>}
+            <OwnedSignature sheet={sheet} after={after} spec={key} data={data} locked={locked} onAsk={askSignature} />
           </div>
         )
       })}
+      <SignatureBrowser sheet={sheet} after={after} data={data} locked={locked} onAsk={askSignature} />
       <h3>Browse specializations</h3>
       <TreeBrowser index={index} data={data} career={sheet.career} summary={summary} action={askSpec} />
     </>

@@ -48,6 +48,6 @@ function Tree({ id, data }: { id: string; data: GameData }) {
 export function ReadTree({ spec, data }: { spec: SpecInfo; data: GameData }) {
   return <>
     {spec.skills.length > 0 && <p>Career skills it adds: {spec.skills.map((k) => data.skills[k]?.name ?? k).sort().join(', ')}</p>}
-    <TalentTree spec={spec} />
+    <TalentTree cells={spec.cells} />
   </>
 }

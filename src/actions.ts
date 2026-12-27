@@ -273,7 +273,9 @@ async function changeRequests(id: string, fn: (r: RequestT[]) => RequestT[]) {
     tx.update(sheetRef(id), { requests: fn(s.requests) })
   })
 }
-export const addRequest = (id: string, r: RequestT) => changeRequests(id, (list) => (r.kind === 'spec' && list.some((x) => x.kind === 'spec' && x.spec === r.spec) ? list : [...list, r]))
+// A second tap on the same talent or ability shouldn't ask twice. Skills can be raised more than once.
+const sameThing = (a: RequestT, b: RequestT) => a.kind === b.kind && (['spec', 'cell', 'ability'] as const).every((k) => (a as unknown as Record<string, unknown>)[k] === (b as unknown as Record<string, unknown>)[k])
+export const addRequest = (id: string, r: RequestT) => changeRequests(id, (list) => (r.kind !== 'skill' && list.some((x) => sameThing(x, r)) ? list : [...list, r]))
 export const dropRequest = (id: string, requestId: string) => changeRequests(id, (list) => list.filter((r) => r.id !== requestId))
 
 export async function approveRequest(who: string, id: string, requestId: string, what: string, data: import('./rules/character').GameData) {
