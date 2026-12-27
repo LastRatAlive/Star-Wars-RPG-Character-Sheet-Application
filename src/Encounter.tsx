@@ -5,11 +5,11 @@ import { at } from './campaign'
 import { useDoc } from './data'
 import * as act from './encounterActions'
 import { db } from './firebase'
-import type { Bio, Member } from './model'
+import type { Bio, Member, NpcCard } from './model'
 import { DicePool, useRoll } from './Rolls'
 import { type Sheet, skillDice, type Weapon } from './rules/character'
 import { d100 } from './rules/crits'
-import { against, type Band, bandsFor, condition, critTriggers, currentSlot, type Encounter, foeFrom, type Foe, type Hit, isClose, pastRange, qualities, slots } from './rules/encounter'
+import { against, type Band, bandsFor, condition, critTriggers, currentSlot, type Encounter, foeFrom, type Foe, type Hit, isClose, pastRange, type Person, personFor, qualities, slots } from './rules/encounter'
 import { isHidden, type Npc, npcDice } from './rules/npc'
 import { describe, type Die, type RollResult } from './rules/roller'
 import { weaponSound } from './rules/sounds'
@@ -22,25 +22,55 @@ export interface AttackSpec {
   at: 'foe' | 'pc'
   hidden?: boolean // the attacker is an NPC the players haven't seen
 }
+// Opens a sheet or statblock on its own page.
+type Go = (p: Person) => void
 const EncounterContext = createContext<{ enc: Encounter | null; attack: (a: AttackSpec) => void }>({ enc: null, attack: () => {} })
+const PeopleContext = createContext<{ isGM: boolean; email: string; npcs: Record<string, Npc>; bios: Record<string, Bio>; cards: Record<string, NpcCard>; go: Go; peek: (p: Person) => void }>({ isGM: false, email: '', npcs: {}, bios: {}, cards: {}, go: () => {}, peek: () => {} })
 export const useEncounter = () => useContext(EncounterContext)
 
 // Holds the fight in progress for every page. Attacks made while one is on ask for a target.
-export function EncounterProvider({ enc, isGM, player, email, npcs, bios, children }: {
-  enc: Encounter | null; isGM: boolean; player: string; email: string; npcs: Record<string, Npc> | undefined; bios: Record<string, Bio>; children: ReactNode
+export function EncounterProvider({ enc, isGM, player, email, npcs, bios, cards, go, children }: {
+  enc: Encounter | null; isGM: boolean; player: string; email: string; npcs: Record<string, Npc> | undefined; bios: Record<string, Bio>; cards: Record<string, NpcCard>; go: Go; children: ReactNode
 }) {
   const rollIt = useRoll()
   const [spec, setSpec] = useState<AttackSpec | null>(null)
+  const [peek, setPeek] = useState<Person | null>(null)
   const plain = (a: AttackSpec) => rollIt(a.who, a.weapon.name, a.dice, a.damage, weaponSound(a.weapon), a.hidden)
   const targets = (a: AttackSpec) => (!enc ? [] : a.at === 'pc' ? Object.entries(bios).map(([id, b]) => ({ id, name: b.name, state: '' })) : Object.entries(enc.foes).filter(([, f]) => !f.down).map(([id, f]) => ({ id, name: f.name, state: f.state })))
     .sort((a, b) => a.name.localeCompare(b.name))
   const attack = (a: AttackSpec) => (targets(a).length ? setSpec(a) : plain(a))
   return (
     <EncounterContext.Provider value={{ enc, attack }}>
-      {children}
+      <PeopleContext.Provider value={{ isGM, email, npcs: npcs ?? {}, bios, cards, go, peek: setPeek }}>{children}</PeopleContext.Provider>
+      {peek && <Peek bio={peek.kind === 'character' ? bios[peek.id] : undefined} card={peek.kind === 'npc' ? cards[peek.id] : undefined} onClose={() => setPeek(null)} />}
       {isGM && enc && npcs && <HitEngine enc={enc} npcs={npcs} />}
       {enc && spec && <AttackDialog enc={enc} spec={spec} targets={targets(spec)} player={player} email={email} onPlain={() => { plain(spec); setSpec(null) }} onClose={() => setSpec(null)} />}
     </EncounterContext.Provider>
+  )
+}
+
+// A name in the turn order. The GM goes to the sheet or statblock. Players go to their own, and
+// get the public card for anyone else; an enemy without one stays plain text.
+function PersonLink({ who, foe, children }: { who: string; foe?: string; children?: ReactNode }) {
+  const { isGM, email, npcs, bios, cards, go, peek } = useContext(PeopleContext)
+  const mine = useSheets(false, email)
+  const p: Person | null = foe ? { kind: 'npc', id: foe } : personFor(who, bios, npcs)
+  const text = children ?? who
+  if (!p) return <>{text}</>
+  const own = p.kind === 'npc' ? !!npcs[p.id] : isGM || !!mine?.[p.id]
+  // Someone revealed under another name mustn't lead to the card with their real one.
+  if (!own && p.kind === 'npc' && cards[p.id]?.name !== who) return <>{text}</>
+  return <button className="name-link" title={own ? `Open ${who}` : `About ${who}`} onClick={() => (own ? go(p) : peek(p))}>{text}</button>
+}
+
+function Peek({ bio, card, onClose }: { bio?: Bio; card?: NpcCard; onClose: () => void }) {
+  const text = bio ? [bio.appearance, bio.background].filter(Boolean) : card?.blurb ? [card.blurb] : []
+  return (
+    <BottomSheet title={bio?.name ?? card?.name ?? ''} onClose={onClose}>
+      <p className="muted">{bio ? [bio.rank, bio.species, bio.career, bio.specs.join(', ')].filter(Boolean).join(' · ') : card?.role}</p>
+      {text.map((t, i) => <p key={i} className="pre">{t}</p>)}
+      {text.length === 0 && <p className="muted">No bio yet.</p>}
+    </BottomSheet>
   )
 }
 
@@ -188,8 +218,8 @@ export function CombatStrip({ enc, isGM, player, email, bios, lent, onOpen }: { 
     <div className={`gm-message combat-strip ${mine || (isGM && now?.side === 'foe') ? 'your-turn' : ''}`} role="status">
       <b>Round {enc.round}</b>
       {!isGM && !me && sheets && <><span>Roll initiative. Cool if you were ready, Vigilance if surprised.</span><Initiative player={player} sheets={sheets} bios={bios} lent={lent} run={run} /></>}
-      {now ? now.side === 'foe' ? <><span>{now.name}'s turn</span>{isGM && <button className="primary" onClick={() => run(act.foeDone(now.id, true))}>Done</button>}</>
-        : now.who ? <><span>{mine ? 'Your turn' : `${now.who}'s turn`}</span>{(mine || isGM) && <button className="primary" onClick={() => run(act.endSlot(now.id, now.who))}>End turn</button>}{(mine || isGM) && <button onClick={() => run(act.reopenSlot(now.id))}>Give it back</button>}</>
+      {now ? now.side === 'foe' ? <><span><PersonLink who={now.name} foe={now.id} />'s turn</span>{isGM && <button className="primary" onClick={() => run(act.foeDone(now.id, true))}>Done</button>}</>
+        : now.who ? <><span>{mine ? <PersonLink who={now.who}>Your turn</PersonLink> : <><PersonLink who={now.who} />'s turn</>}</span>{(mine || isGM) && <button className="primary" onClick={() => run(act.endSlot(now.id, now.who))}>End turn</button>}{(mine || isGM) && <button onClick={() => run(act.reopenSlot(now.id))}>Give it back</button>}</>
         : <><span>A player's turn{acted && !isGM && '. You have already gone'}</span>{!isGM && me && !acted && <button className="primary" onClick={() => run(act.takeSlot(now.id, me.who))}>I'll go</button>}{isGM && <button onClick={() => run(act.endSlot(now.id, 'Skipped'))}>Skip</button>}</>
         : slots(enc).length > 0 ? <><span>Everyone has gone.</span>{isGM && <button className="primary" onClick={() => run(act.nextRound(enc.round))}>Next round</button>}</> : isGM && <span>Waiting for initiative.</span>}
       {onOpen && <button onClick={onOpen}>Combat</button>}
@@ -206,8 +236,8 @@ function Order({ enc, isGM, run }: { enc: Encounter; isGM: boolean; run: Run }) 
       {list.length === 0 && <p className="muted">Nobody has rolled initiative yet.</p>}
       <ol className="order">{list.map((s) => (
         <li key={s.side + s.id} className={`${s.side} ${s === now || (now?.id === s.id && now.side === s.side) ? 'now' : ''} ${s.done || s.skip ? 'done' : ''}`}>
-          <b>{s.side === 'foe' ? s.name : s.who || 'Any player'}</b>
-          <small className="muted">{s.side === 'pc' && `${s.name}'s roll · `}{s.score.s} success, {s.score.a} advantage{s.skip ? ' · down' : s.done ? ' · done' : ''}</small>
+          <b>{s.side === 'foe' ? <PersonLink who={s.name} foe={s.id} /> : s.who ? <PersonLink who={s.who} /> : 'Any player'}</b>
+          <small className="muted">{s.side === 'pc' && <><PersonLink who={s.name} />'s roll · </>}{s.score.s} success, {s.score.a} advantage{s.skip ? ' · down' : s.done ? ' · done' : ''}</small>
           {isGM && s.done && <button onClick={() => run(s.side === 'pc' ? act.reopenSlot(s.id) : act.foeDone(s.id, false))}>Reopen</button>}
           {isGM && s.side === 'pc' && !s.done && <button title="Removes this player slot" onClick={() => run(act.dropInitiative(s.id))}>Remove</button>}
         </li>

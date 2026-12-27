@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CritRow } from './crits'
-import { against, bandsFor, condition, critTriggers, currentSlot, type Encounter, foeFrom, type Hit, hitNpc, hitPc, newEncounter, nextEncounterRound, pastRange, qualities, slots, takeBack, upgradeDifficulty } from './encounter'
+import { against, bandsFor, condition, critTriggers, currentSlot, type Encounter, foeFrom, type Hit, hitNpc, hitPc, newEncounter, nextEncounterRound, pastRange, qualities, slots, takeBack, upgradeDifficulty, personFor } from './encounter'
 import { newNpc, type Npc, type NpcKind, standing } from './npc'
 import { tally } from './roller'
 
@@ -83,6 +83,15 @@ describe('applying a hit', () => {
     const group = npc('minion', { wounds: 5, count: 1, taken: 4 })
     const o = hitNpc(group, hit({ damage: 30 }), rows)
     expect(takeBack({ wounds: o.npc.taken, strain: 0, crits: [] }, o.change).wounds).toBe(4)
+  })
+})
+
+describe('whose turn it is', () => {
+  it('finds the character or lent NPC behind a name', () => {
+    const bios = { a: { name: 'Ada' } }, npcs = { x: { name: 'Guard', player: '' }, y: { name: 'Guard', player: 'p@test.example' } }
+    expect(personFor('Ada', bios, npcs)).toEqual({ kind: 'character', id: 'a' })
+    expect(personFor('Guard', bios, npcs)).toEqual({ kind: 'npc', id: 'y' })
+    expect(personFor('Skipped', bios, npcs)).toBeNull()
   })
 })
 

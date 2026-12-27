@@ -27,6 +27,16 @@ export function slots(e: Encounter): Slot[] {
   return [...pcs, ...foes].sort((x, y) => y.score.s - x.score.s || y.score.a - x.score.a || (x.side === y.side ? x.id.localeCompare(y.id) : x.side === 'pc' ? -1 : 1))
 }
 export const currentSlot = (e: Encounter) => slots(e).find((s) => !s.done && !s.skip)
+// Whose sheet or statblock a turn belongs to. Player slots record a name, which is either a
+// character or an NPC the GM has lent out.
+export type Person = { kind: 'character' | 'npc'; id: string }
+export function personFor(who: string, bios: Record<string, { name: string }>, npcs: Record<string, Pick<Npc, 'name' | 'player'>>): Person | null {
+  const pc = Object.keys(bios).find((id) => bios[id].name === who)
+  if (pc) return { kind: 'character', id: pc }
+  const same = Object.keys(npcs).filter((id) => npcs[id].name === who)
+  const npc = same.find((id) => npcs[id].player) ?? same[0]
+  return npc ? { kind: 'npc', id: npc } : null
+}
 export const nextEncounterRound = (e: Encounter): Pick<Encounter, 'round' | 'turns' | 'foeTurns'> => ({ round: e.round + 1, turns: {}, foeTurns: {} })
 
 // How an enemy looks from across the room.
