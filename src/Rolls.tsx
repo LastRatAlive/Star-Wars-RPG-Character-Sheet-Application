@@ -8,7 +8,7 @@ import { describe, roll, usesDice, summary, tally, type Die, type RollResult } f
 // The table's shared dice. Every roll in the app goes through here: it adds the dice set in
 // the sidebar, rolls, and saves the result so everyone sees it. A secret roll is saved under
 // /gm, which players can't read.
-interface Roll { at: Timestamp; by: string; player: string; who: string; what: string; faces: { die: Die; face: string }[]; damage: number | null }
+interface Roll { at: Timestamp; by: string; player: string; who: string; what: string; faces: { die: Die; face: string }[]; damage: number | null; sound?: string }
 type Shown = Roll & { id: string; secret: boolean; result: RollResult }
 export type RollIt = (who: string, what: string, dice: Die[], damage?: number, sound?: string, hidden?: boolean) => void
 
@@ -44,19 +44,21 @@ export function RollTable({ email, player, isGM, children }: { email: string; pl
 
   const run = (p: Promise<unknown>) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }
   const pool = EXTRAS.flatMap(([d]) => Array<Die>(extra[d]).fill(d))
-  // A secret roll makes no sound, since that would give it away.
+  const play = (sound: string) => { playSound(sound).catch((e) => console.warn('Sound not sent:', e)) }
+  // A secret roll makes no sound, since that would give it away. It keeps the sound for "Show everyone".
   const rollIt: RollIt = (who, what, dice, damage, sound, hidden) => {
     const hide = isGM && (secret || !!hidden)
     run(addDoc(collection(db, at(hide ? 'gm/rolls/list' : 'rolls')), {
       at: serverTimestamp(), by: email, player, who, what, faces: roll([...dice, ...pool]).faces, damage: damage ?? null,
+      ...(hide && sound ? { sound } : {}),
     }))
-    if (sound && !hide) playSound(sound).catch((e) => console.warn('Sound not sent:', e))
+    if (sound && !hide) play(sound)
   }
   const reveal = (r: Shown) => {
     const batch = writeBatch(db)
     batch.set(doc(db, at(`rolls/${r.id}`)), { at: serverTimestamp(), by: r.by, player: r.player, who: r.who, what: r.what, faces: r.faces, damage: r.damage })
     batch.delete(doc(db, at(`gm/rolls/list/${r.id}`)))
-    run(batch.commit())
+    run(batch.commit().then(() => { if (r.sound) play(r.sound) }))
   }
   const title = (r: Roll) => (r.who === r.player ? r.what : `${r.who}: ${r.what}`)
   const latest = rolls[0]
