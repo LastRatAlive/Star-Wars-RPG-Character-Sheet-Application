@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { hasStats } from './model'
 import type { Arc, Craft, CrewMember, Department, Ship, StationId, ZoneId } from './model'
 import { crewSetback, teamStatus, teamStrength } from './rules/crew'
 import { teamRoll } from './rules/dice'
@@ -56,6 +57,7 @@ export function BridgeBoard({ ship, departments, crew, craft }: {
   const hullLeft = ship.hullThreshold - ship.hullTrauma
   const arcs: Arc[] = ['fore', 'port', 'starboard', 'aft']
 
+  const others = Object.values(craft).filter((c) => !hasStats(c)).sort((a, b) => a.name.localeCompare(b.name))
   return (
     <div className="board">
       <section className="panel vitals">
@@ -143,7 +145,7 @@ export function BridgeBoard({ ship, departments, crew, craft }: {
       <section className="panel craft">
         <h2>Small craft</h2>
         <div className="craft-grid">
-          {Object.entries(craft).sort(([a], [b]) => a.localeCompare(b)).map(([id, c]) => (
+          {Object.entries(craft).filter(([, c]) => hasStats(c)).sort(([a], [b]) => a.localeCompare(b)).map(([id, c]) => (
             <div key={id} className={`craft-card ${c.destroyed ? 'down' : ''}`}>
               <div className="vital-head"><span>{c.name}</span><em className={c.launched ? 'ok-text' : 'muted'}>{c.destroyed ? 'DESTROYED' : c.launched ? 'LAUNCHED' : 'IN HANGAR'}</em></div>
               <small className="muted">{c.pilot}</small>
@@ -156,6 +158,8 @@ export function BridgeBoard({ ship, departments, crew, craft }: {
             </div>
           ))}
         </div>
+        {others.length > 0 && <><h3>Other ships</h3>
+          {others.map((c) => <div key={c.name} className="row item"><span>{c.name}<small className="muted">{c.type} · {c.pilot}</small></span><small>{c.notes || 'No stats yet'}</small></div>)}</>}
       </section>
       <section className="panel teams">
         <h2>Departments {ship.combat.active && <span className="round">Round {ship.combat.round}</span>}</h2>

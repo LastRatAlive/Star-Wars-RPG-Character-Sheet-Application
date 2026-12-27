@@ -97,6 +97,7 @@ export interface CrewMember {
   zone: ZoneId
   team: string | null
   dutyStatus: DutyStatus
+  note?: string
 }
 
 export interface Craft {
@@ -117,6 +118,9 @@ export interface Craft {
   launched: boolean
   destroyed: boolean
 }
+
+// A captured ship can be on the books before anyone has worked out its stats.
+export const hasStats = (c: Craft) => c.hullThreshold > 0
 
 export interface Member {
   role: 'gm' | 'player'

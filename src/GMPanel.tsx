@@ -5,6 +5,7 @@ import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestor
 import { useEffect } from 'react'
 import { db } from './firebase'
 import { at } from './campaign'
+import { hasStats } from './model'
 import type { Craft, CrewMember, Department, Member, Ship, ZoneId } from './model'
 import { suggestCasualties } from './rules/casualties'
 import { weaponReady } from './rules/combat'
@@ -211,7 +212,7 @@ function CraftControl({ craft, run, who }: { craft: Record<string, Craft>; run: 
   return (
     <section className="panel gm-craft">
       <h2>Small craft</h2>
-      {Object.entries(craft).sort(([a], [b]) => a.localeCompare(b)).map(([id, c]) => (
+      {Object.entries(craft).filter(([, c]) => hasStats(c)).sort(([a], [b]) => a.localeCompare(b)).map(([id, c]) => (
         <div key={id} className="row wrap craft-row">
           <b>{c.name}</b>
           <span className="muted">HT {c.hullTrauma}/{c.hullThreshold} · SS {c.systemStrain}/{c.strainThreshold}{c.destroyed && ' · DESTROYED'}</span>

@@ -40,7 +40,7 @@ export function Roster({ crew, departments, isGM, who, npcs, bios, onStatblock }
               <tbody>
                 {list.map((c) => (
                   <tr key={c.serviceId} className={c.dutyStatus === 'ACTIVE / ON DUTY' ? '' : 'offline'}>
-                    <td className="muted">{c.serviceId}</td><td>{c.name}</td><td className="muted">{c.role}</td><td>{c.station}</td>
+                    <td className="muted">{c.serviceId}</td><td>{c.name}</td><td className="muted">{c.role}{c.note && <small>{c.note}</small>}</td><td>{c.station}</td>
                     <td>{isGM
                       ? <select value={STATUSES.includes(c.dutyStatus) ? c.dutyStatus : 'ACTIVE / ON DUTY'} onChange={(e) => act.setDuty(who, c.serviceId, c.name, e.target.value).catch((x) => setError(x.message))}>
                           {STATUSES.map((s) => <option key={s}>{s}</option>)}
