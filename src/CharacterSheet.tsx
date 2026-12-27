@@ -44,7 +44,7 @@ export function CharacterSheet({ id, bio, sheet, members, isGM, who, onBack }: {
   const section = <>
     {tab === 'actions' && <Actions id={id} sheet={sheet} data={data} rollIt={rollIt} run={run} />}
     {tab === 'talents' && <Talents id={id} sheet={sheet} data={data} index={index} run={run} />}
-    {tab === 'equipment' && <Equipment id={id} sheet={sheet} data={data} limit={stats.encumbrance} run={run} />}
+    {tab === 'equipment' && <Equipment id={id} sheet={sheet} data={data} limit={stats.encumbrance} isGM={isGM} who={who} run={run} />}
     {tab === 'background' && <Background id={id} bio={bio} sheet={sheet} run={run} />}
     {tab === 'notes' && <Notes id={id} isGM={isGM} run={run} />}
   </>
@@ -273,7 +273,7 @@ function Talents({ id, sheet, data, index, run }: { id: string; sheet: Sheet; da
 
 const BLANK_GEAR: Gear = { name: '', quantity: 1, encumbrance: 0, note: '', worn: false, soak: 0, defense: 0 }
 
-function Equipment({ id, sheet, data, limit, run }: { id: string; sheet: Sheet; data: GameData; limit: Derived; run: Run }) {
+function Equipment({ id, sheet, data, limit, isGM, who, run }: { id: string; sheet: Sheet; data: GameData; limit: Derived; isGM: boolean; who: string; run: Run }) {
   const [weapon, setWeapon] = useState<{ at: number; w: Weapon } | null>(null)
   const [gear, setGear] = useState<{ at: number; g: Gear } | null>(null)
   const [picking, setPicking] = useState<'weapon' | 'gear' | null>(null)
@@ -287,7 +287,7 @@ function Equipment({ id, sheet, data, limit, run }: { id: string; sheet: Sheet; 
       {sheet.weapons.map((w, i) => <div key={i} className="row item"><span>{w.name}<small className="muted">{[data.skills[w.skill]?.name ?? 'No skill set', w.qualities].filter(Boolean).join(' · ')}</small></span>
         <span className="row tight"><button onClick={() => setWeapon({ at: i, w })}>Edit</button><button onClick={() => run(act.updateSheet(id, { weapons: sheet.weapons.filter((_, j) => j !== i) }))}>Remove</button></span></div>)}
       {weapon ? <WeaponForm value={weapon.w} skills={data.skills} onChange={(w) => setWeapon({ ...weapon, w })} onCancel={() => setWeapon(null)}
-        onSave={() => { run(act.updateSheet(id, { weapons: put(sheet.weapons, weapon.at, weapon.w) })); setWeapon(null) }} /> : picking === 'weapon' ? <WeaponCatalog skills={data.skills} credits={sheet.credits} onClose={() => setPicking(null)}
+        onSave={() => { run(act.updateSheet(id, { weapons: put(sheet.weapons, weapon.at, weapon.w) })); setWeapon(null) }} /> : picking === 'weapon' ? <WeaponCatalog isGM={isGM} who={who} skills={data.skills} credits={sheet.credits} onClose={() => setPicking(null)}
         onBlank={() => { setPicking(null); setWeapon({ at: sheet.weapons.length, w: BLANK_WEAPON }) }}
         onAdd={(w) => run(act.updateSheet(id, { weapons: [...sheet.weapons, toWeapon(w)] }))}
         onBuy={(w) => run(act.updateSheet(id, { weapons: [...sheet.weapons, toWeapon(w)], credits: sheet.credits - (w.price ?? 0) }))} />
@@ -302,7 +302,7 @@ function Equipment({ id, sheet, data, limit, run }: { id: string; sheet: Sheet; 
         {([['quantity', 'Quantity'], ['encumbrance', 'Encumbrance'], ['soak', 'Soak'], ['defense', 'Defense']] as const).map(([k, l]) => <label key={k}>{l} <input type="number" min={0} value={gear.g[k]} onChange={(e) => setGear({ ...gear, g: { ...gear.g, [k]: +e.target.value } })} /></label>)}
         <label className="full">Notes <input value={gear.g.note} onChange={(e) => setGear({ ...gear, g: { ...gear.g, note: e.target.value } })} /></label>
         <span className="row"><button className="primary" disabled={!gear.g.name.trim()} onClick={() => { run(act.updateSheet(id, { gear: put(sheet.gear, gear.at, gear.g) })); setGear(null) }}>Save item</button><button onClick={() => setGear(null)}>Cancel</button></span>
-      </div> : picking === 'gear' ? <GearCatalog credits={sheet.credits} onClose={() => setPicking(null)}
+      </div> : picking === 'gear' ? <GearCatalog isGM={isGM} who={who} credits={sheet.credits} onClose={() => setPicking(null)}
         onBlank={() => { setPicking(null); setGear({ at: sheet.gear.length, g: BLANK_GEAR }) }}
         onAdd={(g) => run(act.updateSheet(id, { gear: addGear(sheet.gear, g) }))}
         onBuy={(g) => run(act.updateSheet(id, { gear: addGear(sheet.gear, g), credits: sheet.credits - (g.price ?? 0) }))} />

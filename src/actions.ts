@@ -1,7 +1,7 @@
 // Every change the console makes to the database, in one place. GM actions write under the
 // campaign; the access rules decide who may make each one.
 import {
-  addDoc, collection, deleteDoc, doc, getDoc, getDocs, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch,
+  addDoc, arrayRemove, arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch,
 } from 'firebase/firestore'
 import { at } from './campaign'
 import { db } from './firebase'
@@ -316,3 +316,9 @@ export async function takeBackNpcs(npcs: Record<string, NpcT>) {
   await batch.commit()
 }
 export const healNpc = (id: string) => updateDoc(doc(db, at(`npcs/${id}`)), { taken: 0, strainTaken: 0 })
+
+// What players can take without paying. Only the GM may write settings.
+export async function setInArmory(who: string, part: 'weapons' | 'gear', name: string, on: boolean) {
+  await setDoc(doc(db, at('settings/armory')), { [part]: on ? arrayUnion(name) : arrayRemove(name) }, { merge: true })
+  await log(who, on ? `Put ${name} in the armory` : `Took ${name} out of the armory`)
+}

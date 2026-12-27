@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addGear, canBuy, type CatalogGear, type CatalogWeapon, priceText, search, toWeapon } from './catalog'
+import { addGear, canBuy, isFree, type CatalogGear, type CatalogWeapon, priceText, search, toWeapon } from './catalog'
 import { weaponSound } from './sounds'
 
 const item = (p: Partial<CatalogGear>): CatalogGear => ({ name: 'Rope', kind: 'Tools', encumbrance: 1, soak: 0, defense: 0, link: '', price: 5, restricted: false, rarity: 0, ...p })
@@ -29,6 +29,13 @@ describe('catalog', () => {
     expect(canBuy({ credits: 300 }, pistol)).toBe(true)
     expect(canBuy({ credits: 9999 }, item({ price: null }))).toBe(false)
     expect(priceText(item({ price: 1250, restricted: true }))).toBe('1,250 credits · restricted')
+  })
+  it('is free for the GM, from the armory, or when it costs nothing', () => {
+    expect(isFree(pistol, [], false)).toBe(false)
+    expect(isFree(pistol, ['Test Pistol'], false)).toBe(true)
+    expect(isFree(pistol, [], true)).toBe(true)
+    expect(isFree(item({ price: 0 }), [], false)).toBe(true)
+    expect(isFree(item({ price: null }), [], false)).toBe(false)
   })
   it('gives planted explosives the explosion sound', () => {
     expect(weaponSound({ name: 'Shaped Charge', skill: 'MECH' })).toBe('explosion')

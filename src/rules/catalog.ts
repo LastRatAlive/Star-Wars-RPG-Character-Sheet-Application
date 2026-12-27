@@ -28,5 +28,13 @@ export function addGear(gear: Gear[], item: CatalogGear): Gear[] {
   return [...gear, { name, encumbrance, soak, defense, quantity: 1, note: '', worn: armor && !gear.some((g) => g.worn), ...(link && { link }) }]
 }
 
+// What the characters' ship, base or employer hands out for nothing: item names, set by the GM.
+export interface Armory { weapons: string[]; gear: string[] }
+export type Part = keyof Armory
+export const EMPTY_ARMORY: Armory = { weapons: [], gear: [] }
+
+// The GM hands out anything. Players take what is in the armory, and pay for the rest.
+export const isFree = (item: Listed & { name: string }, issued: string[], isGM: boolean) => isGM || issued.includes(item.name) || item.price === 0
+
 export const canBuy = (sheet: Pick<Sheet, 'credits'>, item: Listed) => item.price !== null && item.price <= sheet.credits
 export const priceText = (item: Listed) => (item.price === null ? 'Not for sale' : `${item.price.toLocaleString('en-US')} credits`) + (item.restricted ? ' · restricted' : '')

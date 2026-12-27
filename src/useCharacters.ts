@@ -2,6 +2,7 @@ import { collection, doc, getDoc, getDocs, onSnapshot, query, where } from 'fire
 import { useEffect, useState } from 'react'
 import { at } from './campaign'
 import { db } from './firebase'
+import { type Armory, EMPTY_ARMORY } from './rules/catalog'
 import type { CareerInfo, GameData, Sheet, SkillInfo, SpecInfo } from './rules/character'
 import type { Npc, NpcTemplate } from './rules/npc'
 
@@ -53,6 +54,13 @@ export function useGameData(sheet: Sheet | undefined) {
 
 // Weapons or gear to pick from, read when someone first opens the list.
 export const loadCatalog = <T,>(part: 'weapons' | 'gear') => load<{ list: T[] }>(`catalog-${part}`).then((d) => d.list)
+
+// Undefined until it has loaded, so the page doesn't offer the wrong list for a moment.
+export function useArmory() {
+  const [armory, setArmory] = useState<Armory | undefined>(undefined)
+  useEffect(() => onSnapshot(doc(db, at('settings/armory')), (s) => setArmory({ ...EMPTY_ARMORY, ...s.data() }), () => setArmory(EMPTY_ARMORY)), [])
+  return armory
+}
 
 export function useSkills() {
   const [skills, setSkills] = useState<Record<string, SkillInfo> | undefined>(undefined)

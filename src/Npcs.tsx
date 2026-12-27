@@ -248,7 +248,7 @@ function Editor({ value, skills, groups, onSave, onCancel }: { value: Editing; s
       {n.weapons.map((w, i) => <div key={i} className="row"><span>{w.name}</span><button onClick={() => setWeapon({ at: i, w })}>Edit</button><button onClick={() => { set({ weapons: n.weapons.filter((_, j) => j !== i) }); setWeapon(null) }}>Remove</button></div>)}
       {weapon ? <WeaponForm value={weapon.w} skills={skills} onChange={(w) => setWeapon({ ...weapon, w })} onCancel={() => setWeapon(null)}
         onSave={() => { const list = [...n.weapons]; list[weapon.at] = weapon.w; set({ weapons: list }); setWeapon(null) }} />
-        : picking ? <WeaponCatalog skills={skills} onClose={() => setPicking(false)} onAdd={(w) => set({ weapons: [...n.weapons, toWeapon(w)] })}
+        : picking ? <WeaponCatalog isGM who="" skills={skills} onClose={() => setPicking(false)} onAdd={(w) => set({ weapons: [...n.weapons, toWeapon(w)] })}
           onBlank={() => { setPicking(false); setWeapon({ at: n.weapons.length, w: BLANK_WEAPON }) }} />
         : <button onClick={() => setPicking(true)}>Add weapon</button>}
       <h3>Talents and abilities</h3>
