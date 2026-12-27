@@ -1,0 +1,57 @@
+// FFG narrative dice (design plan wish list). Letters match the Discord dice bot the group
+// uses: y proficiency, g ability, b boost, p difficulty, r challenge, s setback, w Force.
+export type Die = 'y' | 'g' | 'b' | 'p' | 'r' | 's' | 'w'
+type Sym = 'S' | 'F' | 'A' | 'T' | 'R' | 'D' | 'L' | 'N' // success, failure, advantage, threat, triumph, despair, light, dark
+
+// Each face is a string of symbols; '' is a blank face.
+export const FACES: Record<Die, string[]> = {
+  b: ['', '', 'S', 'SA', 'AA', 'A'],
+  s: ['', '', 'F', 'F', 'T', 'T'],
+  g: ['', 'S', 'S', 'SS', 'A', 'A', 'SA', 'AA'],
+  p: ['', 'F', 'FF', 'T', 'T', 'T', 'TT', 'FT'],
+  y: ['', 'S', 'S', 'SS', 'SS', 'A', 'SA', 'SA', 'SA', 'AA', 'AA', 'R'],
+  r: ['', 'F', 'F', 'FF', 'FF', 'T', 'T', 'FT', 'FT', 'TT', 'TT', 'D'],
+  w: ['N', 'N', 'N', 'N', 'N', 'N', 'NN', 'L', 'L', 'LL', 'LL', 'LL'],
+}
+
+export function parsePool(text: string): Die[] {
+  return [...text.toLowerCase()].filter((c): c is Die => c in FACES)
+}
+
+export interface RollResult {
+  faces: { die: Die; face: string }[]
+  success: number // net successes (negative means net failures)
+  advantage: number // net advantage (negative means net threat)
+  triumph: number
+  despair: number
+  light: number
+  dark: number
+  succeeded: boolean
+}
+
+// Triumph also counts as a success and despair as a failure; successes cancel failures and
+// advantage cancels threat. A check succeeds with at least one net success.
+export function tally(faces: { die: Die; face: string }[]): RollResult {
+  const n = (sym: Sym) => faces.reduce((sum, f) => sum + [...f.face].filter((c) => c === sym).length, 0)
+  const triumph = n('R'), despair = n('D')
+  const success = n('S') + triumph - (n('F') + despair)
+  const advantage = n('A') - n('T')
+  return { faces, success, advantage, triumph, despair, light: n('L'), dark: n('N'), succeeded: success > 0 }
+}
+
+export function roll(pool: Die[], random: () => number = Math.random): RollResult {
+  return tally(pool.map((die) => ({ die, face: FACES[die][Math.floor(random() * FACES[die].length)] })))
+}
+
+export function describe(r: RollResult) {
+  const parts: string[] = []
+  if (r.success > 0) parts.push(`${r.success} success${r.success > 1 ? 'es' : ''}`)
+  else if (r.success < 0) parts.push(`${-r.success} failure${r.success < -1 ? 's' : ''}`)
+  else if (r.faces.some((f) => 'gyp rbs'.includes(f.die))) parts.push('no net successes')
+  if (r.advantage > 0) parts.push(`${r.advantage} advantage`)
+  if (r.advantage < 0) parts.push(`${-r.advantage} threat`)
+  if (r.triumph) parts.push(`${r.triumph} triumph`)
+  if (r.despair) parts.push(`${r.despair} despair`)
+  if (r.light || r.dark) parts.push(`${r.light} light, ${r.dark} dark`)
+  return parts.join(', ') || 'nothing'
+}

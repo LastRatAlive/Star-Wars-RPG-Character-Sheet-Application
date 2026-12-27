@@ -6,6 +6,7 @@ import { db } from './firebase'
 export function useDoc<T>(path: string, enabled = true) {
   const [data, setData] = useState<T | null | undefined>(undefined)
   useEffect(() => {
+    setData(undefined)
     if (!enabled) return
     return onSnapshot(doc(db, path), (s) => setData(s.exists() ? (s.data() as T) : null), () => setData(null))
   }, [path, enabled])
@@ -15,6 +16,7 @@ export function useDoc<T>(path: string, enabled = true) {
 export function useCollection<T>(path: string, enabled = true) {
   const [data, setData] = useState<Record<string, T> | undefined>(undefined)
   useEffect(() => {
+    setData(undefined)
     if (!enabled) return
     return onSnapshot(collection(db, path), (s) => {
       const out: Record<string, T> = {}

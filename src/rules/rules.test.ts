@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { CrewMember, Ship, Zone, ZoneId } from '../model'
 import { suggestCasualties } from './casualties'
+import { endCombat, hitCraft, nextRound, repairZone, startCombat, weaponReady } from './combat'
 import { crewSetback, teamStatus, teamStrength } from './crew'
 import { dicePool, oldroll, teamRoll } from './dice'
 import { jump } from './fuel'
+import { FACES, parsePool, roll, tally, describe as describeRoll } from './roller'
+import { cargoUsed, fillBoxes, jumpsLeft, uncounted } from './logistics'
 import { canSpend, tokensSpent } from './power'
 import { applyHit, netDefense } from './zones'
 
@@ -168,5 +171,103 @@ describe('fuel', () => {
   it('uses 5% per jump and refuses a jump without enough fuel', () => {
     expect(jump(80)).toEqual({ fuel: 75, ok: true })
     expect(jump(4)).toEqual({ fuel: 4, ok: false })
+  })
+})
+
+describe('combat rounds', () => {
+  it('starts at round 1, counts up, and clears power spent each round', () => {
+    const ship = { ...testShip(), power: { pool: 3, spent: [{ action: 'angleDeflectors' as const, zone: 'fore' as const }] } }
+    const r1 = startCombat(ship)
+    expect(r1.combat).toEqual({ active: true, round: 1 })
+    expect(r1.power.spent).toEqual([])
+    const r2 = nextRound({ ...r1, power: ship.power })
+    expect(r2.combat.round).toBe(2)
+    expect(r2.power.spent).toEqual([])
+    expect(endCombat(r2).combat).toEqual({ active: false, round: 0 })
+  })
+})
+
+describe('weapons', () => {
+  const armed = () => {
+    const ship = testShip()
+    ship.zones.port.systems.portTurbolasers = { name: 'Port Turbolasers', online: true, offlineEffect: '' }
+    ship.weapons = {
+      portTurbolasers: { name: 'Port', team: 'gunneryAlpha', zone: 'port', arc: 'Port', damage: 9, crit: 3, range: 'Medium', qualities: '', maxAmmo: null, ammo: null, online: true },
+      missiles1: { name: 'Missiles', team: 'gunneryAlpha', zone: 'fore', arc: 'Forward', damage: 6, crit: 3, range: 'Short', qualities: '', maxAmmo: 10, ammo: 0, online: true },
+    }
+    return ship
+  }
+  it('is ready only with its system online, its zone intact and ammo left', () => {
+    const ship = armed()
+    expect(weaponReady(ship, 'portTurbolasers')).toBe(true)
+    expect(weaponReady(ship, 'missiles1')).toBe(false)
+    ship.zones.port.systems.portTurbolasers.online = false
+    expect(weaponReady(ship, 'portTurbolasers')).toBe(false)
+    expect(weaponReady(applyHit(armed(), 'port', 10).ship, 'portTurbolasers')).toBe(false)
+  })
+})
+
+describe('repairs and small craft', () => {
+  it('repairs a zone up to its maximum only', () => {
+    const hit = applyHit(testShip(), 'aft', 6).ship
+    expect(repairZone(hit, 'aft', 3).zones.aft.integrity).toBe(7)
+    expect(repairZone(hit, 'aft', 99).zones.aft.integrity).toBe(10)
+  })
+  it('destroys a craft only past its hull threshold, without touching the cruiser', () => {
+    const tie = { name: 'TIE', type: '', pilot: '', silhouette: 3, armor: 2, notes: '', hullTrauma: 0, hullThreshold: 6, systemStrain: 0, strainThreshold: 7,
+      speed: 5, handling: 3, defense: { fore: 0, aft: 0 }, weapons: '', launched: true, destroyed: false }
+    expect(hitCraft(tie, 6).destroyed).toBe(false)
+    expect(hitCraft(tie, 7).destroyed).toBe(true)
+    expect(hitCraft(tie, 0, 3).systemStrain).toBe(3)
+  })
+})
+
+describe('logistics', () => {
+  const item = (encumbrance: number | null) => ({ name: '', category: '', bay: '', quantity: 1, encumbrance, origin: '', note: '' })
+  it('matches the sheet: 430 used, with TBD cargo left out and counted separately', () => {
+    const hold = [item(150), item(80), item(50), item(100), item(50), item(null), item(null)]
+    expect(cargoUsed(hold)).toBe(430)
+    expect(uncounted(hold)).toBe(2)
+  })
+  it('matches the sheet: 95% fuel is 19 jumps', () => {
+    expect(jumpsLeft(95, 5)).toBe(19)
+  })
+  it('fills thread boxes within their limits', () => {
+    expect(fillBoxes(1, 3, 1)).toEqual({ filled: 2, complete: false })
+    expect(fillBoxes(2, 3, 5)).toEqual({ filled: 3, complete: true })
+    expect(fillBoxes(0, 3, -1)).toEqual({ filled: 0, complete: false })
+  })
+})
+
+describe('narrative dice', () => {
+  const count = (die: keyof typeof FACES, sym: string) => FACES[die].reduce((n, f) => n + [...f].filter((c) => c === sym).length, 0)
+  it('has the right number of faces on each die', () => {
+    expect(Object.fromEntries(Object.entries(FACES).map(([d, f]) => [d, f.length]))).toEqual({ b: 6, s: 6, g: 8, p: 8, y: 12, r: 12, w: 12 })
+  })
+  it('has the standard symbol counts', () => {
+    expect([count('g', 'S'), count('g', 'A')]).toEqual([5, 5])
+    expect([count('y', 'S'), count('y', 'A'), count('y', 'R')]).toEqual([9, 8, 1])
+    expect([count('p', 'F'), count('p', 'T')]).toEqual([4, 6])
+    expect([count('r', 'F'), count('r', 'T'), count('r', 'D')]).toEqual([8, 8, 1])
+    expect([count('b', 'S'), count('b', 'A'), count('s', 'F'), count('s', 'T')]).toEqual([2, 4, 2, 2])
+    expect([count('w', 'L'), count('w', 'N')]).toEqual([8, 8])
+  })
+  it('reads the same letters as the Discord bot', () => {
+    expect(parsePool('yyggbs')).toEqual(['y', 'y', 'g', 'g', 'b', 's'])
+    expect(parsePool('ppr w')).toEqual(['p', 'p', 'r', 'w'])
+  })
+  it('cancels successes against failures and advantage against threat', () => {
+    const r = tally([{ die: 'g', face: 'SS' }, { die: 'p', face: 'FT' }, { die: 'b', face: 'AA' }])
+    expect([r.success, r.advantage, r.succeeded]).toEqual([1, 1, true])
+  })
+  it('counts triumph as a success and despair as a failure, and keeps both', () => {
+    const r = tally([{ die: 'y', face: 'R' }, { die: 'r', face: 'D' }])
+    expect([r.success, r.triumph, r.despair, r.succeeded]).toEqual([0, 1, 1, false])
+    expect(describeRoll(r)).toBe('no net successes, 1 triumph, 1 despair')
+  })
+  it('rolls a face from each die', () => {
+    const always = (x: number) => () => x
+    expect(roll(['g', 'g'], always(0.99)).faces.map((f) => f.face)).toEqual(['AA', 'AA'])
+    expect(roll(['y'], always(0.99)).triumph).toBe(1)
   })
 })

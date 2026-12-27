@@ -64,3 +64,43 @@ td { border-bottom: 1px solid #18212c; padding: 0.35rem 0.3rem; } tr.offline td 
 .zone li span { flex: 1; } .zone li em, td:nth-child(7), td:last-child { white-space: nowrap; }
 .syncing { color: var(--warn); font-size: 0.8rem; letter-spacing: 0.08em; animation: pulse 1.2s infinite; }
 @keyframes pulse { 50% { opacity: 0.4; } }
+
+.tabs { display: flex; gap: 0.4rem; padding: 0.8rem 1.5rem 0; align-items: center; }
+.tabs button.active { border-color: var(--accent); color: var(--accent); }
+.tabs select { margin-left: 0.5rem; }
+.gm-message { margin: 0.8rem 1.5rem 0; padding: 0.6rem 1rem; border: 1px solid var(--warn); border-radius: 6px; background: #1f1a0c; }
+.error-bar { grid-column: span 12; border-color: var(--bad); color: var(--bad); }
+.row { display: flex; gap: 0.6rem; align-items: center; margin: 0.4rem 0; }
+.row.wrap { flex-wrap: wrap; } .row.tight { gap: 0.3rem; margin: 0; }
+.grow { flex: 1; }
+input, select { font: inherit; color: var(--text); background: #0e141b; border: 1px solid var(--line); border-radius: 4px; padding: 0.3rem 0.5rem; }
+input[type=number] { width: 5rem; }
+label { display: inline-flex; gap: 0.4rem; align-items: center; }
+.toggle { display: flex; font-size: 0.8rem; margin: 0.2rem 0; }
+button.danger { border-color: var(--bad); color: var(--bad); }
+button:disabled { opacity: 0.4; cursor: default; }
+.note { color: var(--warn); }
+.sim { color: #c084fc; font-size: 0.7rem; letter-spacing: 0.1em; }
+.casualties { list-style: none; padding: 0; } .casualties li { display: flex; gap: 0.5rem; align-items: center; margin: 0.3rem 0; } .casualties li span { flex: 1; }
+.gm-combat, .gm-damage { grid-column: span 6; } .gm-systems { grid-column: span 12; }
+.gm-weapons, .gm-crits, .gm-craft, .gm-mobile, .gm-messages { grid-column: span 6; }
+.station-teams { grid-column: span 7; } .station-power, .station-guns { grid-column: span 5; }
+.roster { grid-column: span 12; } .roster h2 input { font-size: 0.8rem; text-transform: none; letter-spacing: 0; width: 18rem; }
+.team.big .team-line { font-size: 0.8rem; }
+.team code { font-size: 0.72rem; color: var(--muted); background: #0b0f14; padding: 0.1rem 0.3rem; border-radius: 3px; }
+.power-row button { min-width: 16rem; text-align: left; }
+@media (max-width: 1200px) { .gm-combat, .gm-damage, .gm-weapons, .gm-crits, .gm-craft, .gm-mobile, .gm-messages, .station-teams, .station-power, .station-guns { grid-column: span 12; } }
+
+.log-fuel { grid-column: span 4; } .log-supplies { grid-column: span 8; } .log-cargo { grid-column: span 7; } .log-brig { grid-column: span 5; }
+.threads { grid-column: span 8; } .my-pick { grid-column: span 4; align-self: start; }
+@media (max-width: 1200px) { .log-fuel, .log-supplies, .log-cargo, .log-brig, .threads, .my-pick { grid-column: span 12; } }
+.thread { background: #0e141b; border: 1px solid var(--line); border-radius: 4px; padding: 0.6rem 0.8rem; margin-bottom: 0.6rem; }
+.thread.picked { border-color: var(--accent); } .thread.resolved { opacity: 0.65; } .thread.hidden { border-style: dashed; }
+.thread p { margin: 0.35rem 0; font-size: 0.88rem; }
+.boxes { letter-spacing: 0.15em; color: var(--accent); }
+small.inline { display: inline; }
+.pickers span { display: inline-flex; gap: 0.4rem; align-items: center; margin-right: 1rem; }
+textarea { width: 100%; font: inherit; color: var(--text); background: #0e141b; border: 1px solid var(--line); border-radius: 4px; padding: 0.5rem; }
+label.column { display: flex; flex-direction: column; align-items: stretch; gap: 0.4rem; }
+.gm-log { grid-column: span 12; } .log-list { list-style: none; padding: 0; margin: 0; font-size: 0.82rem; max-height: 18rem; overflow: auto; } .log-list li { padding: 0.15rem 0; border-bottom: 1px solid #18212c; }
+.roll-buttons { display: inline-flex; gap: 0.35rem; align-items: center; flex-wrap: wrap; } .roll-result { font-family: ui-monospace, monospace; font-size: 0.8rem; color: var(--accent); }

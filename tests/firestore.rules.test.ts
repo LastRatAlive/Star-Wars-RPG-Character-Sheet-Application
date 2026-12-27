@@ -47,6 +47,8 @@ beforeEach(async () => {
     await setDoc(doc(db, C, 'messages', MATT), { text: 'Hi Matt' })
     await setDoc(doc(db, C, 'messages', ENGINEER), { text: 'Hi Lucien' })
     await setDoc(doc(db, C, 'log', 'one'), { what: 'hit' })
+    await setDoc(doc(db, C, 'logistics', 'state'), { fuel: 95 })
+    await setDoc(doc(db, C, 'captives', 'prisoner'), { name: 'Sample prisoner' })
   })
 })
 
@@ -115,6 +117,24 @@ describe('player edits', () => {
   it('refuses ship damage from players', async () => {
     await assertFails(updateDoc(doc(as(MATT), C, 'ship', 'state'), { hullTrauma: 10 }))
     await assertSucceeds(updateDoc(doc(as(GM), C, 'ship', 'state'), { hullTrauma: 10 }))
+  })
+})
+
+describe('logistics, captives and downtime picks', () => {
+  it('lets players read logistics and captives but not change them', async () => {
+    await assertSucceeds(getDoc(doc(as(MATT), C, 'logistics', 'state')))
+    await assertSucceeds(getDoc(doc(as(MATT), C, 'captives', 'prisoner')))
+    await assertFails(updateDoc(doc(as(MATT), C, 'logistics', 'state'), { fuel: 100 }))
+    await assertFails(setDoc(doc(as(MATT), C, 'captives', 'prisoner'), { name: 'Freed' }))
+    await assertSucceeds(updateDoc(doc(as(GM), C, 'logistics', 'state'), { fuel: 90 }))
+  })
+  it('lets a player write only their own downtime pick', async () => {
+    await assertSucceeds(setDoc(doc(as(MATT), C, 'picks', MATT), { thread: 'open', approach: 'Slice the logs' }))
+    await assertFails(setDoc(doc(as(MATT), C, 'picks', ENGINEER), { thread: 'open', approach: 'Forged' }))
+    await assertSucceeds(getDoc(doc(as(ENGINEER), C, 'picks', MATT)))
+  })
+  it('stops players changing thread progress', async () => {
+    await assertFails(updateDoc(doc(as(MATT), C, 'threads', 'open'), { filled: 3 }))
   })
 })
 

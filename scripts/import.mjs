@@ -1,7 +1,9 @@
 // Loads a seed file (ship, departments, crew, craft) into Firestore with the admin SDK.
 // Uses your gcloud sign-in (gcloud auth application-default login). Campaign data stays
 // outside this repo: pass the path to the seed file.
-//   node scripts/import.mjs <campaign-id> <seed.json> [--force]
+//   node scripts/import.mjs <campaign-id> <seed.json> [--force | --add=logistics,cargo]
+// --add creates records in only the named parts, and never overwrites one that exists.
+// Optional parts: logistics, cargo, captives, threads.
 // The seed may also hold "campaign" (name and modules) and "members" ({ email: {role, name, station} }).
 import { applicationDefault, initializeApp } from 'firebase-admin/app'
 import { getFirestore } from 'firebase-admin/firestore'
@@ -18,21 +20,30 @@ const root = getFirestore()
 const db = { doc: (p) => root.doc(`campaigns/${campaignId}/${p}`), collection: (p) => root.collection(`campaigns/${campaignId}/${p}`), batch: () => root.batch() }
 
 const existing = await db.doc('ship/state').get()
-if (existing.exists && flag !== '--force') {
+const only = flag?.startsWith('--add=') ? flag.slice(6).split(',') : null
+if (existing.exists && flag !== '--force' && !only) {
   console.error('ship/state already exists. Rerun with --force to overwrite the live ship.')
   process.exit(1)
 }
 
-if (seed.campaign) await root.doc(`campaigns/${campaignId}`).set(seed.campaign, { merge: true })
-const writes = [['members', seed.members ?? {}], ['ship', seed.ship ? { state: seed.ship } : {}], ['departments', seed.departments ?? {}], ['crew', seed.crew ?? {}], ['craft', seed.craft ?? {}]]
-let batch = db.batch(), n = 0, total = 0
+if (seed.campaign && !only) await root.doc(`campaigns/${campaignId}`).set(seed.campaign, { merge: true })
+const writes = [['members', seed.members ?? {}], ['ship', seed.ship ? { state: seed.ship } : {}], ['departments', seed.departments ?? {}], ['crew', seed.crew ?? {}], ['craft', seed.craft ?? {}],
+  ['logistics', seed.logistics ? { state: seed.logistics } : {}], ['cargo', seed.cargo ?? {}], ['captives', seed.captives ?? {}], ['threads', seed.threads ?? {}]]
+const unknown = (only ?? []).filter((c) => !writes.some(([name]) => name === c))
+if (unknown.length) { console.error(`Unknown parts: ${unknown.join(', ')}`); process.exit(1) }
+let batch = db.batch(), n = 0, total = 0, skipped = 0
 for (const [collection, docs] of writes) {
+  if (only && !only.includes(collection)) continue
   for (const [id, data] of Object.entries(docs)) {
-    batch.set(db.collection(collection).doc(id), data)
+    const ref = db.collection(collection).doc(id)
+    if (only) {
+      if ((await ref.get()).exists) { skipped++; continue }
+      batch.create(ref, data)
+    } else batch.set(ref, data)
     if (++n === 400) { await batch.commit(); batch = db.batch(); n = 0 }
     total++
   }
 }
 await batch.commit()
 await db.collection('log').add({ at: new Date(), who: 'import script', what: `Imported ${total} records from ${path.split('/').pop()}` })
-console.log(`Imported ${total} records into campaigns/${campaignId}.`)
+console.log(`Imported ${total} records into campaigns/${campaignId}.${skipped ? ` Left ${skipped} existing records alone.` : ''}`)

@@ -1,16 +1,35 @@
 import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signOut, type User } from 'firebase/auth'
 import { useEffect, useState } from 'react'
 import { BridgeBoard } from './BridgeBoard'
+import { GMPanel } from './GMPanel'
+import { Logistics } from './Logistics'
+import { Threads } from './Threads'
+import { Roster } from './Roster'
+import { Station, STATIONS } from './Station'
 import { useCollection, useDoc, useSyncing } from './data'
 import { at, campaignPath } from './campaign'
-import { auth, google, useEmulators } from './firebase'
-import type { Campaign, Craft, CrewMember, Department, Member, Ship } from './model'
+import { auth, db, google, useEmulators } from './firebase'
+import { collection, onSnapshot, query, where } from 'firebase/firestore'
+import type { Campaign, Captive, Craft, CrewMember, Department, Logistics as LogisticsData, Member, Pick, Ship, StationId, Thread } from './model'
+import type { CargoItem } from './rules/logistics'
 import './App.css'
 
 export default function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined)
   useEffect(() => onAuthStateChanged(auth, setUser), [])
 
+  if (user === undefined) return <Splash>Connecting…</Splash>
+  if (!user) return (
+    <Splash>
+      <button className="primary" onClick={() => signInWithPopup(auth, google)}>Sign in with Google</button>
+      {useEmulators && <TestLogins />}
+    </Splash>
+  )
+  // A fresh console for each person who signs in, so nothing carries over from the last one.
+  return <Console key={user.uid} user={user} />
+}
+
+function Console({ user }: { user: User }) {
   const email = user?.email?.toLowerCase() ?? ''
   const member = useDoc<Member>(at(`members/${email || '_'}`), !!email)
   const ok = !!member
@@ -20,15 +39,22 @@ export default function App() {
   const departments = useCollection<Department>(at('departments'), shipOn)
   const crew = useCollection<CrewMember>(at('crew'), shipOn)
   const craft = useCollection<Craft>(at('craft'), shipOn)
+  const logistics = useDoc<LogisticsData>(at('logistics/state'), shipOn)
+  const cargo = useCollection<CargoItem>(at('cargo'), shipOn)
+  const captives = useCollection<Captive>(at('captives'), shipOn)
+  const isGM = member?.role === 'gm'
+  const threads = useThreads(isGM, ok)
+  const picks = useCollection<Pick>(at('picks'), ok)
+  const members = useCollection<Member>(at('members'), ok && isGM)
   const syncing = useSyncing(campaignPath, ok)
+  const message = useDoc<{ text: string }>(at(`messages/${email || '_'}`), ok && member?.role === 'player')
+  const drill = useDoc<{ active: boolean }>(at('gm/drill'), ok && member?.role === 'gm')
+  const [view, setView] = useHashView()
+  const [gmStation, setGmStation] = useState<StationId>('gunnery')
 
-  if (user === undefined) return <Splash>Connecting…</Splash>
-  if (!user) return (
-    <Splash>
-      <button className="primary" onClick={() => signInWithPopup(auth, google)}>Sign in with Google</button>
-      {useEmulators && <TestLogins />}
-    </Splash>
-  )
+  const views: View[] = [...(shipOn ? ['bridge', 'station', 'roster', 'logistics'] as View[] : []), 'threads', ...(isGM && shipOn ? ['gm'] as View[] : [])]
+  const current: View = views.includes(view) ? view : views[0]
+
   if (member === undefined) return <Splash>Checking clearance…</Splash>
   if (!member) return <Splash><p>{user.email} isn't on the crew list. Ask the GM to add you.</p><button onClick={() => signOut(auth)}>Sign out</button></Splash>
 
@@ -37,17 +63,35 @@ export default function App() {
       <header className="topbar">
         <div className="brand">{campaign?.name ?? 'Campaign'} {shipOn && ship && <span>// {ship.name}</span>}</div>
         <div className="who">
+          {drill && <span className="sim" title="Only the GM sees this">SIMULATION</span>}
           {syncing && <span className="syncing" title="Showing the saved copy until the server answers">SYNCING…</span>}
           {ship?.combat.active && <span className="round">COMBAT · ROUND {ship.combat.round}</span>}
           <span>{member.name} · {member.role === 'gm' ? 'GM' : member.station}</span>
           <button onClick={() => signOut(auth)}>Sign out</button>
         </div>
       </header>
+      <nav className="tabs">
+        {views.map((v) => (
+          <button key={v} className={current === v ? 'active' : ''} onClick={() => setView(v)}>{VIEW_LABEL[v]}</button>
+        ))}
+        {current === 'station' && isGM && (
+          <select value={gmStation} onChange={(e) => setGmStation(e.target.value as StationId)}>
+            {(Object.keys(STATIONS) as StationId[]).map((s) => <option key={s} value={s}>{STATIONS[s]}</option>)}
+          </select>
+        )}
+      </nav>
+      {message?.text && <div className="gm-message"><b>Message from the GM:</b> {message.text}</div>}
       {campaign === undefined ? <p className="loading">Loading campaign…</p>
+        : current === 'threads' ? <Threads threads={threads ?? {}} picks={picks ?? {}} members={members} email={email} isGM={isGM} who={member.name} />
         : !shipOn ? <p className="loading">This campaign has no ship module switched on.</p>
-        : ship && departments && crew && craft
-          ? <BridgeBoard ship={ship} departments={departments} crew={crew} craft={craft} />
-          : <p className="loading">{ship === null ? 'No ship data yet.' : 'Loading ship status…'}</p>}
+        : current === 'logistics' ? <Logistics logistics={logistics} cargo={cargo ?? {}} captives={captives ?? {}} isGM={isGM} who={member.name} />
+        : !(ship && departments && crew && craft) ? <p className="loading">{ship === null ? 'No ship data yet.' : 'Loading ship status…'}</p>
+        : current === 'gm' && isGM ? <GMPanel ship={ship} departments={departments} crew={crew} craft={craft} who={member.name} />
+        : current === 'roster' ? <Roster crew={crew} departments={departments} isGM={member.role === 'gm'} who={member.name} />
+        : current === 'station' ? (member.role === 'gm' || member.station
+            ? <Station station={member.role === 'gm' ? gmStation : member.station!} ship={ship} departments={departments} crew={crew} canAct />
+            : <p className="loading">You don't have a station yet. Ask the GM to assign one.</p>)
+        : <BridgeBoard ship={ship} departments={departments} crew={crew} craft={craft} />}
     </div>
   )
 }
@@ -62,7 +106,35 @@ function TestLogins() {
   const as = (email: string) => signInWithCredential(auth, GoogleAuthProvider.credential(JSON.stringify({ sub: email, email, email_verified: true })))
   return (
     <p className="test-logins">
-      Test database: <button onClick={() => as('gm@test.example')}>Test GM</button> <button onClick={() => as('gunner@test.example')}>Test Gunner</button>
+      Test database: <button onClick={() => as('gm@test.example')}>Test GM</button> <button onClick={() => as('gunner@test.example')}>Test Gunner</button> <button onClick={() => as('engineer@test.example')}>Test Engineer</button>
     </p>
   )
+}
+
+type View = 'bridge' | 'station' | 'roster' | 'logistics' | 'threads' | 'gm'
+const VIEW_LABEL: Record<View, string> = { bridge: 'Bridge', station: 'My station', roster: 'Crew roster', logistics: 'Logistics & brig', threads: 'Downtime threads', gm: 'GM control' }
+const ALL_VIEWS = Object.keys(VIEW_LABEL)
+
+// Players may only read OPEN and RESOLVED threads, so they ask for just those;
+// a request that could include HIDDEN ones would be refused outright.
+function useThreads(isGM: boolean, enabled: boolean) {
+  const [data, setData] = useState<Record<string, Thread> | undefined>(undefined)
+  useEffect(() => {
+    if (!enabled) return
+    const q = isGM ? collection(db, at('threads')) : query(collection(db, at('threads')), where('status', 'in', ['OPEN', 'RESOLVED']))
+    return onSnapshot(q, (s) => { const out: Record<string, Thread> = {}; s.forEach((d) => { out[d.id] = d.data() as Thread }); setData(out) }, () => setData({}))
+  }, [isGM, enabled])
+  return data
+}
+
+// The open screen is kept in the page address (#station), so a reload stays on it.
+function useHashView(): [View, (v: View) => void] {
+  const read = () => (ALL_VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'bridge') as View
+  const [view, setViewState] = useState<View>(read)
+  useEffect(() => {
+    const on = () => setViewState(read())
+    window.addEventListener('hashchange', on)
+    return () => window.removeEventListener('hashchange', on)
+  }, [])
+  return [view, (v) => { location.hash = v; setViewState(v) }]
 }

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import type { Arc, Craft, CrewMember, Department, Ship, StationId, ZoneId } from './model'
 import { crewSetback, teamStatus, teamStrength } from './rules/crew'
 import { teamRoll } from './rules/dice'
+import { weaponReady } from './rules/combat'
 import { tokensSpent } from './rules/power'
 import { netDefense } from './rules/zones'
 
@@ -115,10 +116,10 @@ export function BridgeBoard({ ship, departments, crew, craft }: {
           <thead><tr><th>Weapon</th><th>Arc</th><th>Dmg</th><th>Crit</th><th>Range</th><th>Qualities</th><th>Ammo</th><th>Status</th></tr></thead>
           <tbody>
             {Object.entries(ship.weapons).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, w]) => (
-              <tr key={id} className={w.online ? '' : 'offline'}>
+              <tr key={id} className={weaponReady(ship, id) ? '' : 'offline'}>
                 <td>{w.name}</td><td>{w.arc}</td><td>{w.damage}</td><td>{w.crit}</td><td>{w.range}</td><td>{w.qualities}</td>
                 <td>{w.maxAmmo === null ? '—' : `${w.ammo} / ${w.maxAmmo}`}</td>
-                <td><em className={w.online ? 'ok-text' : 'bad-text'}>{w.online ? 'ONLINE' : 'OFFLINE'}</em></td>
+                <td><em className={weaponReady(ship, id) ? 'ok-text' : 'bad-text'}>{weaponReady(ship, id) ? 'READY' : !w.online || ship.zones[w.zone]?.integrity === 0 ? 'OFFLINE' : w.maxAmmo !== null && !w.ammo ? 'NO AMMO' : 'OFFLINE'}</em></td>
               </tr>
             ))}
           </tbody>

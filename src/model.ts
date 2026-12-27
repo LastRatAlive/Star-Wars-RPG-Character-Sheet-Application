@@ -120,3 +120,44 @@ export interface Campaign {
   system: 'ffg-star-wars'
   modules: { ship?: boolean }
 }
+
+export interface Supply { name: string; capacity: number; stock: number; unit: string; note: string }
+
+export interface Logistics {
+  fuel: number
+  fuelPerJump: number
+  fuelNote: string
+  cargoCapacity: number
+  supplies: Supply[]
+  hardpoints: { max: number; installed: { name: string; hp: number; note: string }[] }
+}
+
+export interface Captive {
+  kind: 'group' | 'person'
+  name: string
+  status: string
+  note: string
+  // groups
+  total?: number
+  aboard?: number
+  elsewhere?: number
+  elsewhereWith?: string
+  // people
+  group?: string
+  heldBy?: string
+  location?: string
+}
+
+export interface Thread {
+  code: string
+  title: string
+  known: string
+  ways: string
+  type: string
+  status: 'OPEN' | 'RESOLVED' | 'HIDDEN'
+  filled: number
+  needed: number
+  order: number
+}
+
+export interface Pick { thread: string; approach: string; name: string; at?: unknown }

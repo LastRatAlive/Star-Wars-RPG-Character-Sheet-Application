@@ -71,6 +71,11 @@ service cloud.firestore {
         allow read: if isMember();
         allow write: if isGM();
       }
+      // Fuel, supplies and hardpoints.
+      match /logistics/{doc} {
+        allow read: if isMember();
+        allow write: if isGM();
+      }
       match /cargo/{id} {
         allow read: if isMember();
         allow write: if isGM();
