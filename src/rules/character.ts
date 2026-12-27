@@ -1,3 +1,4 @@
+import type { Drive } from './drives'
 import { dicePool } from './dice'
 import type { Die } from './roller'
 
@@ -55,6 +56,7 @@ export interface Sheet {
   gear: Gear[]
   adjustments: Adjustment[]
   background: string
+  drives?: Drive[] // obligation, duty and motivation
   requests: Request[]
 }
 

@@ -4,6 +4,7 @@ import { at } from './campaign'
 import { db } from './firebase'
 import { type Armory, EMPTY_ARMORY } from './rules/catalog'
 import type { CareerInfo, GameData, Sheet, SkillInfo, SpecInfo } from './rules/character'
+import type { DriveKind } from './rules/drives'
 import type { Npc, NpcTemplate } from './rules/npc'
 
 // The GM gets every sheet. A player asks for only their own; asking for more would be refused.
@@ -54,6 +55,9 @@ export function useGameData(sheet: Sheet | undefined) {
 
 // Weapons or gear to pick from, read when someone first opens the list.
 export const loadCatalog = <T,>(part: 'weapons' | 'gear') => load<{ list: T[] }>(`catalog-${part}`).then((d) => d.list)
+
+// Official names to suggest while typing an obligation, duty or motivation.
+export const loadDriveNames = () => load<Partial<Record<DriveKind, string[]>>>('drives')
 
 // Undefined until it has loaded, so the page doesn't offer the wrong list for a moment.
 export function useArmory() {

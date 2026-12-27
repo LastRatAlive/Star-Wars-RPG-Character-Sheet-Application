@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import * as act from './actions'
 import { CharacterSheet } from './CharacterSheet'
+import { PartyDrives } from './Drives'
 import type { Bio, Member, NpcCard } from './model'
 import { useSheets } from './useCharacters'
 
@@ -38,6 +39,7 @@ export function Characters({ bios, npcCards, members, email, isGM, who }: {
           </div>
         </section>
       ))}
+      {isGM && list.length > 0 && <PartyDrives list={list} sheets={sheets} />}
       {Object.keys(npcCards).length > 0 && <h2 className="party-heading">People you know</h2>}
       {Object.entries(npcCards).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, c]) => (
         <section key={id} className="panel bio-card"><div className="bio-main"><b>{c.name}</b> <span className="muted">{c.role}</span>{c.blurb && <p>{c.blurb}</p>}</div></section>

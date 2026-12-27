@@ -251,3 +251,4 @@ html:has(.sheet-up[open]) { overflow: hidden; }
 .catalog-list { max-height: 24rem; overflow-y: auto; overscroll-behavior: contain; } .catalog-item { border-bottom: 1px solid var(--rule); } .catalog-item.open { background: var(--panel); }
 .catalog-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.1rem 0.8rem; width: 100%; padding: 0.45rem 0.3rem; text-align: left; background: none; border: 0; } .catalog-open { padding: 0 0.3rem 0.6rem; }
 .app.phone .catalog-top input { flex-basis: 100%; } .app.phone .catalog-top select { flex-basis: 100%; } .app.phone .catalog-top button { flex: 1; } .app.phone .catalog-list { max-height: 55vh; }
+.party-drives { grid-column: 1 / -1; } .drives textarea { width: 100%; box-sizing: border-box; }

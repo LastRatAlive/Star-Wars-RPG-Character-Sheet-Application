@@ -15,6 +15,7 @@ import { useGameData, type SpecIndex } from './useCharacters'
 import { usePhone } from './usePhone'
 import { GearCatalog, RulesLink, WeaponCatalog } from './Catalog'
 import { addGear, toWeapon } from './rules/catalog'
+import { Drives } from './Drives'
 import { BLANK_WEAPON, WeaponForm } from './WeaponForm'
 
 type Tab = 'actions' | 'talents' | 'equipment' | 'background' | 'notes'
@@ -330,6 +331,7 @@ function SaveText({ label, hint, value, rows = 6, readOnly, onSave }: { label: s
 function Background({ id, bio, sheet, run }: { id: string; bio: Bio; sheet: Sheet; run: Run }) {
   return (
     <>
+      <Drives id={id} sheet={sheet} run={run} />
       <SaveText label="Appearance" hint="Everyone in the campaign can read this" rows={3} value={bio.appearance} onSave={(appearance) => run(act.updateBio(id, { appearance }))} />
       <SaveText label="Public background" hint="Everyone in the campaign can read this" value={bio.background} onSave={(background) => run(act.updateBio(id, { background }))} />
       <SaveText label="Private background" hint="Only the player and the GM can read this" value={sheet.background} rows={10} onSave={(background) => run(act.updateSheet(id, { background }))} />

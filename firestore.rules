@@ -123,14 +123,14 @@ service cloud.firestore {
         return get(/databases/$(database)/documents/campaigns/$(campaign)/sheets/$(id)).data.owner == email();
       }
 
-      // Full sheets: only the player and the GM. The player keeps wounds, gear and notes up
+      // Full sheets: only the player and the GM. The player keeps wounds, gear and story up
       // to date and may ask to spend XP; ranks, talents, XP and characteristics change only
       // when the GM approves.
       match /sheets/{id} {
         allow read: if isGM() || (isMember() && resource.data.owner == email());
         allow write: if isGM();
         allow update: if isMember() && resource.data.owner == email()
-          && changesOnly(['wounds', 'strain', 'crits', 'credits', 'weapons', 'gear', 'background', 'requests']);
+          && changesOnly(['wounds', 'strain', 'crits', 'credits', 'weapons', 'gear', 'background', 'drives', 'requests']);
       }
       match /notes/{id} {
         allow read: if isGM() || (isMember() && ownsSheet(id));

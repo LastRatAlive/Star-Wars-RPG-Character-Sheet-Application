@@ -190,6 +190,13 @@ describe('character sheets', () => {
     await assertFails(updateDoc(doc(as(ENGINEER), C, 'sheets', 'gunner'), { wounds: 9 }))
     await assertSucceeds(updateDoc(doc(as(GM), C, 'sheets', 'gunner'), { xpAvailable: 5 }))
   })
+  it('lets a player write their own obligation, duty and motivation, and nobody else\'s', async () => {
+    const drives = [{ kind: 'duty', name: 'Support', value: 5, note: '' }]
+    await assertSucceeds(updateDoc(doc(as(MATT), C, 'sheets', 'gunner'), { drives }))
+    await assertSucceeds(updateDoc(doc(as(GM), C, 'sheets', 'gunner'), { drives: [] }))
+    await assertFails(updateDoc(doc(as(ENGINEER), C, 'sheets', 'gunner'), { drives }))
+    await assertFails(updateDoc(doc(as(MATT), C, 'sheets', 'gunner'), { drives, xpAvailable: 99 }))
+  })
   it('lets a player write only the public parts of their own bio', async () => {
     await assertSucceeds(updateDoc(doc(as(MATT), C, 'characters', 'gunner'), { background: 'A quiet one' }))
     await assertFails(updateDoc(doc(as(MATT), C, 'characters', 'gunner'), { name: 'Admiral' }))

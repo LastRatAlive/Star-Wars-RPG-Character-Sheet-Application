@@ -221,7 +221,7 @@ export async function downloadBackup(campaignName: string) {
 // talents and XP go through a request that the GM approves.
 type SheetT = import('./rules/character').Sheet
 type RequestT = import('./rules/character').Request
-export type OwnFields = Partial<Pick<SheetT, 'wounds' | 'strain' | 'crits' | 'credits' | 'weapons' | 'gear' | 'background'>>
+export type OwnFields = Partial<Pick<SheetT, 'wounds' | 'strain' | 'crits' | 'credits' | 'weapons' | 'gear' | 'background' | 'drives'>>
 const sheetRef = (id: string) => doc(db, at(`sheets/${id}`))
 
 export const updateSheet = (id: string, fields: OwnFields) => updateDoc(sheetRef(id), fields)
