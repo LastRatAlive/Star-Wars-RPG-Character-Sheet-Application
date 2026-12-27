@@ -4,6 +4,7 @@ import { at } from './campaign'
 import { db } from './firebase'
 import { type Armory, EMPTY_ARMORY } from './rules/catalog'
 import type { CritTables } from './rules/crits'
+import type { SymbolData } from './Symbols'
 import type { CareerInfo, GameData, Sheet, SkillInfo, SpecInfo } from './rules/character'
 import type { CreationInfo, Draft, SpeciesInfo } from './rules/creation'
 import type { DriveKind } from './rules/drives'
@@ -42,6 +43,7 @@ const loadSignatures = () => load<{ list: Record<string, SignatureInfo> }>('sign
 
 export const loadCrits = () => load<CritTables>('crits').catch((e) => { if (/is missing/.test(e.message)) return null; throw e })
 
+export const loadSymbols = () => load<SymbolData>('symbols')
 export const loadSpec = (key: string) => load<SpecInfo>(`spec-${key}`)
 
 export type SpecIndex = Record<string, { name: string; universal: boolean }>

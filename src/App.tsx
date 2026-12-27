@@ -109,7 +109,7 @@ function Console({ user }: { user: User }) {
 
   const me = { isGM, name: member.name, email, station: member.station ?? '' as const }
   return (
-    <RollTable email={email} player={member.name} isGM={isGM} players={Object.values(members ?? {}).filter((m) => m.role === 'player').length}>
+    <RollTable fights={[...(enc ? ['fight' as const] : []), ...(round ? ['ship' as const] : [])]} email={email} player={member.name} isGM={isGM} players={Object.values(members ?? {}).filter((m) => m.role === 'player').length}>
     <EncounterProvider enc={enc} isGM={isGM} player={member.name} email={email} npcs={npcs} bios={bios ?? {}} cards={npcCards ?? {}}
       go={show}>
     <div className={`app ${phone ? 'phone' : ''}`}>

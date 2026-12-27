@@ -1,3 +1,5 @@
+import { spend } from './rules/shipFire'
+import { Hints, Net } from './Symbols'
 import { collection, onSnapshot } from 'firebase/firestore'
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from 'react'
 import { BottomSheet } from './BottomSheet'
@@ -11,7 +13,7 @@ import { type Sheet, skillDice, type Weapon } from './rules/character'
 import { d100 } from './rules/crits'
 import { against, type Band, bandsFor, critTriggers, currentSlot, type Encounter, foeFrom, type Foe, type Hit, isClose, pastRange, type Person, personFor, qualities, slots } from './rules/encounter'
 import { type Npc, npcDice } from './rules/npc'
-import { describe, type Die, type RollResult } from './rules/roller'
+import { type Die, type RollResult } from './rules/roller'
 import { weaponSound } from './rules/sounds'
 import { loadCrits, useGameData, useSheets, useSkills } from './useCharacters'
 
@@ -111,6 +113,7 @@ function AttackDialog({ enc, spec, targets, player, email, onPlain, onClose }: {
   const [result, setResult] = useState<RollResult | null>(null)
   const [damage, setDamage] = useState(0)
   const [uses, setUses] = useState(1)
+  const [purse, setPurse] = useState({ advantage: 0, triumph: 0 }) // left to spend
   const [sent, setSent] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [pc, setPc] = useState<{ id: string; melee: number; ranged: number; adversary: number } | null>(null)
@@ -130,7 +133,7 @@ function AttackDialog({ enc, spec, targets, player, email, onPlain, onClose }: {
   const go = () => {
     const targetName = targets.find((t) => t.id === target)?.name ?? ''
     setName(targetName)
-    rollIt(spec.who, `${w.name} at ${targetName}`, [...spec.dice, ...extra], spec.damage, weaponSound(w), spec.hidden, (r) => { setResult(r); setDamage((spec.damage ?? 0) + Math.max(0, r.success)) })
+    rollIt(spec.who, `${w.name} at ${targetName}`, [...spec.dice, ...extra], spec.damage, weaponSound(w), spec.hidden, (r) => { setResult(r); setPurse({ advantage: r.advantage, triumph: r.triumph }); setDamage((spec.damage ?? 0) + Math.max(0, r.success)) })
   }
   const send = (crit: boolean) => {
     setError('')
@@ -139,7 +142,7 @@ function AttackDialog({ enc, spec, targets, player, email, onPlain, onClose }: {
       damage: Math.max(0, Math.round(damage)), pierce: q.pierce, stun, crit: crit ? { roll: d100(), bonus } : null,
     }
     setSent('')
-    act.sendHit(hit).then(setSent, (e) => { setSent(null); setError(e.message) })
+    act.sendHit(hit).then((id) => { setSent(id); if (crit && w.crit) setPurse((p) => spend(p, uses, w.crit!, false)) }, (e) => { setSent(null); setError(e.message) })
   }
   const step = (label: string, n: number, set: (n: number) => void) => <span className="stepper"><i className={`die die-${label === 'Boost' ? 'b' : 's'}`} />{label} <button aria-label={`Less ${label}`} disabled={!n} onClick={() => set(n - 1)}>−</button><b>{n}</b><button aria-label={`More ${label}`} onClick={() => set(n + 1)}>+</button></span>
   return (
@@ -156,7 +159,7 @@ function AttackDialog({ enc, spec, targets, player, email, onPlain, onClose }: {
         <p className="muted small">Difficulty and the target's defenses are already in. Dice you set in the tray join too.</p>
         <div className="row wrap"><button className="primary roll-now" disabled={!target || !stats} onClick={go}>{target ? 'Roll attack' : 'Pick a target'}</button><button onClick={onPlain}>Roll without a target</button></div>
       </div> : <div className="attack" role="status">
-        <span className="big-result"><strong className={result.succeeded ? 'ok-text' : 'bad-text'}>{result.succeeded ? 'Hit' : 'Miss'}</strong><span>{describe(result)}</span></span>
+        <span className="big-result"><strong className={result.succeeded ? 'ok-text' : 'bad-text'}>{result.succeeded ? 'Hit' : 'Miss'}</strong><Net r={result} /></span>
         {result.succeeded && sent === null && <>
           <label className="row">Damage <input type="number" min={0} max={500} value={damage} onChange={(e) => setDamage(+e.target.value)} /> {stun ? 'stun' : ''}{q.pierce > 0 && ` · ignores ${q.pierce} soak`}</label>
           {triggers > 1 && <span className="stepper">Critical triggers to use <button aria-label="Fewer triggers" disabled={uses === 1} onClick={() => setUses(uses - 1)}>−</button><b>{uses} of {triggers}</b><button aria-label="More triggers" disabled={uses === triggers} onClick={() => setUses(uses + 1)}>+</button></span>}
@@ -166,6 +169,7 @@ function AttackDialog({ enc, spec, targets, player, email, onPlain, onClose }: {
           </div></>}
         {sent !== null && <Reply id={sent} />}
         {result.succeeded && sent && q.again && <p><button onClick={() => { setSent(null); setUses(1) }}>Hit again (Linked or Auto-fire)</button></p>}
+        <Hints r={{ ...result, ...purse }} where={['fight']} noCrit />
       </div>}
     </BottomSheet>
   )

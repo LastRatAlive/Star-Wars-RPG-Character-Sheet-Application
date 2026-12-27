@@ -8,7 +8,9 @@ import { at } from './campaign'
 import { db } from './firebase'
 import { playSound, useSoundFeed } from './sound'
 import { usePhone } from './usePhone'
-import { describe, roll, usesDice, summary, tally, upgrade, type Die, type RollResult } from './rules/roller'
+import { Faces, Hints, Net } from './Symbols'
+import type { Setting } from './rules/hints'
+import { roll, usesDice, summary, tally, upgrade, type Die, type RollResult } from './rules/roller'
 
 // The table's shared dice. Every roll in the app goes through here: it adds the dice set in
 // the sidebar, rolls, and saves the result so everyone sees it. A secret roll is saved under
@@ -45,7 +47,7 @@ function useFeed(path: string, enabled: boolean) {
   return list
 }
 
-export function RollTable({ email, player, isGM, players, children }: { email: string; player: string; isGM: boolean; players: number; children: ReactNode }) {
+export function RollTable({ email, player, isGM, players, fights, children }: { fights: Setting[]; email: string; player: string; isGM: boolean; players: number; children: ReactNode }) {
   const [extra, setExtra] = useState(NONE)
   const [secret, setSecret] = useState(false)
   const [open, setOpen] = useState(() => window.innerWidth >= DOCK_WIDTH)
@@ -110,6 +112,8 @@ export function RollTable({ email, player, isGM, players, children }: { email: s
   const title = (r: Roll) => (r.who === r.player ? r.what : `${r.who}: ${r.what}`)
   const latest = rolls[0]
 
+  // Attacks get the hints for the kind of fight that's on.
+  const settings = (damage: number | null): Setting[] => (damage === null ? ['any'] : fights.length ? fights : ['fight'])
   const phone = usePhone()
   const secretBox = isGM && <label className={`secret-box ${secret ? 'warn-text' : ''}`}><input type="checkbox" checked={secret} onChange={(e) => setSecret(e.target.checked)} /> Roll in secret (only you see it)</label>
   const feed = (
@@ -119,8 +123,9 @@ export function RollTable({ email, player, isGM, players, children }: { email: s
         <li key={r.id} className={r.secret ? 'secret' : ''}>
           <div className="feed-head"><small>{r.player}{r.secret && ' · SECRET'}</small><small>{r.at.toDate().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</small></div>
           <b>{title(r)}</b>
-          <span className="pool">{r.faces.map((f, i) => <i key={i} className={`die die-${f.die}`} title={f.face ? describe(tally([f])) : 'blank'} />)}</span>
-          <div className={tone(r)}>{summary(r.result, r.damage)}</div>
+          <Faces faces={r.faces} />
+          <div className={tone(r)}><Line r={r} /></div>
+          <Hints r={r.result} where={settings(r.damage)} />
           <button className="copy" onClick={() => navigator.clipboard.writeText(`${r.player} ${r.faces.length ? `rolled ${title(r)}. ${summary(r.result, r.damage)}` : `· ${title(r)}`}`).then(() => setCopied(r.id), () => {})}>{copied === r.id ? 'Copied' : 'Copy result'}</button>
           {r.secret && <><button className="copy" onClick={() => reveal(r)}>Show everyone</button><button className="copy" onClick={() => run(deleteDoc(doc(db, at(`gm/rolls/list/${r.id}`))))}>Delete</button></>}
         </li>
@@ -144,14 +149,14 @@ export function RollTable({ email, player, isGM, players, children }: { email: s
         : (latest || pool.length > 0 || armed) && (
           <button className="roll-strip" onClick={() => setOpen(true)}>
             {pool.length > 0 && <b>+{pool.length} dice</b>}{armed && <b className="ok-text">DESTINY</b>}{isGM && secret && <b className="warn-text">SECRET</b>}
-            {latest && <span>{latest.faces.length > 0 && <><em className={tone(latest)}>{summary(latest.result, latest.damage)}</em> · </>}{title(latest)}</span>}
+            {latest && <span>{latest.faces.length > 0 && <><em className={tone(latest)}><Line r={latest} short /></em> · </>}{title(latest)}</span>}
           </button>))}
       {phone && open && (
         <BottomSheet title="Dice" onClose={() => setOpen(false)} footer={<>
           <button disabled={!pool.length} onClick={() => setExtra(NONE)}>Clear</button>
           <button className="primary roll-now" disabled={!pool.length} onClick={() => rollIt(player, 'Dice', [])}>{pool.length ? `Roll ${pool.length} ${pool.length === 1 ? 'die' : 'dice'}` : 'Tap dice to add them'}</button></>}>
           {error && <p className="bad-text">{error}</p>}
-          <div role="status">{mine && <div className="tray-result"><BigResult r={mine} /></div>}</div>
+          <div role="status">{mine && <div className="tray-result"><BigResult r={mine} /><Hints r={mine.result} where={settings(mine.damage)} /></div>}</div>
           {destiny}
           <div className="dice-grid">
             {EXTRAS.map(([d, label]) => (
@@ -171,7 +176,7 @@ export function RollTable({ email, player, isGM, players, children }: { email: s
       {!phone && !open && (
         <button className="roll-bar" onClick={() => setOpen(true)}>
           <b>Rolls{pool.length > 0 && ` · ${pool.length} extra dice set`}{armed && ' · DESTINY'}{isGM && secret && ' · SECRET'}</b>
-          {latest && <span>{title(latest)}{latest.faces.length > 0 && ': '}<em className={tone(latest)}>{summary(latest.result, latest.damage)}</em></span>}
+          {latest && <span>{title(latest)}{latest.faces.length > 0 && ': '}<em className={tone(latest)}><Line r={latest} short /></em></span>}
         </button>
       )}
       {!phone && open && (
@@ -199,6 +204,13 @@ export function RollTable({ email, player, isGM, players, children }: { email: s
   )
 }
 
+// One line for the feed: success or failure, the net symbols, and any damage.
+function Line({ r, short }: { r: Shown; short?: boolean }) {
+  if (!r.faces.length) return null
+  const check = usesDice(r.faces, 'gyprbs')
+  return <>{check && `${r.result.succeeded ? 'Success' : 'Failure'} `}<Net r={r.result} short={short} />{check && r.result.succeeded && r.damage !== null && ` · ${r.damage + r.result.success} damage`}</>
+}
+
 // Your own roll, large enough to read across a table.
 function BigResult({ r }: { r: Mine }) {
   const force = !usesDice(r.result.faces, 'gyprbs')
@@ -207,8 +219,8 @@ function BigResult({ r }: { r: Mine }) {
     <span className="big-result">
       <small>{r.title}{r.secret && ' · SECRET'}</small>
       <strong className={force ? '' : r.result.succeeded ? 'ok-text' : 'bad-text'}>{force ? 'Force' : r.result.succeeded ? 'Success' : 'Failure'}{r.damage !== null && r.result.succeeded && ` · ${r.damage + r.result.success} damage`}</strong>
-      <span>{describe(r.result)}</span>
-      <span className="pool">{r.result.faces.map((f, i) => <i key={i} className={`die die-${f.die}`} />)}</span>
+      <Net r={r.result} />
+      <Faces faces={r.result.faces} big />
     </span>
   )
 }

@@ -1,3 +1,4 @@
+import { Hints, Net } from './Symbols'
 import { Fragment, type ReactNode, useState } from 'react'
 import { BottomSheet } from './BottomSheet'
 import { Casualties } from './Casualties'
@@ -7,7 +8,7 @@ import type { Run } from './Encounter'
 import type { Arc, CrewMember, Department, Ship, ZoneId } from './model'
 import { DicePool, useRoll } from './Rolls'
 import { d100, hullLimit, speedNow, strainLimit } from './rules/crits'
-import { describe, type Die, parsePool, type RollResult } from './rules/roller'
+import { type Die, parsePool, type RollResult } from './rules/roller'
 import { aimDice, ARCS, blankShip, canCrit, type EnemyShip, gunLines, gunQualities, ourDefense, parseGuns, reloading, shipState, type Shot, spend } from './rules/shipFire'
 import type { Effect, ShipRound } from './rules/shipRound'
 import * as act from './shipRoundActions'
@@ -83,7 +84,7 @@ export function FireDialog({ who, dice, guns, targets, sil, against = [], zones,
         <p className="muted small">{gun.qualities && `${gun.qualities}. `}Size, shields and what's in effect are already in. Check that the target is within {gun.range.toLowerCase()} range and in the weapon's arc.</p>
         <button className="primary roll-now" disabled={!target || (!!gun.why && !zones)} onClick={go}>{target ? `Fire at ${target.name}` : 'Pick a target'}</button>
       </div> : <div className="attack" role="status">
-        <span className="big-result"><strong className={result.succeeded ? 'ok-text' : 'bad-text'}>{result.succeeded ? 'Hit' : 'Miss'}</strong><span>{describe(result)}</span></span>
+        <span className="big-result"><strong className={result.succeeded ? 'ok-text' : 'bad-text'}>{result.succeeded ? 'Hit' : 'Miss'}</strong><Net r={result} /></span>
         {hits.map((h, i) => <p key={i} className="note">{h}</p>)}
         {result.succeeded && (!extra || again) && <>
           {extra && <p>This weapon is linked: spend 2 of your {purse.advantage} advantage left to hit again.</p>}
@@ -92,6 +93,7 @@ export function FireDialog({ who, dice, guns, targets, sil, against = [], zones,
           <div className="row wrap">
             {triggers > 0 && <button className="primary roll-now" disabled={busy} onClick={() => land(true)}>Hit {target!.name} and roll crit</button>}
             <button className={triggers ? '' : 'primary roll-now'} disabled={busy} onClick={() => land(false)}>Hit {target!.name}{triggers > 0 && ', no crit'}</button></div></>}
+        <Hints r={{ ...result, ...purse }} where={['ship']} noCrit />
         {hits.length > 0 && after?.(zone)}
       </div>}
     </BottomSheet>
