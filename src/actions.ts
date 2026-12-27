@@ -286,7 +286,7 @@ export async function saveNpc(id: string, n: NpcT, notes: string) {
   if (notes.trim()) batch.set(npcNote(id), { text: notes })
   else batch.delete(npcNote(id))
   const card = doc(db, at(`npcBios/${id}`))
-  if (n.shared) batch.set(card, { name: n.name, role: n.role, blurb: n.blurb })
+  if (n.shared) batch.set(card, { name: n.name, role: n.role, blurb: n.blurb, ...(n.crewId ? { crewId: n.crewId } : {}) })
   else batch.delete(card)
   await batch.commit()
 }

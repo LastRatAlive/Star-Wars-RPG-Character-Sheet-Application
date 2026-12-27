@@ -7,7 +7,7 @@ import { Logistics } from './Logistics'
 import { Npcs, Squad } from './Npcs'
 import { ObligationPage } from './Obligation'
 import type { PublicObligation } from './actions'
-import { useNpcs } from './useCharacters'
+import { useNpcs, useSheets } from './useCharacters'
 import { useRedAlert } from './RedAlert'
 import { DestinyCall, RollTable } from './Rolls'
 import { Threads } from './Threads'
@@ -70,6 +70,8 @@ function Console({ user }: { user: User }) {
 
   const [npcStart, setNpcStart] = useState<CrewMember | null>(null)
   const npcStarted = useCallback(() => setNpcStart(null), [])
+  const [sheetStart, setSheetStart] = useState<string | null>(null)
+  const sheetStarted = useCallback(() => setSheetStart(null), [])
 
   const lent = isGM ? [] : Object.values(npcs ?? {})
   const views: View[] = [...(shipOn ? ['bridge', 'station', 'roster', 'logistics'] as View[] : []), 'characters', ...(isGM ? ['obligation', 'npcs'] as View[] : lent.length ? ['squad'] as View[] : []), 'threads', ...(isGM && shipOn ? ['gm'] as View[] : [])]
@@ -111,7 +113,7 @@ function Console({ user }: { user: User }) {
       {lent.length > 0 && current !== 'squad' && <div className="gm-message lent"><span>The GM has put you in charge of <b>{lent.map((n) => n.name).join(', ')}</b>.</span> <button onClick={() => setView('squad')}>Open</button></div>}
       {campaign === undefined ? <p className="loading">Loading campaign…</p>
         : current === 'threads' ? <Threads threads={threads ?? {}} picks={picks ?? {}} members={members} email={email} isGM={isGM} who={member.name} />
-        : current === 'characters' ? <Characters bios={bios} npcCards={npcCards ?? {}} members={members} email={email} isGM={isGM} who={member.name} obligation={{ on: obligationOn, locked: obligationOn && !!obligation?.locked }} />
+        : current === 'characters' ? <Characters start={sheetStart} onStarted={sheetStarted} bios={bios} npcCards={npcCards ?? {}} members={members} email={email} isGM={isGM} who={member.name} obligation={{ on: obligationOn, locked: obligationOn && !!obligation?.locked }} />
         : current === 'obligation' && isGM ? (bios ? <ObligationPage bios={bios} on={obligationOn} email={email} who={member.name} /> : <p className="loading">Loading characters…</p>)
         : current === 'npcs' && isGM ? (npcs ? <Npcs npcs={npcs} members={members ?? {}} start={npcStart} onStarted={npcStarted} /> : <p className="loading">Loading NPCs…</p>)
         : current === 'squad' ? <Squad npcs={npcs ?? {}} />
@@ -119,8 +121,8 @@ function Console({ user }: { user: User }) {
         : current === 'logistics' ? <Logistics logistics={logistics} cargo={cargo ?? {}} captives={captives ?? {}} isGM={isGM} who={member.name} />
         : !(ship && departments && crew && craft) ? <p className="loading">{ship === null ? 'No ship data yet.' : 'Loading ship status…'}</p>
         : current === 'gm' && isGM ? <GMPanel ship={ship} departments={departments} crew={crew} craft={craft} who={member.name} />
-        : current === 'roster' ? <Roster crew={crew} departments={departments} isGM={isGM} who={member.name}
-            npcs={npcs ?? {}} bios={bios ?? {}} onStatblock={(c) => { setNpcStart(c); setView('npcs') }} />
+        : current === 'roster' ? <RosterPage email={email} crew={crew} departments={departments} isGM={isGM} who={member.name}
+            npcs={npcs ?? {}} bios={bios ?? {}} cards={npcCards ?? {}} onSheet={(id) => { setSheetStart(id); setView('characters') }} onStatblock={(c) => { setNpcStart(c); setView('npcs') }} />
         : current === 'station' ? (member.role === 'gm' || member.station
             ? <Station station={member.role === 'gm' ? gmStation : member.station!} ship={ship} departments={departments} crew={crew} canAct
                 isGM={isGM} email={email} members={members ?? {}} bios={bios ?? {}} />
@@ -131,6 +133,11 @@ function Console({ user }: { user: User }) {
       tabs={main.map((v) => ({ id: v, label: SHORT_LABEL[v] ?? VIEW_LABEL[v] }))} rest={views.filter((v) => !main.includes(v)).map((v) => ({ id: v, label: VIEW_LABEL[v] }))} />}
     </RollTable>
   )
+}
+
+// Finds which sheets the person can open, only while the roster is on screen.
+function RosterPage({ email, ...rest }: { email: string } & Omit<React.ComponentProps<typeof Roster>, 'mine'>) {
+  return <Roster {...rest} mine={Object.keys(useSheets(rest.isGM, email) ?? {})} />
 }
 
 function Splash({ children }: { children: React.ReactNode }) {

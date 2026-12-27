@@ -1,18 +1,23 @@
 import { useMemo, useState } from 'react'
 import * as act from './actions'
-import type { Bio, CrewMember, Department, DutyStatus } from './model'
+import { BottomSheet } from './BottomSheet'
+import type { Bio, CrewMember, Department, DutyStatus, NpcCard } from './model'
+import { characterOf } from './rules/people'
 import type { Npc } from './rules/npc'
 import { Fold } from './Fold'
 
 const STATUSES: DutyStatus[] = ['ACTIVE / ON DUTY', 'WOUNDED', 'KIA', 'SWAPPED']
 
 // Everyone aboard, grouped by team. Players read it; only the GM changes Duty Status.
-export function Roster({ crew, departments, isGM, who, npcs, bios, onStatblock }: {
+// A name opens that person: the sheet or statblock for the GM, and a short card for players.
+export function Roster({ crew, departments, isGM, who, npcs, bios, cards, mine, onStatblock, onSheet }: {
   crew: Record<string, CrewMember>; departments: Record<string, Department>; isGM: boolean; who: string
-  npcs: Record<string, Npc>; bios: Record<string, Bio>; onStatblock: (c: CrewMember) => void
+  npcs: Record<string, Npc>; bios: Record<string, Bio>; cards: Record<string, NpcCard>; mine: string[]
+  onStatblock: (c: CrewMember) => void; onSheet: (id: string) => void
 }) {
   const [filter, setFilter] = useState('')
   const [error, setError] = useState('')
+  const [shown, setShown] = useState<CrewMember | null>(null)
   const groups = useMemo(() => {
     const f = filter.toLowerCase()
     const out: Record<string, CrewMember[]> = {}
@@ -26,7 +31,13 @@ export function Roster({ crew, departments, isGM, who, npcs, bios, onStatblock }
 
   const have = new Set(Object.values(npcs).map((n) => n.crewId))
   // Player characters are on the roster too, but they already have full sheets.
-  const isPlayer = (c: CrewMember) => Object.values(bios).some((b) => c.name.includes(b.name))
+  const isPlayer = (c: CrewMember) => characterOf(c, bios) !== null
+  const open = (c: CrewMember) => {
+    const id = characterOf(c, bios)
+    if (isGM && id) onSheet(id)
+    else if (isGM && have.has(c.serviceId)) onStatblock(c)
+    else setShown(c)
+  }
 
   return (
     <div className="board">
@@ -40,7 +51,7 @@ export function Roster({ crew, departments, isGM, who, npcs, bios, onStatblock }
               <tbody>
                 {list.map((c) => (
                   <tr key={c.serviceId} className={c.dutyStatus === 'ACTIVE / ON DUTY' ? '' : 'offline'}>
-                    <td className="muted">{c.serviceId}</td><td>{c.name}</td><td className="muted">{c.role}{c.note && <small>{c.note}</small>}</td><td>{c.station}</td>
+                    <td className="muted">{c.serviceId}</td><td><button className="name-link" onClick={() => open(c)}>{c.name}</button></td><td className="muted">{c.role}{c.note && <small>{c.note}</small>}</td><td>{c.station}</td>
                     <td>{isGM
                       ? <select value={STATUSES.includes(c.dutyStatus) ? c.dutyStatus : 'ACTIVE / ON DUTY'} onChange={(e) => act.setDuty(who, c.serviceId, c.name, e.target.value).catch((x) => setError(x.message))}>
                           {STATUSES.map((s) => <option key={s}>{s}</option>)}
@@ -54,6 +65,27 @@ export function Roster({ crew, departments, isGM, who, npcs, bios, onStatblock }
           </Fold>
         ))}
       </section>
+      {shown && <PersonCard c={shown} team={shown.team ? departments[shown.team]?.name ?? '' : ''} charId={characterOf(shown, bios)} bios={bios} mine={mine}
+        card={Object.values(cards).find((x) => x.crewId === shown.serviceId)} onClose={() => setShown(null)} onSheet={onSheet} onStatblock={isGM ? () => onStatblock(shown) : undefined} />}
     </div>
+  )
+}
+
+function PersonCard({ c, team, charId, bios, mine, card, onClose, onSheet, onStatblock }: {
+  c: CrewMember; team: string; charId: string | null; bios: Record<string, Bio>; mine: string[]; card: NpcCard | undefined
+  onClose: () => void; onSheet: (id: string) => void; onStatblock?: () => void
+}) {
+  const b = charId ? bios[charId] : undefined
+  const text = b ? [b.appearance, b.background].filter(Boolean) : card?.blurb ? [card.blurb] : []
+  return (
+    <BottomSheet title={c.name} onClose={onClose}>
+      <p><b>{c.role}</b><br /><span className="muted">{[team, c.station, c.serviceId].filter(Boolean).join(' · ')}</span></p>
+      {b && <p className="muted">{[b.species, b.career, b.specs.join(', ')].filter(Boolean).join(' · ')}</p>}
+      <p className={c.dutyStatus === 'ACTIVE / ON DUTY' ? 'ok-text' : 'bad-text'}>{c.dutyStatus}</p>
+      {text.map((t, i) => <p key={i} className="pre">{t}</p>)}
+      {text.length === 0 && <p className="muted">No bio yet.</p>}
+      {charId && mine.includes(charId) && <button className="primary" onClick={() => onSheet(charId)}>Open sheet</button>}
+      {onStatblock && <button className="primary" onClick={onStatblock}>Give a statblock</button>}
+    </BottomSheet>
   )
 }

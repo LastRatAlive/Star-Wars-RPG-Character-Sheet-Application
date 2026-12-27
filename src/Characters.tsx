@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import * as act from './actions'
 import { CharacterSheet } from './CharacterSheet'
 import { PartyDrives } from './Drives'
@@ -7,12 +7,15 @@ import { Builder, DraftList } from './Builder'
 import { useDrafts, useSheets } from './useCharacters'
 
 // The party: a public card for each character. A player can open only their own full sheet.
-export function Characters({ bios, npcCards, members, email, isGM, who, obligation }: {
+// `start` opens one sheet straight away, when someone arrives from the crew roster.
+export function Characters({ bios, npcCards, members, email, isGM, who, obligation, start, onStarted }: {
+  start: string | null; onStarted: () => void
   bios: Record<string, Bio> | undefined; npcCards: Record<string, NpcCard>; members: Record<string, Member> | undefined; email: string; isGM: boolean; who: string; obligation: { on: boolean; locked: boolean }
 }) {
   const sheets = useSheets(isGM, email)
   const drafts = useDrafts(isGM, email)
-  const [open, setOpen] = useState<string | null | undefined>(undefined)
+  const [open, setOpen] = useState<string | null | undefined>(start ?? undefined)
+  useEffect(onStarted, [onStarted])
   const [making, setMaking] = useState<string | null>(null)
   if (!bios || !sheets) return <p className="loading">Loading characters…</p>
   const mine = Object.keys(sheets)

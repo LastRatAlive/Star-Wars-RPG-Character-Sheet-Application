@@ -183,4 +183,5 @@ export interface Bio {
 }
 
 // What players see of an NPC the GM has shared.
-export interface NpcCard { name: string; role: string; blurb: string }
+// crewId is their Service ID when they are on the crew roster.
+export interface NpcCard { name: string; role: string; blurb: string; crewId?: string }
