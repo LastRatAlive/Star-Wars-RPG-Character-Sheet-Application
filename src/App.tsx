@@ -2,6 +2,8 @@ import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut, 
 import { useCallback, useEffect, useState } from 'react'
 import { BridgeBoard } from './BridgeBoard'
 import { Characters } from './Characters'
+import { CombatPage, CombatStrip, EncounterProvider } from './Encounter'
+import type { Encounter } from './rules/encounter'
 import { GMPanel } from './GMPanel'
 import { Logistics } from './Logistics'
 import { Npcs, Squad } from './Npcs'
@@ -65,17 +67,19 @@ function Console({ user }: { user: User }) {
   const syncing = useSyncing(campaignPath, ok)
   const message = useDoc<{ text: string }>(at(`messages/${email || '_'}`), ok && member?.role === 'player')
   const drill = useDoc<{ active: boolean }>(at('gm/drill'), ok && member?.role === 'gm')
+  const enc = useDoc<Encounter>(at('combat/state'), ok) ?? null
   const [view, setView] = useHashView()
   useRedAlert(!!ship?.redAlert)
   const [gmStation, setGmStation] = useState<StationId>('gunnery')
 
   const [npcStart, setNpcStart] = useState<CrewMember | null>(null)
   const npcStarted = useCallback(() => setNpcStart(null), [])
+  const [npcOpen, setNpcOpen] = useState<string | null>(null)
   const [sheetStart, setSheetStart] = useState<string | null>(null)
   const sheetStarted = useCallback(() => setSheetStart(null), [])
 
   const lent = isGM ? [] : Object.values(npcs ?? {})
-  const views: View[] = [...(shipOn ? ['bridge', 'station', 'roster', 'logistics'] as View[] : []), 'characters', ...(isGM ? ['obligation', 'npcs'] as View[] : lent.length ? ['squad'] as View[] : []), 'notes', 'threads', ...(isGM && shipOn ? ['gm'] as View[] : [])]
+  const views: View[] = [...(shipOn ? ['bridge', 'station', 'roster', 'logistics'] as View[] : []), 'characters', ...(isGM || enc ? ['combat'] as View[] : []), ...(isGM ? ['obligation', 'npcs'] as View[] : lent.length ? ['squad'] as View[] : []), 'notes', 'threads', ...(isGM && shipOn ? ['gm'] as View[] : [])]
   const phone = usePhone()
   // The pages each person uses most get a tab on phones; the rest go under More.
   const main = (isGM ? GM_TABS : PLAYER_TABS).filter((v) => views.includes(v))
@@ -86,6 +90,7 @@ function Console({ user }: { user: User }) {
 
   return (
     <RollTable email={email} player={member.name} isGM={isGM} players={Object.values(members ?? {}).filter((m) => m.role === 'player').length}>
+    <EncounterProvider enc={enc} isGM={isGM} player={member.name} email={email} npcs={npcs} bios={bios ?? {}}>
     <div className={`app ${phone ? 'phone' : ''}`}>
       <header className="topbar">
         <div className="brand">{phone && shipOn && ship ? ship.name : <>{campaign?.name ?? 'Campaign'} {shipOn && ship && <span>// {ship.name}</span>}</>}</div>
@@ -110,14 +115,16 @@ function Console({ user }: { user: User }) {
       </nav>
       {message?.text && <div className="gm-message"><b>Message from the GM:</b> {message.text}</div>}
       <DestinyCall />
+      {enc && <CombatStrip enc={enc} isGM={isGM} player={member.name} email={email} bios={bios ?? {}} lent={isGM ? {} : npcs ?? {}} onOpen={current === 'combat' ? null : () => setView('combat')} />}
       {obligationOn && obligation?.session && <div className="gm-message" role="status"><b>Obligation:</b> {obligation.session}</div>}
       {lent.length > 0 && current !== 'squad' && <div className="gm-message lent"><span>The GM has put you in charge of <b>{lent.map((n) => n.name).join(', ')}</b>.</span> <button onClick={() => setView('squad')}>Open</button></div>}
       {campaign === undefined ? <p className="loading">Loading campaign…</p>
         : current === 'threads' ? <Threads threads={threads ?? {}} picks={picks ?? {}} members={members} email={email} isGM={isGM} who={member.name} />
         : current === 'characters' ? <Characters start={sheetStart} onStarted={sheetStarted} bios={bios} npcCards={npcCards ?? {}} members={members} email={email} isGM={isGM} who={member.name} obligation={{ on: obligationOn, locked: obligationOn && !!obligation?.locked }} />
+        : current === 'combat' ? <CombatPage enc={enc} isGM={isGM} who={member.name} email={email} npcs={npcs ?? {}} bios={bios ?? {}} members={members ?? {}} onStatblock={(id) => { setNpcOpen(id); setView('npcs') }} />
         : current === 'notes' ? <NotesPage email={email} isGM={isGM} who={member.name} members={members} />
         : current === 'obligation' && isGM ? (bios ? <ObligationPage bios={bios} on={obligationOn} email={email} who={member.name} /> : <p className="loading">Loading characters…</p>)
-        : current === 'npcs' && isGM ? (npcs ? <Npcs npcs={npcs} members={members ?? {}} start={npcStart} onStarted={npcStarted} /> : <p className="loading">Loading NPCs…</p>)
+        : current === 'npcs' && isGM ? (npcs ? <Npcs key={npcOpen} first={npcOpen} npcs={npcs} members={members ?? {}} start={npcStart} onStarted={npcStarted} /> : <p className="loading">Loading NPCs…</p>)
         : current === 'squad' ? <Squad npcs={npcs ?? {}} />
         : !shipOn ? <p className="loading">This campaign has no ship module switched on.</p>
         : current === 'logistics' ? <Logistics logistics={logistics} cargo={cargo ?? {}} captives={captives ?? {}} isGM={isGM} who={member.name} />
@@ -131,6 +138,7 @@ function Console({ user }: { user: User }) {
             : <p className="loading">You don't have a station yet. Ask the GM to assign one.</p>)
         : <BridgeBoard ship={ship} departments={departments} crew={crew} craft={craft} />}
     </div>
+    </EncounterProvider>
     {phone && <PhoneTabs current={current} go={(id) => setView(id as View)} who={member.name} onSignOut={() => signOut(auth)}
       tabs={main.map((v) => ({ id: v, label: SHORT_LABEL[v] ?? VIEW_LABEL[v] }))} rest={views.filter((v) => !main.includes(v)).map((v) => ({ id: v, label: VIEW_LABEL[v] }))} />}
     </RollTable>
@@ -157,11 +165,11 @@ function TestLogins() {
   )
 }
 
-type View = 'bridge' | 'station' | 'roster' | 'logistics' | 'characters' | 'obligation' | 'npcs' | 'squad' | 'notes' | 'threads' | 'gm'
-const VIEW_LABEL: Record<View, string> = { bridge: 'Bridge', station: 'My station', roster: 'Crew roster', logistics: 'Logistics & brig', characters: 'Characters', obligation: 'Obligation', npcs: 'NPCs', squad: 'My squad', notes: 'Notes', threads: 'Downtime threads', gm: 'GM control' }
+type View = 'bridge' | 'station' | 'roster' | 'logistics' | 'characters' | 'combat' | 'obligation' | 'npcs' | 'squad' | 'notes' | 'threads' | 'gm'
+const VIEW_LABEL: Record<View, string> = { bridge: 'Bridge', station: 'My station', roster: 'Crew roster', logistics: 'Logistics & brig', characters: 'Characters', combat: 'Combat', obligation: 'Obligation', npcs: 'NPCs', squad: 'My squad', notes: 'Notes', threads: 'Downtime threads', gm: 'GM control' }
 const SHORT_LABEL: Partial<Record<View, string>> = { characters: 'Character', station: 'Station', squad: 'Squad', gm: 'GM' }
 const PLAYER_TABS: View[] = ['characters', 'station', 'bridge', 'squad']
-const GM_TABS: View[] = ['gm', 'npcs', 'bridge']
+const GM_TABS: View[] = ['gm', 'combat', 'npcs', 'bridge']
 const ALL_VIEWS = Object.keys(VIEW_LABEL)
 
 // Players may only read OPEN and RESOLVED threads, so they ask for just those;

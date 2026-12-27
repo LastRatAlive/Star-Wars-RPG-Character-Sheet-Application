@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import * as act from './actions'
 import { DicePool, type RollIt, useRoll } from './Rolls'
 import type { Die } from './rules/roller'
-import { weaponSound } from './rules/sounds'
+import { useEncounter } from './Encounter'
 import { CHARACTERISTICS, type CharKey, type SkillInfo, type Weapon } from './rules/character'
 import { handout, isHidden, maxWounds, newNpc, npcDice, npcRank, standing, type Npc, type NpcKind, type NpcTemplate } from './rules/npc'
 import { Injuries } from './Crits'
@@ -21,13 +21,13 @@ type Editing = { id: string; npc: Npc; notes: string; isNew: boolean }
 
 // The GM's NPCs. Players can't load these, apart from any lent to them (see Squad below).
 // `start` opens a crew member's statblock, or begins one, when the GM arrives from the roster.
-export function Npcs({ npcs, members, start, onStarted }: { npcs: Record<string, Npc>; members: Record<string, Member>; start: CrewMember | null; onStarted: () => void }) {
+export function Npcs({ first, npcs, members, start, onStarted }: { first?: string | null; npcs: Record<string, Npc>; members: Record<string, Member>; start: CrewMember | null; onStarted: () => void }) {
   const { skills, error: skillError } = useSkills()
   const rollIt = useRoll()
   const notes = useCollection<{ text: string }>(at('gm/npcNotes/list'))
   const players = Object.entries(members).filter(([, m]) => m.role === 'player')
   const lent = Object.values(npcs).filter((n) => n.player || n.temp).length
-  const [open, setOpen] = useState<string | null>(null)
+  const [open, setOpen] = useState<string | null>(first ?? null)
   const [editing, setEditing] = useState<Editing | null>(null)
   const [picking, setPicking] = useState<Partial<Npc> | null>(null)
   const [filter, setFilter] = useState('')
@@ -167,8 +167,12 @@ function Statblock({ id, n, skills, rollIt, run, gm }: {
   useEffect(() => { if (gm && (top.current?.closest('.app')?.clientWidth ?? 1000) <= 900) top.current?.scrollIntoView() }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const up = standing(n), max = maxWounds(n)
   // Only the GM can open a hidden NPC. Rolling for one mustn't give its name away.
-  const secret = !!gm && isHidden(n)
-  const rollFor = (what: string, dice: Die[], damage?: number, sound?: string) => rollIt(n.name, what, dice, damage, sound, secret)
+  const { enc, attack } = useEncounter()
+  // Once revealed in a fight, it goes by the name the players see.
+  const seen = gm ? enc?.foes[id] : undefined
+  const secret = !!gm && isHidden(n) && !seen
+  const name = seen?.name ?? n.name
+  const rollFor = (what: string, dice: Die[]) => rollIt(name, what, dice, undefined, undefined, secret)
   const now = charsNow(n.chars, n.crits)
   const damage = (w: Weapon) => (w.damage === null ? undefined : w.damage + (w.addBrawn ? now.BR : 0))
   const known = Object.keys(n.skills).filter((k) => skills[k]).sort((a, b) => skills[a].name.localeCompare(skills[b].name))
@@ -196,13 +200,13 @@ function Statblock({ id, n, skills, rollIt, run, gm }: {
         <button disabled={!hit || !n.taken} onClick={() => run(act.hurtNpc(id, -hit, 0))}>Heal wounds</button>
         <button disabled={!n.taken && !n.strainTaken && !n.crits?.length} onClick={() => run(act.healNpc(id))}>Reset</button>
       </div>
-      {n.kind !== 'minion' && <Injuries who={n.name} list={n.crits ?? []} secret={secret} run={run} onChange={(fn, strain) => act.changeNpcInjuries(id, fn, strain)} />}
+      {n.kind !== 'minion' && <Injuries who={name} list={n.crits ?? []} secret={secret} run={run} onChange={(fn, strain) => act.changeNpcInjuries(id, fn, strain)} />}
       <h3>Weapons</h3>
       {n.weapons.length === 0 && <p className="muted">None listed.</p>}
       <table className="cards"><tbody>{n.weapons.map((w, i) => (
         <tr key={i}><td><b>{w.name}</b><small className="muted">{[skills[w.skill]?.name ?? 'No skill set', w.range, w.qualities].filter(Boolean).join(' · ')}</small></td>
           <td>{damage(w) ?? '–'} dmg</td><td>crit {w.crit ?? '–'}</td><td><DicePool dice={npcDice(n, w.skill, skills)} /></td>
-          <td className="act-cell"><button className="primary" disabled={!skills[w.skill]} onClick={() => rollFor(w.name, npcDice(n, w.skill, skills), damage(w), weaponSound(w))}>Attack</button></td></tr>
+          <td className="act-cell"><button className="primary" disabled={!skills[w.skill]} onClick={() => attack({ who: name, weapon: w, dice: npcDice(n, w.skill, skills), damage: damage(w), at: gm && !n.player ? 'pc' : 'foe', hidden: secret })}>Attack</button></td></tr>
       ))}</tbody></table>
       <h3>Skills</h3>
       {known.length === 0 && <p className="muted">None listed.</p>}

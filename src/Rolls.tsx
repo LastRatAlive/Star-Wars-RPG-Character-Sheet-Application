@@ -16,7 +16,7 @@ import { describe, roll, usesDice, summary, tally, upgrade, type Die, type RollR
 interface Roll { at: Timestamp; by: string; player: string; who: string; what: string; faces: { die: Die; face: string }[]; damage: number | null; sound?: string }
 type Shown = Roll & { id: string; secret: boolean; result: RollResult }
 type Mine = { title: string; result: RollResult; damage: number | null; secret: boolean }
-export type RollIt = (who: string, what: string, dice: Die[], damage?: number, sound?: string, hidden?: boolean) => void
+export type RollIt = (who: string, what: string, dice: Die[], damage?: number, sound?: string, hidden?: boolean, onResult?: (r: RollResult) => void) => void
 
 const SHOWN = 30
 const DOCK_WIDTH = 1200
@@ -71,7 +71,7 @@ export function RollTable({ email, player, isGM, players, children }: { email: s
   const [arm, setArm] = useState(false)
   const armed = arm && !!destinyPool && destinyPool[side] > 0
   // A secret roll makes no sound, since that would give it away. It keeps the sound for "Show everyone".
-  const rollIt: RollIt = (who, what, dice, damage, sound, hidden) => {
+  const rollIt: RollIt = (who, what, dice, damage, sound, hidden, onResult) => {
     const all = [...dice, ...pool]
     const finish = (faces: Die[], label: string) => {
       const hide = isGM && (secret || !!hidden)
@@ -83,6 +83,7 @@ export function RollTable({ email, player, isGM, players, children }: { email: s
         ...(hide && sound ? { sound } : {}),
       }))
       if (sound && !hide) play(sound)
+      onResult?.(result)
     }
     // The point is spent first, so two people can't both use the last one.
     if (armed && all.some((d) => d === 'g' || d === 'y')) { setArm(false); run(spendDestiny(side, player).then(() => finish(upgrade(all), `${what} (destiny)`))) }

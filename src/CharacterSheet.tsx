@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import * as act from './actions'
 import { OwnerSelect } from './Characters'
 import { DicePool, useRoll } from './Rolls'
-import { weaponSound } from './rules/sounds'
+import { useEncounter } from './Encounter'
 import type { Bio, Member } from './model'
 import {
   careerSkills, carried, CHARACTERISTICS, DEDICATION, derive, preview, skillDice, skillPrice, specPrice, talentPrice, talentRanks,
@@ -45,10 +45,10 @@ export function CharacterSheet({ id, bio, sheet, members, isGM, who, obligation,
   // A newly approved specialization's tree may still be on its way.
   if (!data || !index || !stats || sheet.specs.some((s) => !data.specs[s.key])) return <p className="loading">Loading sheet…</p>
 
-  const rollIt = (what: string, dice: Die[], damage?: number, sound?: string) => rollFor(bio.name, what, dice, damage, sound)
+  const rollIt = (what: string, dice: Die[]) => rollFor(bio.name, what, dice)
 
   const section = <>
-    {tab === 'actions' && <Actions id={id} name={bio.name} sheet={sheet} data={data} rollIt={rollIt} run={run} />}
+    {tab === 'actions' && <Actions id={id} name={bio.name} sheet={sheet} data={data} run={run} />}
     {tab === 'talents' && <Talents id={id} sheet={sheet} data={data} index={index} locked={obligation.locked} run={run} />}
     {tab === 'equipment' && <Equipment id={id} sheet={sheet} data={data} limit={stats.encumbrance} isGM={isGM} who={who} run={run} />}
     {tab === 'background' && <Background id={id} bio={bio} sheet={sheet} isGM={isGM} who={who} obligationOn={obligation.on} run={run} />}
@@ -204,7 +204,8 @@ function Requests({ locked, id, sheet, data, index, isGM, who, run }: { locked: 
   )
 }
 
-function Actions({ id, name, sheet, data, rollIt, run }: { id: string; name: string; sheet: Sheet; data: GameData; rollIt: (what: string, dice: Die[], damage?: number, sound?: string) => void; run: Run }) {
+function Actions({ id, name, sheet, data, run }: { id: string; name: string; sheet: Sheet; data: GameData; run: Run }) {
+  const { attack } = useEncounter()
   const damage = (w: Weapon) => (w.damage === null ? undefined : w.damage + (w.addBrawn ? charsNow(sheet.chars, sheet.crits).BR : 0))
   const active = talentRanks(sheet, data.specs).filter((t) => t.cell.type !== 'Passive')
   return (
@@ -216,7 +217,7 @@ function Actions({ id, name, sheet, data, rollIt, run }: { id: string; name: str
         <tbody>{sheet.weapons.map((w, i) => (
           <tr key={i}><td>{w.name}<small className="muted">{[data.skills[w.skill]?.name, w.qualities].filter(Boolean).join(' · ')}</small></td>
             <td data-label="Damage">{damage(w) ?? '—'}</td><td data-label="Crit">{w.crit ?? '—'}</td><td data-label="Range">{w.range || '—'}</td>
-            <td className="act-cell"><button className="primary" disabled={!data.skills[w.skill]} title={data.skills[w.skill] ? '' : 'Choose its skill under Equipment first'} onClick={() => rollIt(w.name, skillDice(sheet, w.skill, data), damage(w), weaponSound(w))}>Attack</button></td></tr>
+            <td className="act-cell"><button className="primary" disabled={!data.skills[w.skill]} title={data.skills[w.skill] ? '' : 'Choose its skill under Equipment first'} onClick={() => attack({ who: name, weapon: w, dice: skillDice(sheet, w.skill, data), damage: damage(w), at: 'foe', lethal: talentRanks(sheet, data.specs).find((t) => t.cell.name === 'Lethal Blows')?.ranks })}>Attack</button></td></tr>
         ))}</tbody>
       </table>}
       {(sheet.abilities ?? []).length > 0 && <h3>Species abilities</h3>}

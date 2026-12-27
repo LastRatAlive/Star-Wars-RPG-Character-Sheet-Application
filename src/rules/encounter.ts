@@ -1,0 +1,133 @@
+import type { Weapon } from './character'
+import { critRow, critTotal, type CritRow, type Injury, toInjury, untreated } from './crits'
+import { dropMinion, hurt, type Npc, standing } from './npc'
+import type { Die, RollResult } from './roller'
+
+// A fight between people. This record is what the whole table sees; enemies appear only once
+// the GM reveals them, and only by name, rough condition and the dice they add to attacks.
+export interface Score { s: number; a: number } // net successes and advantage on the initiative roll
+export interface Foe { name: string; state: string; down: boolean; melee: number; ranged: number; adversary: number; init?: Score }
+export interface Encounter {
+  id: string
+  round: number
+  init: Record<string, Score & { who: string }> // one player slot each, under the player's name
+  turns: Record<string, { who: string; done: boolean }> // player slots used this round, by slot
+  foes: Record<string, Foe> // by NPC id
+  foeTurns: Record<string, boolean>
+}
+export const newEncounter = (id: string, foes: Record<string, Foe>): Encounter => ({ id, round: 1, init: {}, turns: {}, foes, foeTurns: {} })
+
+export interface Slot { id: string; side: 'pc' | 'foe'; name: string; score: Score; who: string; done: boolean; skip: boolean }
+
+// Highest successes first, then advantage; players win ties. A player slot can be used by any
+// player, so it belongs to whoever takes it. A downed enemy's slot is passed over.
+export function slots(e: Encounter): Slot[] {
+  const pcs = Object.entries(e.init).map(([id, i]): Slot => ({ id, side: 'pc', name: i.who, score: { s: i.s, a: i.a }, who: e.turns[id]?.who ?? '', done: !!e.turns[id]?.done, skip: false }))
+  const foes = Object.entries(e.foes).filter(([, f]) => f.init).map(([id, f]): Slot => ({ id, side: 'foe', name: f.name, score: f.init!, who: f.name, done: !!e.foeTurns[id], skip: f.down }))
+  return [...pcs, ...foes].sort((x, y) => y.score.s - x.score.s || y.score.a - x.score.a || (x.side === y.side ? x.id.localeCompare(y.id) : x.side === 'pc' ? -1 : 1))
+}
+export const currentSlot = (e: Encounter) => slots(e).find((s) => !s.done && !s.skip)
+export const nextEncounterRound = (e: Encounter): Pick<Encounter, 'round' | 'turns' | 'foeTurns'> => ({ round: e.round + 1, turns: {}, foeTurns: {} })
+
+// How an enemy looks from across the room.
+export function condition(n: Npc): string {
+  const up = standing(n)
+  if (!up) return 'down'
+  const hurtBadly = (n.crits ?? []).some((c) => !c.healed) ? ', critically injured' : ''
+  if (n.kind === 'minion') return up === n.count && n.taken === 0 ? 'unhurt' : `${up} of ${n.count} standing`
+  if (n.taken <= 0) return `unhurt${hurtBadly}`
+  return `${n.taken * 2 <= n.wounds ? 'hurt' : 'badly hurt'}${hurtBadly}`
+}
+export const adversaryRank = (n: Pick<Npc, 'talents'>) => Math.max(0, ...n.talents.map((t) => +(/^adversary\s+(\d+)/i.exec(t.name)?.[1] ?? 0)))
+export function foeFrom(n: Npc, was?: Foe): Foe {
+  return { name: was?.name || n.name, state: condition(n), down: !standing(n), melee: n.meleeDefense, ranged: n.rangedDefense, adversary: adversaryRank(n), ...(was?.init && { init: was.init }) }
+}
+
+// Attacks.
+export const BANDS = ['Engaged', 'Short', 'Medium', 'Long', 'Extreme'] as const
+export type Band = (typeof BANDS)[number]
+const CLOSE = ['BRAWL', 'MELEE', 'LTSABER']
+export const isClose = (skill: string) => CLOSE.includes(skill)
+
+// Difficulty dice at each range, from the GM's range notes. Shooting past a weapon's range is allowed.
+const RANGED: Record<string, number[]> = { RANGLT: [3, 1, 2, 3, 4], RANGHVY: [5, 2, 2, 3, 4], GUNN: [0, 2, 2, 2, 4] }
+const reach = (range: string) => BANDS.findIndex((b) => b.toLowerCase() === range.trim().toLowerCase())
+export const pastRange = (w: Pick<Weapon, 'range'>, band: Band) => reach(w.range) >= 0 && BANDS.indexOf(band) > reach(w.range)
+
+export function bandsFor(w: Pick<Weapon, 'skill'>): Band[] {
+  if (isClose(w.skill)) return ['Engaged']
+  return w.skill === 'GUNN' ? BANDS.slice(1) : [...BANDS] // Gunnery can't be used on someone in your face
+}
+export const difficulty = (skill: string, band: Band) => (isClose(skill) ? 2 : (RANGED[skill] ?? RANGED.RANGLT)[BANDS.indexOf(band)])
+
+const rank = (qualities: string, name: string) => { const m = new RegExp(`\\b${name}\\b\\s*(\\d+)?`, 'i').exec(qualities); return m ? +(m[1] ?? 1) : 0 }
+export function qualities(text: string) {
+  return {
+    pierce: rank(text, 'pierce') + rank(text, 'breach') * 10,
+    vicious: rank(text, 'vicious'), accurate: rank(text, 'accurate'), inaccurate: rank(text, 'inn?acc?urate'),
+    stunOnly: /\bstun damage\b/i.test(text), canStun: /\bstun setting\b/i.test(text), again: /\b(linked|auto-?fire)\b/i.test(text),
+  }
+}
+
+// Each upgrade turns a difficulty die into a challenge die; with none left, it adds one instead.
+export function upgradeDifficulty(purple: number, times: number): Die[] {
+  let p = purple, r = 0
+  for (let i = 0; i < times; i++) { if (p > 0) { p--; r++ } else p++ }
+  return [...Array<Die>(p).fill('p'), ...Array<Die>(r).fill('r')]
+}
+export function against(w: Pick<Weapon, 'skill' | 'qualities'>, band: Band, target: { melee: number; ranged: number; adversary: number }): Die[] {
+  const q = qualities(w.qualities)
+  return [...upgradeDifficulty(difficulty(w.skill, band), target.adversary),
+    ...Array<Die>((isClose(w.skill) ? target.melee : target.ranged) + q.inaccurate).fill('s'), ...Array<Die>(q.accurate).fill('b')]
+}
+
+// How many times this roll could trigger a critical: once per crit rating in advantage, and
+// once per triumph.
+export const critTriggers = (r: RollResult, crit: number | null) => (!r.succeeded || !crit ? 0 : Math.floor(Math.max(0, r.advantage) / crit) + r.triumph)
+
+// A hit waiting for the GM's app, the only one that knows the target's soak and wounds.
+export interface Hit {
+  encounter: string; by: string; player: string; attacker: string; weapon: string
+  kind: 'foe' | 'pc'; target: string
+  damage: number; pierce: number; stun: boolean
+  crit: { roll: number; bonus: number } | null
+}
+// What a hit changed, so that exactly that can be taken back.
+export interface Change { wounds: number; strain: number; injury: Injury | null }
+export interface Outcome { change: Change; dealt: number; text: string }
+
+export const pastSoak = (h: Pick<Hit, 'damage' | 'pierce'>, soak: number) => Math.max(0, h.damage - Math.max(0, soak - h.pierce))
+
+function injure(h: Hit, dealt: number, list: Injury[] | undefined, durable: number, rows: CritRow[] | null): { injury: Injury; row: CritRow; text: string } | null {
+  if (!h.crit || !dealt || !rows) return null
+  const modifier = h.crit.bonus + untreated(list) * 10 - durable * 10
+  const total = critTotal(h.crit.roll, modifier), row = critRow(rows, total)
+  const sum = modifier ? `${h.crit.roll} ${modifier < 0 ? '−' : '+'}${Math.abs(modifier)} = ${total}` : `${total}`
+  return { injury: toInjury(row, total), row, text: ` Critical injury ${sum}: ${row.name}.` }
+}
+const blocked = (h: Hit) => (h.crit ? ' No damage gets through, so there is no critical.' : ' No damage gets through.')
+
+export function hitNpc(n: Npc, h: Hit, rows: CritRow[] | null): Outcome & { npc: Npc } {
+  const dealt = pastSoak(h, n.soak)
+  let npc = dealt ? hurt(n, h.stun ? 0 : dealt, h.stun ? dealt : 0) : n
+  let text = dealt ? '' : blocked(h), injury: Injury | null = null
+  if (n.kind === 'minion') { if (h.crit && dealt) { npc = dropMinion(npc); text = ' The critical takes one out.' } }
+  else {
+    const c = injure(h, dealt, n.crits, 0, rows)
+    if (c) { npc = { ...hurt(npc, 0, c.row.strain ?? 0), crits: [...(n.crits ?? []), c.injury] }; injury = c.injury; text = c.text }
+  }
+  return { npc, dealt, text: dealt ? `${text} Now ${condition(npc)}.` : text, change: { wounds: npc.taken - n.taken, strain: npc.strainTaken - n.strainTaken, injury } }
+}
+
+export interface Body { wounds: number; strain: number; crits: Injury[] }
+export function hitPc(b: Body, h: Hit, soak: number, durable: number, rows: CritRow[] | null): Outcome & { body: Body } {
+  const dealt = pastSoak(h, soak), c = injure(h, dealt, b.crits, durable, rows)
+  const change: Change = { wounds: h.stun ? 0 : dealt, strain: (h.stun ? dealt : 0) + (c?.row.strain ?? 0), injury: c?.injury ?? null }
+  return { change, dealt, body: { wounds: b.wounds + change.wounds, strain: b.strain + change.strain, crits: c ? [...b.crits, c.injury] : b.crits },
+    text: dealt ? `${c?.text ?? ''} ${dealt} ${h.stun ? 'strain' : dealt === 1 ? 'wound' : 'wounds'} after soak.` : blocked(h) }
+}
+
+export function takeBack(b: Body, c: Change): Body {
+  const at = c.injury ? b.crits.findLastIndex((x) => x.name === c.injury!.name && x.roll === c.injury!.roll) : -1
+  return { wounds: Math.max(0, b.wounds - c.wounds), strain: Math.max(0, b.strain - c.strain), crits: at < 0 ? b.crits : b.crits.filter((_, i) => i !== at) }
+}

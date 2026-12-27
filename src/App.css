@@ -299,3 +299,8 @@ html:has(.sheet-up[open]) { overflow: hidden; }
 .injury { display: flex; gap: 0.75rem; align-items: flex-start; justify-content: space-between; padding: 0.4rem 0; border-bottom: 1px solid var(--line); } .injury p { margin: 0.15rem 0; font-size: 0.88rem; } .injury button { flex: none; }
 .crit-roller { margin: 0.5rem 0; } .crit-roller select { max-width: 100%; } .crits li { margin-bottom: 0.45rem; }
 .injury .pool, .crits .pool, .app.phone .injury .pool, .app.phone .crits .pool { display: inline-flex; min-width: 0; width: auto; margin-right: 0.25rem; vertical-align: middle; }
+
+.combat-strip { display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; align-items: center; } .combat-strip.your-turn { border-color: var(--ok); }
+.targets { display: flex; flex-wrap: wrap; gap: 0.5rem; } .targets button { min-height: 2.75rem; text-align: left; } .targets button small { display: block; color: var(--muted); } .targets button[aria-pressed=true] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); } .attack .pool, .item .pool { min-width: 0; } .attack .row { margin: 0.6rem 0; }
+.order { list-style: none; margin: 0; padding: 0; } .order li { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: center; padding: 0.45rem 0.6rem; border-left: 3px solid var(--accent); margin-bottom: 0.35rem; background: var(--inset); } .order li.foe { border-left-color: var(--bad); } .order li.done { opacity: 0.55; } .order li.now { outline: 1px solid var(--ok); } .order small { flex: 1; }
+.foe-row input { max-width: 14rem; }

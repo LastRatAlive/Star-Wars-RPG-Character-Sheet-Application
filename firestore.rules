@@ -200,6 +200,39 @@ service cloud.firestore {
         allow write: if isGM();
       }
 
+      // The fight in progress. Each player adds their own initiative once and any player may use a
+      // player slot; everything else is the GM's.
+      match /combat/{id} {
+        allow read: if isMember();
+        allow write: if isGM();
+        allow update: if isMember() && changesOnly(['init'])
+          && request.resource.data.init.diff(resource.data.init).affectedKeys().hasOnly([me().name])
+          && !(me().name in resource.data.init)
+          && request.resource.data.init[me().name].keys().hasOnly(['who', 's', 'a'])
+          && request.resource.data.init[me().name].who is string && request.resource.data.init[me().name].who.size() <= 200
+          && request.resource.data.init[me().name].s is int && request.resource.data.init[me().name].a is int;
+        allow update: if isMember() && changesOnly(['turns'])
+          && request.resource.data.turns is map
+          && resource.data.init.keys().toSet().hasAll(request.resource.data.turns.keys());
+      }
+      // Hits waiting for the GM's app, which alone knows the enemy's soak and wounds. Players may
+      // only hit enemies.
+      match /combatHits/{id} {
+        allow read, delete: if isGM();
+        allow create: if isMember()
+          && request.resource.data.keys().hasOnly(['at', 'encounter', 'by', 'player', 'attacker', 'weapon', 'kind', 'target', 'damage', 'pierce', 'stun', 'crit'])
+          && request.resource.data.at == request.time
+          && request.resource.data.by == email() && request.resource.data.player == me().name
+          && (request.resource.data.kind == 'foe' || (isGM() && request.resource.data.kind == 'pc'))
+          && request.resource.data.target is string && request.resource.data.target.size() <= 200
+          && request.resource.data.attacker is string && request.resource.data.attacker.size() <= 200
+          && request.resource.data.weapon is string && request.resource.data.weapon.size() <= 200
+          && request.resource.data.damage is int && request.resource.data.damage >= 0 && request.resource.data.damage <= 500
+          && request.resource.data.pierce is int && request.resource.data.pierce >= 0
+          && request.resource.data.stun is bool
+          && (request.resource.data.crit == null || (request.resource.data.crit.roll is int && request.resource.data.crit.bonus is int));
+      }
+
       // Dice rolls: everyone sees them. A player can only add rolls under their own name, at the
       // current time, and can't change or remove one. The GM's secret rolls are kept in /gm.
       match /rolls/{id} {

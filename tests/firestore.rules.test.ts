@@ -422,3 +422,45 @@ describe('messages', () => {
     await assertFails(getDoc(doc(as(MATT), C, 'messages', ENGINEER)))
   })
 })
+
+describe('a fight', () => {
+  const state = (db: ReturnType<typeof as>) => doc(db, C, 'combat', 'state')
+  const enemy = { name: 'Bosun', state: 'unhurt', down: false, melee: 0, ranged: 0, adversary: 0 }
+  const hit = (over = {}) => ({ at: serverTimestamp(), encounter: 'e', by: MATT, player: 'H4-M3R', attacker: 'H4-M3R', weapon: 'Pistol', kind: 'foe', target: 'officer', damage: 8, pierce: 0, stun: false, crit: { roll: 50, bonus: 10 }, ...over })
+  const send = (who: string, h: object) => setDoc(doc(collection(as(who), C, 'combatHits')), h)
+  beforeEach(() => setDoc(state(as(GM)), { id: 'e', round: 1, init: { Other: { who: 'Other', s: 1, a: 0 } }, turns: {}, foes: { officer: enemy }, foeTurns: {} }))
+  it('lets each player add their own initiative, once', async () => {
+    const mine = { who: 'H4-M3R', s: 2, a: 1 }
+    await assertFails(updateDoc(state(as(MATT)), { 'init.Other': mine }))
+    await assertFails(updateDoc(state(as(MATT)), { 'init.H4-M3R': { ...mine, s: 'lots' } }))
+    await assertSucceeds(updateDoc(state(as(MATT)), { 'init.H4-M3R': mine }))
+    await assertFails(updateDoc(state(as(MATT)), { 'init.H4-M3R': { ...mine, s: 9 } }))
+  })
+  it('lets any player use a player slot, and leaves the rest to the GM', async () => {
+    await assertSucceeds(updateDoc(state(as(MATT)), { 'turns.Other': { who: 'H4-M3R', done: false } }))
+    await assertFails(updateDoc(state(as(MATT)), { 'turns.officer': { who: 'H4-M3R', done: true } }))
+    await assertFails(updateDoc(state(as(MATT)), { 'foeTurns.officer': true }))
+    await assertFails(updateDoc(state(as(MATT)), { 'foes.officer.down': true }))
+    await assertFails(updateDoc(state(as(MATT)), { round: 2 }))
+    await assertFails(deleteDoc(state(as(MATT))))
+    await assertFails(getDoc(state(as(STRANGER))))
+    await assertSucceeds(updateDoc(state(as(GM)), { round: 2, 'foeTurns.officer': true }))
+  })
+  it('lets a player hit enemies under their own name only', async () => {
+    await assertSucceeds(send(MATT, hit()))
+    await assertSucceeds(send(MATT, hit({ crit: null })))
+    await assertFails(send(MATT, hit({ kind: 'pc', target: 'gunner' })))
+    await assertFails(send(MATT, hit({ by: ENGINEER })))
+    await assertFails(send(MATT, hit({ player: 'Other' })))
+    await assertFails(send(MATT, hit({ damage: -5 })))
+    await assertFails(send(MATT, hit({ note: 'x' })))
+    await assertFails(send(STRANGER, hit({ by: STRANGER })))
+    await assertSucceeds(send(GM, hit({ by: GM, player: 'GM', kind: 'pc', target: 'gunner' })))
+  })
+  it('keeps waiting hits, hidden enemies and the undo list to the GM', async () => {
+    await assertFails(getDocs(collection(as(MATT), C, 'combatHits')))
+    await assertFails(getDoc(doc(as(MATT), C, 'gm', 'encounter')))
+    await assertFails(getDocs(collection(as(MATT), C, 'gm', 'hits', 'list')))
+    await assertSucceeds(getDocs(collection(as(GM), C, 'combatHits')))
+  })
+})

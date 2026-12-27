@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest'
+import type { CritRow } from './crits'
+import { against, bandsFor, condition, critTriggers, currentSlot, type Encounter, foeFrom, type Hit, hitNpc, hitPc, newEncounter, nextEncounterRound, pastRange, qualities, slots, takeBack, upgradeDifficulty } from './encounter'
+import { newNpc, type Npc, type NpcKind, standing } from './npc'
+import { tally } from './roller'
+
+const npc = (kind: NpcKind, over: Partial<Npc> = {}) => ({ ...newNpc(), kind, name: 'X', soak: 3, wounds: 10, strain: 10, count: 1, ...over }) as Npc
+const hit = (over: Partial<Hit> = {}): Hit => ({ encounter: 'e', by: '', player: '', attacker: 'A', weapon: 'W', kind: 'foe', target: 't', damage: 8, pierce: 0, stun: false, crit: null, ...over })
+const rows: CritRow[] = [{ from: 1, to: 50, name: 'Low', text: '', severity: 1, strain: 1 }, { from: 51, to: 999, name: 'High', text: '', severity: 2 }]
+const foe = (s: number, a: number, down = false) => ({ name: 'F', state: '', down, melee: 0, ranged: 0, adversary: 0, init: { s, a } })
+
+describe('turns', () => {
+  const e: Encounter = { ...newEncounter('e', { f1: foe(2, 1), f2: foe(3, 0), f3: { ...foe(0, 0), init: undefined } }), init: { Ann: { who: 'Ann', s: 2, a: 1 }, Bo: { who: 'Bo', s: 0, a: 4 } } }
+  it('sorts by successes, then advantage, with players first on a tie', () => expect(slots(e).map((s) => s.id)).toEqual(['f2', 'Ann', 'f1', 'Bo']))
+  it('moves on as turns end, and lets anyone use a player slot', () => {
+    const later = { ...e, foeTurns: { f2: true }, turns: { Ann: { who: 'Bo', done: false } } }
+    expect([currentSlot(later)?.id, currentSlot(later)?.who]).toEqual(['Ann', 'Bo'])
+    expect(currentSlot({ ...later, turns: { Ann: { who: 'Bo', done: true } } })?.id).toBe('f1')
+  })
+  it('passes over an enemy who is down', () => expect(currentSlot({ ...e, foes: { ...e.foes, f2: foe(3, 0, true) } })?.id).toBe('Ann'))
+  it('starts a new round with the same order', () => {
+    const next: Encounter = { ...{ ...e, turns: { Ann: { who: 'Ann', done: true } } }, ...nextEncounterRound(e) }
+    expect([next.round, currentSlot(next)?.id]).toEqual([2, 'f2'])
+  })
+})
+
+describe('building an attack', () => {
+  it('sets difficulty by range and weapon', () => {
+    const none = { melee: 1, ranged: 2, adversary: 0 }
+    const dice = (skill: string, band: 'Engaged' | 'Short' | 'Long', q = '') => against({ skill, qualities: q }, band, none).join('')
+    expect([dice('RANGLT', 'Short'), dice('RANGLT', 'Engaged'), dice('RANGHVY', 'Engaged'), dice('RANGHVY', 'Long'), dice('MELEE', 'Engaged')]).toEqual(['pss', 'pppss', 'pppppss', 'pppss', 'pps'])
+    expect(dice('RANGLT', 'Short', 'Accurate 1, Pierce 2')).toBe('pssb')
+    expect(dice('RANGLT', 'Short', 'Inaccurate 1')).toBe('psss')
+  })
+  it('knows which ranges a weapon can be used at, and which are past its own', () => {
+    expect(bandsFor({ skill: 'MELEE' })).toEqual(['Engaged'])
+    expect(bandsFor({ skill: 'GUNN' })).toEqual(['Short', 'Medium', 'Long', 'Extreme'])
+    expect([pastRange({ range: 'Medium' }, 'Medium'), pastRange({ range: 'Medium' }, 'Long'), pastRange({ range: '' }, 'Long')]).toEqual([false, true, false])
+  })
+  it('upgrades difficulty for Adversary', () => expect([upgradeDifficulty(2, 1), upgradeDifficulty(1, 2), upgradeDifficulty(1, 3)].map((d) => d.join(''))).toEqual(['pr', 'pr', 'rr']))
+  it('reads weapon qualities', () => {
+    expect(qualities('Pierce 2, Vicious 3, Stun Setting')).toMatchObject({ pierce: 2, vicious: 3, canStun: true, stunOnly: false, accurate: 0 })
+    expect(qualities('Breach 1, Linked 1, Stun Damage')).toMatchObject({ pierce: 10, again: true, stunOnly: true })
+  })
+  it('counts critical triggers from advantage and triumphs, only on a hit', () => {
+    const r = (...faces: string[]) => tally(faces.map((face) => ({ die: 'y' as const, face })))
+    expect([critTriggers(r('S', 'AA'), 2), critTriggers(r('S', 'A'), 2), critTriggers(r('AA'), 2), critTriggers(r('R', 'AA', 'AA'), 2), critTriggers(r('S', 'AA'), null)]).toEqual([1, 0, 0, 3, 0])
+  })
+})
+
+describe('applying a hit', () => {
+  it('takes off soak, less Pierce', () => {
+    expect(hitNpc(npc('rival'), hit(), rows).npc.taken).toBe(5)
+    expect(hitNpc(npc('rival'), hit({ pierce: 2 }), rows).npc.taken).toBe(7)
+    expect(hitNpc(npc('rival'), hit({ pierce: 9 }), rows).npc.taken).toBe(8)
+  })
+  it('gives no critical when nothing gets past soak', () => {
+    const o = hitNpc(npc('rival'), hit({ damage: 3, crit: { roll: 40, bonus: 0 } }), rows)
+    expect([o.npc.taken, o.npc.crits?.length, o.change.injury]).toEqual([0, 0, null])
+  })
+  it('adds the critical, counting earlier ones and the bonus', () => {
+    const o = hitNpc(npc('nemesis', { crits: [{ name: 'Old', effect: '' }] }), hit({ crit: { roll: 35, bonus: 10 } }), rows)
+    expect([o.npc.crits?.map((c) => c.name), o.npc.crits?.[1].roll]).toEqual([['Old', 'High'], 55])
+    expect(o.text).toContain('35 +20 = 55')
+  })
+  it('takes out one more minion on a critical', () => {
+    const group = npc('minion', { wounds: 5, count: 4 })
+    expect(standing(hitNpc(group, hit(), rows).npc)).toBe(4)
+    expect(standing(hitNpc(group, hit({ crit: { roll: 5, bonus: 0 } }), rows).npc)).toBe(3)
+  })
+  it('gives stun damage as strain only to those who track it', () => {
+    expect(hitNpc(npc('nemesis'), hit({ stun: true }), rows).change).toMatchObject({ wounds: 0, strain: 5 })
+    expect(hitNpc(npc('rival'), hit({ stun: true }), rows).change).toMatchObject({ wounds: 5, strain: 0 })
+  })
+  it('hurts a player character, and takes back exactly that much', () => {
+    const before = { wounds: 2, strain: 1, crits: [] }
+    const o = hitPc(before, hit({ crit: { roll: 40, bonus: 0 } }), 4, 1, rows)
+    expect([o.body.wounds, o.body.strain, o.body.crits[0].roll]).toEqual([6, 2, 30])
+    expect(takeBack(o.body, o.change)).toEqual(before)
+    expect(takeBack({ ...o.body, wounds: 9 }, o.change).wounds).toBe(5)
+  })
+  it('takes back a minion hit even at the cap', () => {
+    const group = npc('minion', { wounds: 5, count: 1, taken: 4 })
+    const o = hitNpc(group, hit({ damage: 30 }), rows)
+    expect(takeBack({ wounds: o.npc.taken, strain: 0, crits: [] }, o.change).wounds).toBe(4)
+  })
+})
+
+describe('what players see', () => {
+  it('describes enemies without numbers', () => {
+    expect([condition(npc('rival')), condition(npc('rival', { taken: 5 })), condition(npc('rival', { taken: 6 })), condition(npc('rival', { taken: 11 })), condition(npc('minion', { count: 3, taken: 11 }))]).toEqual(['unhurt', 'hurt', 'badly hurt', 'down', '2 of 3 standing'])
+  })
+  it('keeps soak and wounds out, and an alias in', () => {
+    const f = foeFrom(npc('rival', { talents: [{ name: 'Adversary 2', text: '' }] }), { ...foe(1, 1), name: 'Masked man' })
+    expect(f).toEqual({ name: 'Masked man', state: 'unhurt', down: false, melee: 0, ranged: 0, adversary: 2, init: { s: 1, a: 1 } })
+  })
+})
