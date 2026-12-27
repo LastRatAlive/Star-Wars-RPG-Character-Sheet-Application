@@ -1,8 +1,22 @@
 import type { Arc, Ship, ZoneId } from '../model'
 import { POWER_ACTIONS } from './power'
 
+// Systems whose loss drops an arc's defense to 0 (Ship_Status debuff reference).
+const ARC_DEFLECTORS: Partial<Record<Arc, [ZoneId, string]>> = {
+  port: ['port', 'portDeflectors'],
+  starboard: ['starboard', 'starboardDeflectors'],
+}
+
+function isOffline(ship: Pick<Ship, 'zones'>, zone: ZoneId, system: string) {
+  return ship.zones?.[zone]?.systems?.[system]?.online === false
+}
+
 // Net defense in an arc is its base defense plus any Angle Deflectors spent on it this round.
-export function netDefense(ship: Pick<Ship, 'baseDefense' | 'power'>, arc: Arc): number {
+// It is 0 if the Shield Generator is offline, or if that arc's deflector grid is offline.
+export function netDefense(ship: Pick<Ship, 'baseDefense' | 'power' | 'zones'>, arc: Arc): number {
+  if (isOffline(ship, 'core', 'shieldGenerator')) return 0
+  const grid = ARC_DEFLECTORS[arc]
+  if (grid && isOffline(ship, grid[0], grid[1])) return 0
   const angled = ship.power.spent.filter((s) => s.action === 'angleDeflectors' && s.zone === arc).length
   return ship.baseDefense[arc] + angled * (POWER_ACTIONS.angleDeflectors.defense ?? 0)
 }

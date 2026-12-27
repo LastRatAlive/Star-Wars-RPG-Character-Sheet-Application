@@ -20,3 +20,9 @@ export function oldroll(who: string, what: string, characteristic: number, rank:
   const dice = 'y'.repeat(yellow) + 'g'.repeat(green) + 'b'.repeat(opts.boost ?? 0) + 's'.repeat(opts.setback ?? 0)
   return `/oldroll input: ${dice} text: ${who} rolls ${what}`
 }
+
+// Minion teams roll their skill rank in green dice, plus any setback from crew losses.
+// Same text as the master sheet's Roll Macro Format column.
+export function teamRoll(name: string, rank: number, setback: number) {
+  return `/oldroll input:${'g'.repeat(rank)}${'s'.repeat(setback)} text:${name}`
+}

@@ -1,44 +1,63 @@
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth'
-import { doc, onSnapshot } from 'firebase/firestore'
+import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signOut, type User } from 'firebase/auth'
 import { useEffect, useState } from 'react'
-import { auth, db, google } from './firebase'
-import type { Member, Ship } from './model'
+import { BridgeBoard } from './BridgeBoard'
+import { useCollection, useDoc, useSyncing } from './data'
+import { auth, google, useEmulators } from './firebase'
+import type { Craft, CrewMember, Department, Member, Ship } from './model'
 import './App.css'
 
-// Placeholder shell: sign-in, membership check and a live hull readout.
-// The Bridge Board and stations come next (milestone 1).
 export default function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined)
-  const [member, setMember] = useState<Member | null | undefined>(undefined)
-  const [ship, setShip] = useState<Ship | null>(null)
-
   useEffect(() => onAuthStateChanged(auth, setUser), [])
 
-  useEffect(() => {
-    if (!user?.email) return
-    return onSnapshot(
-      doc(db, 'members', user.email.toLowerCase()),
-      (snap) => setMember(snap.exists() ? (snap.data() as Member) : null),
-      () => setMember(null),
-    )
-  }, [user])
+  const email = user?.email?.toLowerCase() ?? ''
+  const member = useDoc<Member>(`members/${email || '_'}`, !!email)
+  const ok = !!member
+  const ship = useDoc<Ship>('ship/state', ok)
+  const departments = useCollection<Department>('departments', ok)
+  const crew = useCollection<CrewMember>('crew', ok)
+  const craft = useCollection<Craft>('craft', ok)
+  const syncing = useSyncing('ship/state', ok)
 
-  useEffect(() => {
-    if (!member) return
-    return onSnapshot(doc(db, 'ship', 'state'), (snap) => setShip(snap.exists() ? (snap.data() as Ship) : null))
-  }, [member])
-
-  if (user === undefined) return <main>Connecting…</main>
-  if (!user) return <main><h1>Iron Aegis</h1><button onClick={() => signInWithPopup(auth, google)}>Sign in with Google</button></main>
-  if (member === undefined) return <main>Checking clearance…</main>
-  if (!member) return <main><p>{user.email} isn't on the crew list. Ask the GM to add you.</p><button onClick={() => signOut(auth)}>Sign out</button></main>
+  if (user === undefined) return <Splash>Connecting…</Splash>
+  if (!user) return (
+    <Splash>
+      <button className="primary" onClick={() => signInWithPopup(auth, google)}>Sign in with Google</button>
+      {useEmulators && <TestLogins />}
+    </Splash>
+  )
+  if (member === undefined) return <Splash>Checking clearance…</Splash>
+  if (!member) return <Splash><p>{user.email} isn't on the crew list. Ask the GM to add you.</p><button onClick={() => signOut(auth)}>Sign out</button></Splash>
 
   return (
-    <main>
-      <h1>{ship?.name ?? 'Iron Aegis'}</h1>
-      <p>{member.name}, {member.role === 'gm' ? 'GM' : member.station}</p>
-      {ship ? <p>Hull trauma {ship.hullTrauma} / {ship.hullThreshold} · System strain {ship.systemStrain} / {ship.strainThreshold}</p> : <p>No ship data yet.</p>}
-      <button onClick={() => signOut(auth)}>Sign out</button>
-    </main>
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">IRON AEGIS <span>// Bridge Operations</span></div>
+        <div className="who">
+          {syncing && <span className="syncing" title="Showing the saved copy until the server answers">SYNCING…</span>}
+          {ship?.combat.active && <span className="round">COMBAT · ROUND {ship.combat.round}</span>}
+          <span>{member.name} · {member.role === 'gm' ? 'GM' : member.station}</span>
+          <button onClick={() => signOut(auth)}>Sign out</button>
+        </div>
+      </header>
+      {ship && departments && crew && craft
+        ? <BridgeBoard ship={ship} departments={departments} crew={crew} craft={craft} />
+        : <p className="loading">{ship === null ? 'No ship data yet.' : 'Loading ship status…'}</p>}
+    </div>
+  )
+}
+
+function Splash({ children }: { children: React.ReactNode }) {
+  return <main className="splash"><div className="brand">IRON AEGIS</div><div>{children}</div></main>
+}
+
+// Local testing only: sign in to the auth emulator as a fake GM or player, no Google account needed.
+// These buttons never appear on the published site.
+function TestLogins() {
+  const as = (email: string) => signInWithCredential(auth, GoogleAuthProvider.credential(JSON.stringify({ sub: email, email, email_verified: true })))
+  return (
+    <p className="test-logins">
+      Test database: <button onClick={() => as('gm@test.example')}>Test GM</button> <button onClick={() => as('gunner@test.example')}>Test Gunner</button>
+    </p>
   )
 }

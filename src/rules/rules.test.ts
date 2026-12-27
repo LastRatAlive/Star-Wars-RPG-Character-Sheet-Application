@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { CrewMember, Ship, Zone, ZoneId } from '../model'
 import { suggestCasualties } from './casualties'
 import { crewSetback, teamStatus, teamStrength } from './crew'
-import { dicePool, oldroll } from './dice'
+import { dicePool, oldroll, teamRoll } from './dice'
 import { jump } from './fuel'
 import { canSpend, tokensSpent } from './power'
 import { applyHit, netDefense } from './zones'
@@ -62,7 +62,7 @@ function testShip(): Ship {
     name,
     integrity: 10,
     maxIntegrity: 10,
-    systems: { turbolasers: { online: true, offlineEffect: 'Battery cannot fire' } },
+    systems: { turbolasers: { name: 'Turbolasers', online: true, offlineEffect: 'Battery cannot fire' } },
   })
   const ids: ZoneId[] = ['bridge', 'fore', 'aft', 'port', 'starboard', 'core']
   return {
@@ -70,10 +70,19 @@ function testShip(): Ship {
     armor: 4, speed: 4, handling: -2, silhouette: 5,
     baseDefense: { fore: 2, aft: 1, port: 1, starboard: 1 },
     zones: Object.fromEntries(ids.map((id) => [id, zone(id)])) as Ship['zones'],
+    weapons: {},
+    crits: [],
     power: { pool: 3, spent: [] },
     combat: { active: false, round: 0 },
   }
 }
+
+describe('team rolls', () => {
+  it('matches the master sheet for the marines and a full-strength team', () => {
+    expect(teamRoll('Stormtrooper Marine Detachment', 3, 1)).toBe('/oldroll input:gggs text:Stormtrooper Marine Detachment')
+    expect(teamRoll('Helm & Navigation Watch', 2, 0)).toBe('/oldroll input:gg text:Helm & Navigation Watch')
+  })
+})
 
 describe('hits and zones', () => {
   it('takes damage off hull trauma and the zone together', () => {
@@ -106,6 +115,23 @@ describe('hits and zones', () => {
   })
 })
 
+describe('defense with systems offline', () => {
+  it('drops an arc to 0 when its deflector grid is offline', () => {
+    const ship = testShip()
+    ship.zones.port.systems.portDeflectors = { name: 'Port Deflector Grid', online: false, offlineEffect: '' }
+    ship.power.spent = [{ action: 'angleDeflectors', zone: 'port' }]
+    expect(netDefense(ship, 'port')).toBe(0)
+    expect(netDefense(ship, 'starboard')).toBe(1)
+  })
+
+  it('drops every arc to 0 when the Shield Generator is offline', () => {
+    const ship = testShip()
+    ship.zones.core.systems.shieldGenerator = { name: 'Shield Generator', online: false, offlineEffect: '' }
+    expect(netDefense(ship, 'fore')).toBe(0)
+    expect(netDefense(ship, 'aft')).toBe(0)
+  })
+})
+
 describe('power tokens', () => {
   it('uses the Ship_Status costs and refuses overspending', () => {
     const spent = [{ action: 'concentrateForwardFirepower' as const }]
@@ -121,10 +147,10 @@ describe('power tokens', () => {
 
 describe('casualties', () => {
   const crew: CrewMember[] = [
-    { serviceId: 'IMP-321', name: 'A', department: 'Point Defense', zone: 'fore', dutyStatus: 'ACTIVE / ON DUTY' },
-    { serviceId: 'IMP-322', name: 'B', department: 'Point Defense', zone: 'fore', dutyStatus: 'WOUNDED' },
-    { serviceId: 'IMP-323', name: 'C', department: 'Point Defense', zone: 'aft', dutyStatus: 'ACTIVE / ON DUTY' },
-    { serviceId: 'TK-601', name: 'D', department: 'Marines', zone: 'core', dutyStatus: 'ACTIVE / ON DUTY' },
+    { serviceId: 'IMP-321', name: 'A', role: '', station: 'Fore', team: 'pointDefense', zone: 'fore', dutyStatus: 'ACTIVE / ON DUTY' },
+    { serviceId: 'IMP-322', name: 'B', role: '', station: 'Fore', team: 'pointDefense', zone: 'fore', dutyStatus: 'WOUNDED' },
+    { serviceId: 'IMP-323', name: 'C', role: '', station: 'Aft', team: 'pointDefense', zone: 'aft', dutyStatus: 'ACTIVE / ON DUTY' },
+    { serviceId: 'TK-601', name: 'D', role: '', station: 'Mobile', team: 'marines', zone: 'core', dutyStatus: 'ACTIVE / ON DUTY' },
   ]
 
   it('suggests only on-duty crew in the zone hit', () => {

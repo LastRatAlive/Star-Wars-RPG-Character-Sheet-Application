@@ -5,11 +5,38 @@ export type Arc = 'fore' | 'aft' | 'port' | 'starboard'
 export type DutyStatus = 'ACTIVE / ON DUTY' | 'WOUNDED' | 'KIA' | 'SWAPPED' | (string & {})
 export type StationId = 'command' | 'xo' | 'science' | 'engineering' | 'helm' | 'gunnery'
 
+export interface ShipSystem {
+  name: string
+  online: boolean
+  offlineEffect: string
+}
+
 export interface Zone {
   name: string
   integrity: number
   maxIntegrity: number
-  systems: Record<string, { online: boolean; offlineEffect: string }>
+  systems: Record<string, ShipSystem>
+}
+
+export interface Weapon {
+  name: string
+  team: string
+  zone: ZoneId
+  arc: string
+  damage: number
+  crit: number
+  range: string
+  qualities: string
+  maxAmmo: number | null
+  ammo: number | null
+  online: boolean
+}
+
+export interface Crit {
+  name: string
+  zone: ZoneId
+  effect: string
+  repair: string
 }
 
 export interface Ship {
@@ -24,6 +51,8 @@ export interface Ship {
   silhouette: number
   baseDefense: Record<Arc, number>
   zones: Record<ZoneId, Zone>
+  weapons: Record<string, Weapon>
+  crits: Crit[]
   power: { pool: number; spent: PowerSpend[] }
   combat: { active: boolean; round: number }
 }
@@ -46,7 +75,6 @@ export interface Department {
   mobile: boolean
   currentZone?: ZoneId
   skill: string
-  characteristic: number
   rank: number
   acted: boolean
 }
@@ -54,8 +82,10 @@ export interface Department {
 export interface CrewMember {
   serviceId: string
   name: string
-  department: string
+  role: string
+  station: string
   zone: ZoneId
+  team: string | null
   dutyStatus: DutyStatus
 }
 
@@ -63,13 +93,16 @@ export interface Craft {
   name: string
   type: string
   pilot: string
+  silhouette: number
+  armor: number
+  notes: string
   hullTrauma: number
   hullThreshold: number
   systemStrain: number
   strainThreshold: number
   speed: number
   handling: number
-  defense: { fore: number; aft: number }
+  defense: { fore: number; aft: number } | null
   weapons: string
   launched: boolean
   destroyed: boolean

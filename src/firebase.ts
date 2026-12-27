@@ -1,9 +1,9 @@
 import { initializeApp } from 'firebase/app'
 import { connectAuthEmulator, getAuth, GoogleAuthProvider } from 'firebase/auth'
-import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore'
+import { connectFirestoreEmulator, initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore'
 
 // The web config is public by design. Access rules in firestore.rules protect the data.
-const useEmulators = import.meta.env.VITE_USE_EMULATORS === 'true'
+export const useEmulators = import.meta.env.VITE_USE_EMULATORS === 'true'
 
 const app = initializeApp({
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY ?? 'demo-key',
@@ -13,7 +13,9 @@ const app = initializeApp({
 })
 
 export const auth = getAuth(app)
-export const db = getFirestore(app)
+// A local copy in each browser, so reloads and extra tabs reuse cached records
+// instead of reading every record again (keeps us well inside the free daily reads).
+export const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) })
 export const google = new GoogleAuthProvider()
 
 if (useEmulators) {
