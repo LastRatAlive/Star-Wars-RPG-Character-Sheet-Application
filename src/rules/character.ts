@@ -1,4 +1,5 @@
 import type { Drive } from './drives'
+import type { Obligation, ObligationChange, ObligationNow } from './obligation'
 import { dicePool } from './dice'
 import type { Die } from './roller'
 
@@ -57,7 +58,12 @@ export interface Sheet {
   adjustments: Adjustment[]
   abilities?: { name: string; text: string }[] // from the species
   background: string
-  drives?: Drive[] // obligation, duty and motivation
+  drives?: Drive[] // duty and motivation
+  // Only the GM changes obligations. The player writes the story behind each, by its id.
+  obligations?: Obligation[]
+  obligationNotes?: Record<string, string>
+  obligationLog?: ObligationChange[]
+  obligationNow?: ObligationNow | null
   requests: Request[]
 }
 
@@ -89,7 +95,7 @@ export function derive(sheet: Sheet, specs: Record<string, SpecInfo>): Record<St
   const best = (key: 'soak' | 'defense') => worn.reduce((m, g) => (g[key] > m.amount ? { label: g.name, amount: g[key] } : m), { label: '', amount: 0 })
   const base: Record<StatKey, Derived['parts']> = {
     wounds: [{ label: 'Species', amount: sheet.species.wounds }, { label: 'Starting Brawn', amount: sheet.startBrawn }],
-    strain: [{ label: 'Species', amount: sheet.species.strain }, { label: 'Starting Willpower', amount: sheet.startWillpower }],
+    strain: [{ label: 'Species', amount: sheet.species.strain }, { label: 'Starting Willpower', amount: sheet.startWillpower }, { label: 'Obligation this session', amount: -(sheet.obligationNow?.strain ?? 0) }],
     soak: [{ label: 'Brawn', amount: sheet.chars.BR }, best('soak')], // armor doesn't stack: the best worn piece counts
     meleeDefense: [best('defense')],
     rangedDefense: [best('defense')],

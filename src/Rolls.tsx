@@ -1,11 +1,14 @@
 import { addDoc, collection, deleteDoc, doc, limit, onSnapshot, orderBy, query, serverTimestamp, writeBatch, type Timestamp } from 'firebase/firestore'
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { BottomSheet } from './BottomSheet'
+import { spendDestiny, type Destiny } from './actions'
+import { useDoc } from './data'
+import { DestinyPool, mayRoll, rollForDestiny } from './Destiny'
 import { at } from './campaign'
 import { db } from './firebase'
 import { playSound, useSoundFeed } from './sound'
 import { usePhone } from './usePhone'
-import { describe, roll, usesDice, summary, tally, type Die, type RollResult } from './rules/roller'
+import { describe, roll, usesDice, summary, tally, upgrade, type Die, type RollResult } from './rules/roller'
 
 // The table's shared dice. Every roll in the app goes through here: it adds the dice set in
 // the sidebar, rolls, and saves the result so everyone sees it. A secret roll is saved under
@@ -19,11 +22,14 @@ const SHOWN = 30
 const DOCK_WIDTH = 1200
 const RollContext = createContext<RollIt>(() => {})
 export const useRoll = () => useContext(RollContext)
-const TrayContext = createContext<{ setOpen: (open: boolean) => void; extra: number }>({ setOpen: () => {}, extra: 0 })
+const TrayContext = createContext<{ setOpen: (open: boolean) => void; extra: number; destiny: (() => void) | null }>({ setOpen: () => {}, extra: 0, destiny: null })
 export const useTray = () => useContext(TrayContext)
 
 const EXTRAS: [Die, string][] = [['p', 'Difficulty'], ['r', 'Challenge'], ['b', 'Boost'], ['s', 'Setback'], ['g', 'Ability'], ['y', 'Proficiency'], ['w', 'Force']]
 const NONE: Record<Die, number> = { p: 0, r: 0, b: 0, s: 0, g: 0, y: 0, w: 0 }
+
+// Force dice alone neither succeed nor fail.
+const tone = (r: Shown) => (!usesDice(r.faces, 'gyprbs') ? '' : r.result.succeeded ? 'ok-text' : 'bad-text')
 
 function useFeed(path: string, enabled: boolean) {
   const [list, setList] = useState<(Roll & { id: string })[]>([])
@@ -35,7 +41,7 @@ function useFeed(path: string, enabled: boolean) {
   return list
 }
 
-export function RollTable({ email, player, isGM, children }: { email: string; player: string; isGM: boolean; children: ReactNode }) {
+export function RollTable({ email, player, isGM, players, children }: { email: string; player: string; isGM: boolean; players: number; children: ReactNode }) {
   const [extra, setExtra] = useState(NONE)
   const [secret, setSecret] = useState(false)
   const [open, setOpen] = useState(() => window.innerWidth >= DOCK_WIDTH)
@@ -56,17 +62,27 @@ export function RollTable({ email, player, isGM, children }: { email: string; pl
   const run = (p: Promise<unknown>) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }
   const pool = EXTRAS.flatMap(([d]) => Array<Die>(extra[d]).fill(d))
   const play = (sound: string) => { playSound(sound).catch((e) => console.warn('Sound not sent:', e)) }
+  const destinyPool = useDoc<Destiny>(at('settings/destiny'))
+  const side = isGM ? 'dark' : 'light'
+  const [arm, setArm] = useState(false)
+  const armed = arm && !!destinyPool && destinyPool[side] > 0
   // A secret roll makes no sound, since that would give it away. It keeps the sound for "Show everyone".
   const rollIt: RollIt = (who, what, dice, damage, sound, hidden) => {
-    const hide = isGM && (secret || !!hidden)
-    const result = roll([...dice, ...pool])
-    setMine({ title: who === player ? what : `${who}: ${what}`, result, damage: damage ?? null, secret: hide })
-    setPop(true)
-    run(addDoc(collection(db, at(hide ? 'gm/rolls/list' : 'rolls')), {
-      at: serverTimestamp(), by: email, player, who, what, faces: result.faces, damage: damage ?? null,
-      ...(hide && sound ? { sound } : {}),
-    }))
-    if (sound && !hide) play(sound)
+    const all = [...dice, ...pool]
+    const finish = (faces: Die[], label: string) => {
+      const hide = isGM && (secret || !!hidden)
+      const result = roll(faces)
+      setMine({ title: who === player ? label : `${who}: ${label}`, result, damage: damage ?? null, secret: hide })
+      setPop(true)
+      run(addDoc(collection(db, at(hide ? 'gm/rolls/list' : 'rolls')), {
+        at: serverTimestamp(), by: email, player, who, what: label, faces: result.faces, damage: damage ?? null,
+        ...(hide && sound ? { sound } : {}),
+      }))
+      if (sound && !hide) play(sound)
+    }
+    // The point is spent first, so two people can't both use the last one.
+    if (armed && all.some((d) => d === 'g' || d === 'y')) { setArm(false); run(spendDestiny(side, player).then(() => finish(upgrade(all), `${what} (destiny)`))) }
+    else finish(all, what)
   }
   const reveal = (r: Shown) => {
     const batch = writeBatch(db)
@@ -74,6 +90,13 @@ export function RollTable({ email, player, isGM, children }: { email: string; pl
     batch.delete(doc(db, at(`gm/rolls/list/${r.id}`)))
     run(batch.commit().then(() => { if (r.sound) play(r.sound) }))
   }
+  // Everyone sees a destiny roll, even when the GM has secret rolls on.
+  const showDestiny = (result: RollResult) => {
+    setMine({ title: 'Destiny', result, damage: null, secret: false }); setPop(true)
+    run(addDoc(collection(db, at('rolls')), { at: serverTimestamp(), by: email, player, who: player, what: 'Destiny', faces: result.faces, damage: null }))
+  }
+  const destiny = destinyPool !== undefined && <DestinyPool pool={destinyPool} player={player} isGM={isGM} players={players} armed={armed} onArm={setArm} onRolled={showDestiny} run={run} />
+  const canJoin = mayRoll(destinyPool, player, isGM)
   const title = (r: Roll) => (r.who === r.player ? r.what : `${r.who}: ${r.what}`)
   const latest = rolls[0]
 
@@ -87,7 +110,7 @@ export function RollTable({ email, player, isGM, children }: { email: string; pl
           <div className="feed-head"><small>{r.player}{r.secret && ' · SECRET'}</small><small>{r.at.toDate().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</small></div>
           <b>{title(r)}</b>
           <span className="pool">{r.faces.map((f, i) => <i key={i} className={`die die-${f.die}`} title={f.face ? describe(tally([f])) : 'blank'} />)}</span>
-          <div className={r.result.succeeded || !usesDice(r.faces, 'gyprbs') ? 'ok-text' : 'bad-text'}>{summary(r.result, r.damage)}</div>
+          <div className={tone(r)}>{summary(r.result, r.damage)}</div>
           <button className="copy" onClick={() => navigator.clipboard.writeText(`${r.player} rolled ${title(r)}. ${summary(r.result, r.damage)}`).then(() => setCopied(r.id), () => {})}>{copied === r.id ? 'Copied' : 'Copy result'}</button>
           {r.secret && <><button className="copy" onClick={() => reveal(r)}>Show everyone</button><button className="copy" onClick={() => run(deleteDoc(doc(db, at(`gm/rolls/list/${r.id}`))))}>Delete</button></>}
         </li>
@@ -95,7 +118,7 @@ export function RollTable({ email, player, isGM, children }: { email: string; pl
     </ul>
   )
   const add = (d: Die, by: number) => setExtra((x) => ({ ...x, [d]: Math.min(6, Math.max(0, x[d] + by)) }))
-  const tray = useMemo(() => ({ setOpen, extra: Object.values(extra).reduce((a, b) => a + b, 0) }), [extra])
+  const tray = useMemo(() => ({ setOpen, extra: Object.values(extra).reduce((a, b) => a + b, 0), destiny: canJoin ? () => run(rollForDestiny(player, showDestiny)) : null }), [extra, canJoin, player])
 
   return (
     <RollContext.Provider value={rollIt}>
@@ -107,10 +130,10 @@ export function RollTable({ email, player, isGM, children }: { email: string; pl
               {error ? <span className="bad-text">That roll didn't save: {error}</span> : mine && <BigResult r={mine} />}</button>
             <button aria-label="Dismiss" onClick={() => { setPop(false); setError('') }}>✕</button>
           </div>
-        : (latest || pool.length > 0) && (
+        : (latest || pool.length > 0 || armed) && (
           <button className="roll-strip" onClick={() => setOpen(true)}>
-            {pool.length > 0 && <b>+{pool.length} dice</b>}{isGM && secret && <b className="warn-text">SECRET</b>}
-            {latest && <span><em className={latest.result.succeeded ? 'ok-text' : 'bad-text'}>{summary(latest.result, latest.damage)}</em> · {title(latest)}</span>}
+            {pool.length > 0 && <b>+{pool.length} dice</b>}{armed && <b className="ok-text">DESTINY</b>}{isGM && secret && <b className="warn-text">SECRET</b>}
+            {latest && <span><em className={tone(latest)}>{summary(latest.result, latest.damage)}</em> · {title(latest)}</span>}
           </button>))}
       {phone && open && (
         <BottomSheet title="Dice" onClose={() => setOpen(false)} footer={<>
@@ -118,6 +141,7 @@ export function RollTable({ email, player, isGM, children }: { email: string; pl
           <button className="primary roll-now" disabled={!pool.length} onClick={() => rollIt(player, 'Dice', [])}>{pool.length ? `Roll ${pool.length} ${pool.length === 1 ? 'die' : 'dice'}` : 'Tap dice to add them'}</button></>}>
           {error && <p className="bad-text">{error}</p>}
           <div role="status">{mine && <div className="tray-result"><BigResult r={mine} /></div>}</div>
+          {destiny}
           <div className="dice-grid">
             {EXTRAS.map(([d, label]) => (
               <button key={d} disabled={extra[d] === 6} aria-label={`Add ${label}, ${extra[d]} set`} onClick={() => add(d, 1)}><i className={`big-die die-${d}`} />{label}{extra[d] > 0 && <b className="badge">{extra[d]}</b>}</button>
@@ -135,13 +159,14 @@ export function RollTable({ email, player, isGM, children }: { email: string; pl
       )}
       {!phone && !open && (
         <button className="roll-bar" onClick={() => setOpen(true)}>
-          <b>Rolls{pool.length > 0 && ` · ${pool.length} extra dice set`}{isGM && secret && ' · SECRET'}</b>
-          {latest && <span>{title(latest)}: <em className={latest.result.succeeded ? 'ok-text' : 'bad-text'}>{summary(latest.result, latest.damage)}</em></span>}
+          <b>Rolls{pool.length > 0 && ` · ${pool.length} extra dice set`}{armed && ' · DESTINY'}{isGM && secret && ' · SECRET'}</b>
+          {latest && <span>{title(latest)}: <em className={tone(latest)}>{summary(latest.result, latest.damage)}</em></span>}
         </button>
       )}
       {!phone && open && (
         <aside className="roll-side">
           <h2>Rolls <button onClick={() => setOpen(false)}>Hide</button></h2>
+          {destiny}
           <p className="muted small">These dice are added to every roll you make:</p>
           {EXTRAS.map(([d, label]) => (
             <div key={d} className="stepper"><i className={`die die-${d}`} /><span>{label}</span>
@@ -173,6 +198,14 @@ function BigResult({ r }: { r: Mine }) {
       <span className="pool">{r.result.faces.map((f, i) => <i key={i} className={`die die-${f.die}`} />)}</span>
     </span>
   )
+}
+
+// Shown on every page until the player has rolled for the session's destiny pool.
+export function DestinyCall() {
+  const { destiny } = useTray()
+  const [busy, setBusy] = useState(false)
+  if (!destiny) return null
+  return <div className="gm-message lent"><span><b>New session.</b> Roll one Force die for the destiny pool.</span> <button className="primary" disabled={busy} onClick={() => { setBusy(true); destiny(); setTimeout(() => setBusy(false), 3000) }}>Roll for destiny</button></div>
 }
 
 export function DicePool({ dice }: { dice: Die[] }) {

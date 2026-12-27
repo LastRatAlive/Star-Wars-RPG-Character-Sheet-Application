@@ -35,8 +35,8 @@ export function DraftList({ drafts, isGM, email, who, party, onOpen }: {
   )
 }
 
-export function Builder({ id, record, isGM, email, who, members, bios, onClose, onAdded }: {
-  id: string; record: DraftRecord; isGM: boolean; email: string; who: string; members: Record<string, Member> | undefined; bios: Record<string, Bio>
+export function Builder({ id, record, obligation, isGM, email, who, members, bios, onClose, onAdded }: {
+  id: string; record: DraftRecord; obligation: boolean; isGM: boolean; email: string; who: string; members: Record<string, Member> | undefined; bios: Record<string, Bio>
   onClose: () => void; onAdded: (characterId: string) => void
 }) {
   const mine = record.owner === email
@@ -87,7 +87,7 @@ export function Builder({ id, record, isGM, email, who, members, bios, onClose, 
   const keys = [d.spec, ...d.specs].filter(Boolean).join(' ')
   const forTrees = useMemo(() => ({ specs: keys.split(' ').filter(Boolean).map((key) => ({ key, bought: [] })), requests: [] }) as unknown as Sheet, [keys])
   const { data, index, error: dataError } = useGameData(forTrees)
-  const rules = useMemo<Rules | null>(() => (species && creation && careers && data ? { species, creation, data: { ...data, careers } } : null), [species, creation, careers, data])
+  const rules = useMemo<Rules | null>(() => (species && creation && careers && data ? { species, creation, data: { ...data, careers }, obligation } : null), [species, creation, careers, data, obligation])
   const built = useMemo(() => rules && build(d, rules), [d, rules])
 
   const wrong = creationError || dataError
@@ -117,6 +117,7 @@ export function Builder({ id, record, isGM, email, who, members, bios, onClose, 
     onAdded(characterId)
   }
 
+  const beside = (by: 1 | -1) => (step + by === 1 && !obligation ? step + 2 * by : step + by)
   const props: StepProps = { d, change, rules, built, index }
   const left = (i: number) => built.problems.filter((p) => p.step === i)
   // Nothing to spend or work out until there's a species and a specialization.
@@ -132,9 +133,9 @@ export function Builder({ id, record, isGM, email, who, members, bios, onClose, 
         <div className="totals">
           <span>XP left <b className={built.xp.left < 0 ? 'bad-text' : ''}>{built.xp.left}</b> of {built.xp.total}</span>
           <span>Credits left <b className={built.credits.left < 0 ? 'bad-text' : ''}>{n(built.credits.left)}</b></span>
-          <span>Obligation <b className={total(d.drives, 'obligation') === obligationNeeded(d) ? '' : 'warn-text'}>{total(d.drives, 'obligation')}</b> of {obligationNeeded(d)}</span>
+          {obligation && <span>Obligation <b className={total(d.drives, 'obligation') === obligationNeeded(d) ? '' : 'warn-text'}>{total(d.drives, 'obligation')}</b> of {obligationNeeded(d)}</span>}
         </div>
-        <nav className="steps" aria-label="Steps" ref={steps}>{STEPS.map((s, i) => (
+        <nav className="steps" aria-label="Steps" ref={steps}>{STEPS.map((s, i) => (i === 1 && !obligation) ? <i key={s} hidden /> : (
           <button key={s} aria-current={i === step ? 'step' : undefined} onClick={() => go(i)}>{i < STEPS.length - 1 && <span className={ready(i) ? 'ok-text' : 'muted'}>{ready(i) ? '✓' : i + 1}</span>} {s}</button>
         ))}</nav>
       </div>
@@ -162,7 +163,7 @@ export function Builder({ id, record, isGM, email, who, members, bios, onClose, 
         </>}
         {step < STEPS.length - 1 && left(step).length > 0 && <ul className="todo">{left(step).map((p) => <li key={p.text}>{p.text}</li>)}</ul>}
       </fieldset>
-      <div className="row builder-nav">{step > 0 && <button onClick={() => go(step - 1)}>Previous</button>}{step < STEPS.length - 1 && <button className="primary" onClick={() => go(step + 1)}>Next: {STEPS[step + 1]}</button>}</div>
+      <div className="row builder-nav">{step > 0 && <button onClick={() => go(beside(-1))}>Previous</button>}{step < STEPS.length - 1 && <button className="primary" onClick={() => go(beside(1))}>Next: {STEPS[beside(1)]}</button>}</div>
     </div>
   )
 }
@@ -371,9 +372,9 @@ function Review({ d, rules, built, go }: StepProps & { go: (i: number) => void }
       {line('Wounds, strain, soak', s && `${stats.wounds.value}, ${stats.strain.value}, ${stats.soak.value}`)}
       {line('Skills', Object.entries(sheet.skills).filter(([, r]) => r > 0).map(([k, r]) => `${skill(k)} ${r}`).sort().join(', '))}
       {line('Talents', sheet.specs.flatMap((x) => x.bought.map((i) => rules.data.specs[x.key]?.cells[i].name)).join(', '))}
-      {line('Obligation', d.drives.filter((x) => x.kind === 'obligation').map((x) => `${x.name} ${x.value}`).join(', '))}
+      {rules.obligation !== false && line('Obligation', d.drives.filter((x) => x.kind === 'obligation').map((x) => `${x.name} ${x.value}`).join(', '))}
       {line('Motivation', d.drives.filter((x) => x.kind === 'motivation').map((x) => x.name).join(', '))}
-      {line('Bonuses taken', d.bonuses.map((b) => BONUSES[b].label).join(', '))}
+      {rules.obligation !== false && line('Bonuses taken', d.bonuses.map((b) => BONUSES[b].label).join(', '))}
       {line('XP spent', `${xp.chars} characteristics, ${xp.skills} skills, ${xp.talents} talents, ${xp.specs} specializations. ${xp.left} left of ${xp.total}`)}
       {line('Gear', d.items.map((x) => `${x.item.name}${x.paid ? '' : ' (free)'}`).join(', '))}
       {line('Credits', n(sheet.credits))}

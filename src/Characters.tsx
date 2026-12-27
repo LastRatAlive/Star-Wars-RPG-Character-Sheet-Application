@@ -7,8 +7,8 @@ import { Builder, DraftList } from './Builder'
 import { useDrafts, useSheets } from './useCharacters'
 
 // The party: a public card for each character. A player can open only their own full sheet.
-export function Characters({ bios, npcCards, members, email, isGM, who }: {
-  bios: Record<string, Bio> | undefined; npcCards: Record<string, NpcCard>; members: Record<string, Member> | undefined; email: string; isGM: boolean; who: string
+export function Characters({ bios, npcCards, members, email, isGM, who, obligation }: {
+  bios: Record<string, Bio> | undefined; npcCards: Record<string, NpcCard>; members: Record<string, Member> | undefined; email: string; isGM: boolean; who: string; obligation: { on: boolean; locked: boolean }
 }) {
   const sheets = useSheets(isGM, email)
   const drafts = useDrafts(isGM, email)
@@ -20,10 +20,10 @@ export function Characters({ bios, npcCards, members, email, isGM, who }: {
   const current = open === undefined ? (!isGM && mine.length === 1 ? mine[0] : null) : open
 
   if (making && drafts?.[making]) return (
-    <Builder key={making} id={making} record={drafts[making]} isGM={isGM} email={email} who={who} members={members} bios={bios} onClose={() => setMaking(null)} onAdded={(id) => { setMaking(null); setOpen(id) }} />
+    <Builder key={making} id={making} record={drafts[making]} obligation={obligation.on} isGM={isGM} email={email} who={who} members={members} bios={bios} onClose={() => setMaking(null)} onAdded={(id) => { setMaking(null); setOpen(id) }} />
   )
   if (current && sheets[current] && bios[current]) return (
-    <CharacterSheet key={current} id={current} bio={bios[current]} sheet={sheets[current]} members={members} isGM={isGM} who={who} onBack={() => setOpen(null)} />
+    <CharacterSheet key={current} id={current} bio={bios[current]} sheet={sheets[current]} members={members} isGM={isGM} who={who} obligation={obligation} onBack={() => setOpen(null)} />
   )
   const list = Object.entries(bios).sort(([, a], [, b]) => a.order - b.order)
   return (

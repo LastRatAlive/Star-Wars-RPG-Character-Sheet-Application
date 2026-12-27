@@ -21,7 +21,7 @@ export interface CreationInfo {
   careers: Record<string, { ranks: number; specRanks: number; force: number }>
   specs: Record<string, { skills: string[]; force: number; minForce: number }>
 }
-export interface Rules { species: Record<string, SpeciesInfo>; creation: CreationInfo; data: GameData }
+export interface Rules { species: Record<string, SpeciesInfo>; creation: CreationInfo; data: GameData; obligation?: boolean } // obligation: on unless false
 
 export const STARTING_CREDITS = 500
 export const MAX_CHAR = 5
@@ -147,7 +147,7 @@ export function build(d: Draft, r: Rules): Built {
 
   if (!d.name.trim()) bad(0, 'Give the character a name')
   const needed = obligationNeeded(d)
-  if (total(d.drives, 'obligation') !== needed) bad(1, `Obligation adds up to ${total(d.drives, 'obligation')}, but it should be ${needed}`)
+  if (r.obligation !== false && total(d.drives, 'obligation') !== needed) bad(1, `Obligation adds up to ${total(d.drives, 'obligation')}, but it should be ${needed}`)
   if (!s) bad(2, 'Choose a species')
   else {
     if (s.subs.length > 0 && !d.sub) bad(2, `Choose which kind of ${s.name}`)
@@ -162,7 +162,8 @@ export function build(d: Draft, r: Rules): Built {
   if (s?.noForce && force > 0) bad(3, `${s.name}s can't use the Force, so this career or specialization isn't open to them`)
   for (const k of has) if ((r.creation.specs[k]?.minForce ?? 0) > force) bad(k === d.spec ? 3 : 4, `${r.data.specs[k]?.name ?? k} needs Force rating ${r.creation.specs[k].minForce}`)
 
-  const xpTotal = grants.reduce((sum, g) => sum + g.grant.xp, 0) + d.bonuses.reduce((sum, b) => sum + BONUSES[b].xp, 0)
+  const bonuses = r.obligation === false ? [] : d.bonuses
+  const xpTotal = grants.reduce((sum, g) => sum + g.grant.xp, 0) + bonuses.reduce((sum, b) => sum + BONUSES[b].xp, 0)
   const spent = { chars: 0, skills: 0, talents: 0, specs: 0 }
 
   // Characteristics first, one step at a time.
@@ -186,7 +187,8 @@ export function build(d: Draft, r: Rules): Built {
     owner: '', chars, startBrawn: chars.BR, startWillpower: chars.WIL, species: { wounds: s?.wounds ?? 0, strain: s?.strain ?? 0 },
     forceRating: force, xpTotal, xpAvailable: plenty, credits: 0, career: d.career, specs: d.spec ? [{ key: d.spec, bought: [] }] : [],
     extraCareerSkills: [...new Set(grants.flatMap((g) => g.grant.career))], skills: { ...free }, wounds: 0, strain: 0, crits: [], weapons: [], gear: [],
-    adjustments: plus, abilities, background: d.story, drives: d.drives, requests: [],
+    adjustments: plus, abilities, background: d.story, drives: d.drives.filter((x) => x.kind !== 'obligation'), requests: [],
+    ...obligationsFrom(r.obligation === false ? [] : d.drives),
   }
   for (const k of d.specs) {
     const price = specPrice(sheet, k, !!r.data.specs[k]?.universal, r.data)
@@ -215,7 +217,7 @@ export function build(d: Draft, r: Rules): Built {
   if (!(d.drives.some((x) => x.kind === 'motivation'))) bad(6, 'Add at least one motivation')
 
   for (const i of d.items) sheet = i.kind === 'weapon' ? { ...sheet, weapons: [...sheet.weapons, toWeapon(i.item)] } : { ...sheet, gear: addGear(sheet.gear, i.item) }
-  const budget = STARTING_CREDITS + d.bonuses.reduce((sum, b) => sum + BONUSES[b].credits, 0)
+  const budget = STARTING_CREDITS + bonuses.reduce((sum, b) => sum + BONUSES[b].credits, 0)
   const paid = d.items.reduce((sum, i) => sum + i.paid, 0)
   if (paid > budget) bad(7, `Spent ${(paid - budget).toLocaleString('en-US')} credits too many`)
   if (d.pocket === null) bad(7, 'Roll for pocket money')
@@ -226,6 +228,12 @@ export function build(d: Draft, r: Rules): Built {
     sheet: { ...sheet, xpAvailable: left, credits: budget - paid + (d.pocket ?? 0) + (s?.credits ?? 0) },
     free, xp: { total: xpTotal, ...spent, left }, credits: { budget, spent: paid, left: budget - paid }, problems,
   }
+}
+
+// The draft keeps obligations with the other drives; on the sheet the GM owns their values.
+function obligationsFrom(drives: Drive[]): Pick<Sheet, 'obligations' | 'obligationNotes'> {
+  const list = drives.filter((x) => x.kind === 'obligation' && x.value > 0).map((x, i) => ({ ...x, id: `start${i + 1}` }))
+  return { obligations: list.map(({ id, name, value }) => ({ id, name, value })), obligationNotes: Object.fromEntries(list.filter((x) => x.note).map((x) => [x.id, x.note])) }
 }
 
 // Whether a talent can be taken back: not while another one is only reachable through it.

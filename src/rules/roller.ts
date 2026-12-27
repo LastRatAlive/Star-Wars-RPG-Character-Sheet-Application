@@ -18,6 +18,13 @@ export function parsePool(text: string): Die[] {
   return [...text.toLowerCase()].filter((c): c is Die => c in FACES)
 }
 
+// Upgrading a pool once turns an ability die into a proficiency die, or adds an ability die
+// when there is none left to turn.
+export function upgrade(pool: Die[]): Die[] {
+  const i = pool.indexOf('g')
+  return i < 0 ? [...pool, 'g'] : pool.map((d, j) => (j === i ? 'y' : d))
+}
+
 export interface RollResult {
   faces: { die: Die; face: string }[]
   success: number // net successes (negative means net failures)

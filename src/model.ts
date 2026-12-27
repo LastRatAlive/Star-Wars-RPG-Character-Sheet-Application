@@ -132,7 +132,7 @@ export interface Member {
 export interface Campaign {
   name: string
   system: 'ffg-star-wars'
-  modules: { ship?: boolean }
+  modules: { ship?: boolean; obligation?: boolean } // obligation is on unless switched off
 }
 
 export interface Supply { name: string; capacity: number; stock: number; unit: string; note: string }

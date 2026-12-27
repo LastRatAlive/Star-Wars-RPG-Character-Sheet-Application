@@ -3,7 +3,8 @@
 import {
   addDoc, arrayRemove, arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch,
 } from 'firebase/firestore'
-import { at } from './campaign'
+import { at, campaignPath } from './campaign'
+import { effect, type GmObligation, isD100, isLocked, NO_SECRETS, type Obligation, type ObligationChange, partyTotal, resolve, type SecretObligation, setValue, table } from './rules/obligation'
 import { db } from './firebase'
 import type { Craft, Crit, DutyStatus, PowerSpend, Ship, ZoneId } from './model'
 import { playSound } from './sound'
@@ -207,8 +208,11 @@ export async function downloadBackup(campaignName: string) {
     out[part] = {}
     snap.forEach((d) => { out[part][d.id] = d.data() })
   }
-  const drill = await getDoc(doc(db, at('gm/drill')))
-  out.gm = drill.exists() ? { drill: drill.data() } : {}
+  out.gm = {}
+  for (const part of ['drill', 'obligation']) {
+    const snap = await getDoc(doc(db, at(`gm/${part}`)))
+    if (snap.exists()) out.gm[part] = snap.data()
+  }
   const blob = new Blob([JSON.stringify(out, (_k, v) => (v && typeof v === 'object' && 'toDate' in v ? v.toDate().toISOString() : v), 1)], { type: 'application/json' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
@@ -251,6 +255,7 @@ export async function approveRequest(who: string, id: string, requestId: string,
     const s = (await tx.get(sheetRef(id))).data() as SheetT
     const r = s.requests.find((x) => x.id === requestId)
     if (!r) throw new Error('That request is gone')
+    if ((await tx.get(publicObligation())).data()?.locked) throw new Error('Party obligation is over 100, so nobody can spend XP')
     const done = applyRequest(s, r, data)
     cost = done.cost
     tx.set(sheetRef(id), done.sheet)
@@ -345,5 +350,117 @@ export async function addCharacter(who: string, draftId: string, id: string, bio
     tx.set(sheetRef(id), sheet)
     tx.delete(draftRef(draftId))
   })
+  await changeObligation(() => ({})) // the party total may have gone up
   await log(who, `Added ${bio.name} to the party`)
 }
+
+// Obligation. Every change goes through here, so the XP lock always matches the party's total.
+// Secret obligations and the roll stay under /gm; players only learn of the lock and what's shared.
+const gmObligation = () => doc(db, at('gm/obligation'))
+const publicObligation = () => doc(db, at('settings/obligation'))
+export interface PublicObligation { locked?: boolean; session?: string | null }
+
+async function changeObligation(fn: (sheets: Record<string, SheetT>, gm: GmObligation) => { sheets?: Record<string, Partial<SheetT>>; gm?: Partial<GmObligation>; session?: string | null }) {
+  const ids = (await getDocs(collection(db, at('sheets')))).docs.map((d) => d.id)
+  await runTransaction(db, async (tx) => {
+    const sheets = Object.fromEntries(await Promise.all(ids.map(async (id) => [id, (await tx.get(sheetRef(id))).data() as SheetT] as const)))
+    const gm: GmObligation = { ...NO_SECRETS, ...(await tx.get(gmObligation())).data() }
+    const on = (await tx.get(doc(db, campaignPath))).data()?.modules?.obligation !== false
+    const out = fn(sheets, gm)
+    const after = { ...sheets }
+    for (const [id, fields] of Object.entries(out.sheets ?? {})) { after[id] = { ...sheets[id], ...fields }; tx.update(sheetRef(id), fields) }
+    if (out.gm) tx.set(gmObligation(), { ...gm, ...out.gm })
+    const locked = on && isLocked(partyTotal(table(after, out.gm?.secret ?? gm.secret)))
+    tx.set(publicObligation(), { locked, ...(out.session === undefined ? {} : { session: out.session }) }, { merge: true })
+  })
+}
+
+export async function setObligation(who: string, id: string, item: Obligation, value: number, why: string, note?: string) {
+  await changeObligation((sheets) => {
+    const s = sheets[id]
+    const done = setValue(s.obligations ?? [], s.obligationLog ?? [], item, value, why, Date.now(), {})
+    return { sheets: { [id]: { obligations: done.list, obligationLog: done.log, ...(note ? { obligationNotes: { ...s.obligationNotes, [item.id]: note } } : {}) } } }
+  })
+  await log(who, `${id}: ${item.name} obligation set to ${value}${why && `, ${why}`}`)
+}
+
+export async function setSecretObligation(who: string, item: SecretObligation, value: number, why: string) {
+  await changeObligation((_, gm) => {
+    const done = setValue<SecretObligation, ObligationChange & { character: string }>(gm.secret, gm.log, item, value, why, Date.now(), { character: item.character })
+    return { gm: { secret: done.list, log: done.log } }
+  })
+  await log(who, `${item.character}: secret ${item.name} obligation set to ${value}${why && `, ${why}`}`)
+}
+
+// Moves a secret obligation onto the character's sheet, where the player can read it.
+export async function tellPlayer(who: string, item: SecretObligation) {
+  await changeObligation((sheets, gm) => {
+    const s = sheets[item.character], o = gm.secret.find((x) => x.id === item.id)
+    if (!s || !o) throw new Error('That obligation is gone')
+    const done = setValue(s.obligations ?? [], s.obligationLog ?? [], { id: o.id, name: o.name, value: 0 }, o.value, 'Came to light', Date.now(), {})
+    return {
+      gm: { secret: gm.secret.filter((x) => x.id !== o.id) },
+      sheets: { [item.character]: { obligations: done.list, obligationLog: done.log, obligationNotes: { ...s.obligationNotes, [o.id]: o.note } } },
+    }
+  })
+  await log(who, `${item.character}: ${item.name} obligation is no longer secret`)
+}
+
+export const saveObligationNote = (id: string, obligation: string, text: string) => updateDoc(sheetRef(id), { [`obligationNotes.${obligation}`]: text })
+
+export async function rollObligation(who: string, roll: number) {
+  if (!isD100(roll)) throw new Error('A d100 roll is a whole number from 1 to 100')
+  await changeObligation((sheets, gm) => {
+    if (gm.roll?.shared) throw new Error('End this session\'s obligation before rolling again')
+    return { gm: { roll: resolve(roll, table(sheets, gm.secret)) } }
+  })
+  await log(who, `Rolled ${roll} for obligation`)
+}
+
+export async function shareObligation(who: string, message: string) {
+  await changeObligation((sheets, gm) => {
+    const r = gm.roll
+    if (!r?.hit || r.shared) throw new Error('There is nothing to reveal')
+    return { gm: { roll: { ...r, shared: true } }, session: message, sheets: Object.fromEntries(Object.keys(sheets).map((id) => [id, { obligationNow: effect(r, id) }])) }
+  })
+  await log(who, 'Revealed the obligation roll and lowered strain thresholds')
+}
+
+const cleared = (sheets: Record<string, SheetT>) => ({
+  gm: { roll: null }, session: null,
+  sheets: Object.fromEntries(Object.entries(sheets).filter(([, s]) => s.obligationNow).map(([id]) => [id, { obligationNow: null }])),
+})
+export async function endObligation(who: string) {
+  await changeObligation(cleared)
+  await log(who, 'Cleared the obligation roll')
+}
+
+export async function switchObligation(who: string, on: boolean) {
+  await updateDoc(doc(db, campaignPath), { 'modules.obligation': on })
+  await changeObligation(on ? () => ({}) : cleared)
+  await log(who, `Obligation switched ${on ? 'on' : 'off'}`)
+}
+
+// Destiny pool, shared by the table. The GM opens it, each player adds one Force die, and
+// spending a point flips it to the other side. A player may only add their own roll once and flip
+// light to dark; the access rules check the arithmetic.
+export interface Destiny { light: number; dark: number; last: string; open: boolean; rolled: string[] }
+const destinyRef = () => doc(db, at('settings/destiny'))
+const changeDestiny = (fn: (d: Destiny) => Partial<Destiny>) =>
+  runTransaction(db, async (tx) => {
+    const d = (await tx.get(destinyRef())).data() as Destiny | undefined
+    if (!d) throw new Error('The GM hasn\'t started a destiny pool yet')
+    tx.update(destinyRef(), fn(d))
+  })
+export const openDestiny = () => setDoc(destinyRef(), { light: 0, dark: 0, last: 'New session', open: true, rolled: [] } satisfies Destiny)
+export const joinDestiny = (player: string, light: number, dark: number) => changeDestiny((d) => {
+  if (!d.open || d.rolled.includes(player)) throw new Error('You already rolled, or the GM closed the pool')
+  return { light: d.light + light, dark: d.dark + dark, rolled: [...d.rolled, player], last: `${player} rolled for destiny` }
+})
+export const closeDestiny = (light: number, dark: number) => changeDestiny((d) => ({ light: d.light + light, dark: d.dark + dark, open: false }))
+export const adjustDestiny = (side: 'light' | 'dark', by: number) => changeDestiny((d) => ({ [side]: Math.max(0, d[side] + by), last: 'Changed by the GM' }))
+export const spendDestiny = (side: 'light' | 'dark', player: string) => changeDestiny((d) => {
+  if (d[side] < 1) throw new Error(`There are no ${side} side points left`)
+  const by = side === 'light' ? -1 : 1
+  return { light: d.light + by, dark: d.dark - by, last: `${player} spent a ${side} side point` }
+})

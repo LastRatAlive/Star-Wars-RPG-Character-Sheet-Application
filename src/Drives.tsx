@@ -6,9 +6,9 @@ import type { Sheet } from './rules/character'
 import { clean, DRIVE_KINDS, total, type Drive, type DriveKind } from './rules/drives'
 import { loadDriveNames } from './useCharacters'
 
-const KINDS = Object.keys(DRIVE_KINDS) as DriveKind[]
+const KINDS: DriveKind[] = ['duty', 'motivation'] // obligation has a page of its own
 
-// Obligation, duty and motivation on the character sheet. Only the player and the GM can read them.
+// Duty and motivation on the character sheet. Only the player and the GM can read them.
 export function Drives({ id, sheet, run }: { id: string; sheet: Sheet; run: (p: Promise<unknown>) => void }) {
   return (
     <div>
@@ -54,10 +54,10 @@ export function DriveEditor({ drives, kinds, onSave: save }: { drives: Drive[]; 
 // Everyone's at a glance, for the GM.
 export function PartyDrives({ list, sheets }: { list: [string, Bio][]; sheets: Record<string, Sheet> }) {
   const party = (kind: DriveKind) => list.reduce((sum, [id]) => sum + total(sheets[id]?.drives, kind), 0)
-  const totals = `Party obligation ${party('obligation')} · duty ${party('duty')}`
+  const totals = `Party duty ${party('duty')}`
   return (
     <section className="panel party-drives">
-      <Fold title="Obligation, duty and motivation" note={totals}>
+      <Fold title="Duty and motivation" note={totals}>
         <WideOnly><p>{totals}</p></WideOnly>
         {list.map(([id, b]) => (
           <div key={id} className="row item"><span><b>{b.name}</b>

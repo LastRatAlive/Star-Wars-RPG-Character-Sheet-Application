@@ -16,6 +16,7 @@ import { usePhone } from './usePhone'
 import { GearCatalog, RulesLink, WeaponCatalog } from './Catalog'
 import { addGear, toWeapon } from './rules/catalog'
 import { Drives } from './Drives'
+import { SheetObligation } from './Obligation'
 import { TalentTree } from './TalentTree'
 import { BLANK_WEAPON, WeaponForm } from './WeaponForm'
 
@@ -25,8 +26,8 @@ const TABS: Record<Tab, string> = { actions: 'Actions', talents: 'Talents', equi
 const PHONE_TABS: Record<Tab | 'skills', string> = { skills: 'Skills', actions: 'Actions', talents: 'Talents', equipment: 'Gear', background: 'Bio', notes: 'Notes' }
 type Run = (p: Promise<unknown>) => void
 
-export function CharacterSheet({ id, bio, sheet, members, isGM, who, onBack }: {
-  id: string; bio: Bio; sheet: Sheet; members: Record<string, Member> | undefined; isGM: boolean; who: string; onBack: () => void
+export function CharacterSheet({ id, bio, sheet, members, isGM, who, obligation, onBack }: {
+  id: string; bio: Bio; sheet: Sheet; members: Record<string, Member> | undefined; isGM: boolean; who: string; obligation: { on: boolean; locked: boolean }; onBack: () => void
 }) {
   const { data, index, error: dataError } = useGameData(sheet)
   const phone = usePhone()
@@ -45,9 +46,9 @@ export function CharacterSheet({ id, bio, sheet, members, isGM, who, onBack }: {
 
   const section = <>
     {tab === 'actions' && <Actions id={id} sheet={sheet} data={data} rollIt={rollIt} run={run} />}
-    {tab === 'talents' && <Talents id={id} sheet={sheet} data={data} index={index} run={run} />}
+    {tab === 'talents' && <Talents id={id} sheet={sheet} data={data} index={index} locked={obligation.locked} run={run} />}
     {tab === 'equipment' && <Equipment id={id} sheet={sheet} data={data} limit={stats.encumbrance} isGM={isGM} who={who} run={run} />}
-    {tab === 'background' && <Background id={id} bio={bio} sheet={sheet} run={run} />}
+    {tab === 'background' && <Background id={id} bio={bio} sheet={sheet} isGM={isGM} obligationOn={obligation.on} run={run} />}
     {tab === 'notes' && <Notes id={id} isGM={isGM} run={run} />}
   </>
   const chars = (
@@ -95,12 +96,15 @@ export function CharacterSheet({ id, bio, sheet, members, isGM, who, onBack }: {
         <div className="trackers">{wounds}{strain}<Stat label="Soak" stat={stats.soak} />{defenses}</div>
       </>}
 
-      <Requests id={id} sheet={sheet} data={data} index={index} isGM={isGM} who={who} run={run} />
+      {obligation.locked && <p className="panel warn-text">The party's obligation is over 100, so nobody can spend XP until it comes down.</p>}
+      {sheet.obligationNow?.mine && <p className="panel warn-text">{sheet.obligationNow.name ? `Your ${sheet.obligationNow.name} obligation is weighing on you` : 'Something is weighing on you'} this session. Strain threshold −{sheet.obligationNow.strain}.</p>}
 
-      {phone ? (tab === 'skills' ? <>{chars}<Skills id={id} sheet={sheet} data={data} rollIt={rollIt} run={run} /></>
+      <Requests locked={obligation.locked} id={id} sheet={sheet} data={data} index={index} isGM={isGM} who={who} run={run} />
+
+      {phone ? (tab === 'skills' ? <>{chars}<Skills id={id} sheet={sheet} data={data} rollIt={rollIt} locked={obligation.locked} run={run} /></>
         : <>{tab === 'actions' && <div className="trackers">{defenses}</div>}<section className="panel">{section}</section></>)
       : <div className="sheet-cols">
-        <Skills id={id} sheet={sheet} data={data} rollIt={rollIt} run={run} />
+        <Skills id={id} sheet={sheet} data={data} rollIt={rollIt} locked={obligation.locked} run={run} />
         <div className="sheet-right">
           <section className="panel">
             <nav className="subtabs">{(Object.keys(TABS) as Tab[]).map((t) => <button key={t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>{TABS[t]}</button>)}</nav>
@@ -136,14 +140,14 @@ function AwardXp({ onAward }: { onAward: (n: number) => void }) {
   return <span className="row tight"><input type="number" aria-label="XP to award" value={n} onChange={(e) => setN(+e.target.value)} /><button disabled={!n} onClick={() => onAward(n)}>Award XP</button></span>
 }
 
-function Skills({ id, sheet, data, rollIt, run }: { id: string; sheet: Sheet; data: GameData; rollIt: (what: string, dice: Die[]) => void; run: Run }) {
+function Skills({ id, sheet, data, rollIt, locked, run }: { locked: boolean; id: string; sheet: Sheet; data: GameData; rollIt: (what: string, dice: Die[]) => void; run: Run }) {
   const career = careerSkills(sheet, data)
   const [buying, setBuying] = useState(false)
   // Prices follow on from what is already waiting for approval.
   const after = preview(sheet, data).after
   return (
     <section className="panel skills">
-      <h2>Skills <button onClick={() => setBuying(!buying)}>{buying ? 'Done' : 'Spend XP'}</button></h2>
+      <h2>Skills <button disabled={locked && !buying} onClick={() => setBuying(!buying)}>{buying ? 'Done' : 'Spend XP'}</button></h2>
       {(['General', 'Combat', 'Knowledge'] as const).map((g) => (
         <div key={g}>
           <h3>{g}</h3>
@@ -155,7 +159,7 @@ function Skills({ id, sheet, data, rollIt, run }: { id: string; sheet: Sheet; da
                 <span className={`career ${career.has(key) ? 'yes' : ''}`} title={career.has(key) ? 'Career skill' : 'Not a career skill'} />
                 <button className="skill-roll" title={`Roll ${s.name}`} onClick={() => rollIt(s.name, dice)}>{s.name} <small className="muted inline">{CHARACTERISTICS[s.char].slice(0, 3)}</small></button>
                 <span className="rank">{sheet.skills[key] ?? 0}</span>
-                {buying
+                {buying && !locked
                   ? <button className="buy" disabled={!price.ok || price.cost > after.xpAvailable} title={price.ok ? '' : price.why} onClick={() => run(act.addRequest(id, { id: newId(), kind: 'skill', skill: key }))}>{price.ok ? `+1 for ${price.cost}` : 'Max'}</button>
                   : <DicePool dice={dice} />}
               </div>
@@ -174,7 +178,7 @@ function requestLabel(r: Request, data: GameData, index: SpecIndex) {
   return `${cell?.name ?? 'a talent'} (${index[r.spec]?.name ?? r.spec})${r.char ? `, raising ${CHARACTERISTICS[r.char]}` : ''}`
 }
 
-function Requests({ id, sheet, data, index, isGM, who, run }: { id: string; sheet: Sheet; data: GameData; index: SpecIndex; isGM: boolean; who: string; run: Run }) {
+function Requests({ locked, id, sheet, data, index, isGM, who, run }: { locked: boolean; id: string; sheet: Sheet; data: GameData; index: SpecIndex; isGM: boolean; who: string; run: Run }) {
   if (sheet.requests.length === 0) return null
   const { after, lines } = preview(sheet, data)
   return (
@@ -185,7 +189,7 @@ function Requests({ id, sheet, data, index, isGM, who, run }: { id: string; shee
         return (
           <div key={request.id} className="row wrap">
             <span>{label} {problem ? <em className="bad-text">{problem}</em> : <b>{cost} XP</b>}</span>
-            {isGM && <button className="primary" disabled={!!problem} onClick={() => run(act.approveRequest(who, id, request.id, label, data))}>Approve</button>}
+            {isGM && <button className="primary" disabled={!!problem || locked} onClick={() => run(act.approveRequest(who, id, request.id, label, data))}>Approve</button>}
             <button onClick={() => run(act.dropRequest(id, request.id))}>{isGM ? 'Decline' : 'Cancel'}</button>
           </div>
         )
@@ -222,7 +226,7 @@ function Actions({ id, sheet, data, rollIt, run }: { id: string; sheet: Sheet; d
   )
 }
 
-function Talents({ id, sheet, data, index, run }: { id: string; sheet: Sheet; data: GameData; index: SpecIndex; run: Run }) {
+function Talents({ id, sheet, data, index, locked, run }: { locked: boolean; id: string; sheet: Sheet; data: GameData; index: SpecIndex; run: Run }) {
   const phone = usePhone()
   const [raise, setRaise] = useState<{ spec: string; cell: number } | null>(null)
   const [newSpec, setNewSpec] = useState('')
@@ -242,9 +246,9 @@ function Talents({ id, sheet, data, index, run }: { id: string; sheet: Sheet; da
             <TalentTree spec={spec} cell={(i) => {
               const p = talentPrice(after, key, i, data)
               const waiting = sheet.requests.some((r) => r.kind === 'talent' && r.spec === key && r.cell === i)
-              const can = p.ok && !waiting && p.cost <= after.xpAvailable
+              const can = p.ok && !waiting && !locked && p.cost <= after.xpAvailable
               return { can, look: bought.includes(i) ? 'bought' : waiting ? 'waiting' : can ? 'open' : '',
-                title: bought.includes(i) ? 'Bought' : waiting ? 'Waiting for the GM' : !p.ok ? p.why : can ? 'Ask the GM for this talent' : 'Not enough XP' }
+                title: bought.includes(i) ? 'Bought' : waiting ? 'Waiting for the GM' : !p.ok ? p.why : locked ? 'Party obligation is over 100' : can ? 'Ask the GM for this talent' : 'Not enough XP' }
             }} onPick={(i) => (spec.cells[i].key === DEDICATION ? setRaise({ spec: key, cell: i }) : ask(key, i))} />
             {raise?.spec === key && <div className="row wrap">Dedication raises: {(Object.keys(CHARACTERISTICS) as CharKey[]).map((k) => <button key={k} disabled={after.chars[k] >= 6} onClick={() => ask(key, raise.cell, k)}>{CHARACTERISTICS[k]}</button>)}<button onClick={() => setRaise(null)}>Never mind</button></div>}
           </div>
@@ -258,7 +262,7 @@ function Talents({ id, sheet, data, index, run }: { id: string; sheet: Sheet; da
           <optgroup label="Universal">{options.filter(([k, s]) => s.universal && !own.has(k)).map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}</optgroup>
           <optgroup label="Other careers">{options.filter(([k, s]) => !s.universal && !own.has(k)).map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}</optgroup>
         </select>
-        {price?.ok && <button disabled={price.cost > after.xpAvailable} onClick={() => { run(act.addRequest(id, { id: newId(), kind: 'spec', spec: newSpec })); setNewSpec('') }}>Ask for it ({price.cost} XP)</button>}
+        {price?.ok && <button disabled={locked || price.cost > after.xpAvailable} onClick={() => { run(act.addRequest(id, { id: newId(), kind: 'spec', spec: newSpec })); setNewSpec('') }}>Ask for it ({price.cost} XP)</button>}
       </div>
     </>
   )
@@ -320,9 +324,10 @@ function SaveText({ label, hint, value, rows = 6, readOnly, onSave }: { label: s
   )
 }
 
-function Background({ id, bio, sheet, run }: { id: string; bio: Bio; sheet: Sheet; run: Run }) {
+function Background({ id, bio, sheet, isGM, obligationOn, run }: { id: string; bio: Bio; sheet: Sheet; isGM: boolean; obligationOn: boolean; run: Run }) {
   return (
     <>
+      {obligationOn && <SheetObligation id={id} sheet={sheet} isGM={isGM} run={run} />}
       <Drives id={id} sheet={sheet} run={run} />
       <SaveText label="Appearance" hint="Everyone in the campaign can read this" rows={3} value={bio.appearance} onSave={(appearance) => run(act.updateBio(id, { appearance }))} />
       <SaveText label="Public background" hint="Everyone in the campaign can read this" value={bio.background} onSave={(background) => run(act.updateBio(id, { background }))} />

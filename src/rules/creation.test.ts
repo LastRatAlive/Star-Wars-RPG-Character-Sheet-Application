@@ -57,6 +57,19 @@ describe('obligation', () => {
   })
 })
 
+describe('obligation on the finished sheet', () => {
+  it('moves to the list only the GM changes', () => {
+    const b = build({ ...done, drives: [{ ...done.drives[0], note: 'Owes a lot' }, done.drives[1]] }, rules).sheet
+    expect(b.obligations).toEqual([{ id: 'start1', name: 'Debt', value: 10 }])
+    expect(b.obligationNotes).toEqual({ start1: 'Owes a lot' })
+    expect(b.drives!.map((x) => x.kind)).toEqual(['motivation'])
+  })
+  it('is left out, with its bonuses, in a campaign that has it switched off', () => {
+    const b = build({ ...done, bonuses: ['xp10', 'cr1000'] }, { ...rules, obligation: false })
+    expect([b.problems, b.xp.total, b.credits.budget, b.sheet.obligations]).toEqual([[], 110, 500, []])
+  })
+})
+
 describe('species, career and free ranks', () => {
   it('accepts a finished character', () => {
     const b = build(done, rules)

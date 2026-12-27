@@ -5,9 +5,11 @@ import { Characters } from './Characters'
 import { GMPanel } from './GMPanel'
 import { Logistics } from './Logistics'
 import { Npcs, Squad } from './Npcs'
+import { ObligationPage } from './Obligation'
+import type { PublicObligation } from './actions'
 import { useNpcs } from './useCharacters'
 import { useRedAlert } from './RedAlert'
-import { RollTable } from './Rolls'
+import { DestinyCall, RollTable } from './Rolls'
 import { Threads } from './Threads'
 import { Roster } from './Roster'
 import { SignIn } from './SignIn'
@@ -57,6 +59,8 @@ function Console({ user }: { user: User }) {
   const npcs = useNpcs(isGM, email, ok)
   const npcCards = useCollection<NpcCard>(at('npcBios'), ok)
   const members = useCollection<Member>(at('members'), ok && isGM)
+  const obligationOn = campaign?.modules?.obligation !== false
+  const obligation = useDoc<PublicObligation>(at('settings/obligation'), ok)
   const syncing = useSyncing(campaignPath, ok)
   const message = useDoc<{ text: string }>(at(`messages/${email || '_'}`), ok && member?.role === 'player')
   const drill = useDoc<{ active: boolean }>(at('gm/drill'), ok && member?.role === 'gm')
@@ -68,7 +72,7 @@ function Console({ user }: { user: User }) {
   const npcStarted = useCallback(() => setNpcStart(null), [])
 
   const lent = isGM ? [] : Object.values(npcs ?? {})
-  const views: View[] = [...(shipOn ? ['bridge', 'station', 'roster', 'logistics'] as View[] : []), 'characters', ...(isGM ? ['npcs'] as View[] : lent.length ? ['squad'] as View[] : []), 'threads', ...(isGM && shipOn ? ['gm'] as View[] : [])]
+  const views: View[] = [...(shipOn ? ['bridge', 'station', 'roster', 'logistics'] as View[] : []), 'characters', ...(isGM ? ['obligation', 'npcs'] as View[] : lent.length ? ['squad'] as View[] : []), 'threads', ...(isGM && shipOn ? ['gm'] as View[] : [])]
   const phone = usePhone()
   // The pages each person uses most get a tab on phones; the rest go under More.
   const main = (isGM ? GM_TABS : PLAYER_TABS).filter((v) => views.includes(v))
@@ -78,7 +82,7 @@ function Console({ user }: { user: User }) {
   if (!member) return <Splash><p>{user.email} isn't on the crew list. Ask the GM to add you.</p><button onClick={() => signOut(auth)}>Sign out</button></Splash>
 
   return (
-    <RollTable email={email} player={member.name} isGM={isGM}>
+    <RollTable email={email} player={member.name} isGM={isGM} players={Object.values(members ?? {}).filter((m) => m.role === 'player').length}>
     <div className={`app ${phone ? 'phone' : ''}`}>
       <header className="topbar">
         <div className="brand">{phone && shipOn && ship ? ship.name : <>{campaign?.name ?? 'Campaign'} {shipOn && ship && <span>// {ship.name}</span>}</>}</div>
@@ -102,10 +106,13 @@ function Console({ user }: { user: User }) {
         )}
       </nav>
       {message?.text && <div className="gm-message"><b>Message from the GM:</b> {message.text}</div>}
+      <DestinyCall />
+      {obligationOn && obligation?.session && <div className="gm-message" role="status"><b>Obligation:</b> {obligation.session}</div>}
       {lent.length > 0 && current !== 'squad' && <div className="gm-message lent"><span>The GM has put you in charge of <b>{lent.map((n) => n.name).join(', ')}</b>.</span> <button onClick={() => setView('squad')}>Open</button></div>}
       {campaign === undefined ? <p className="loading">Loading campaign…</p>
         : current === 'threads' ? <Threads threads={threads ?? {}} picks={picks ?? {}} members={members} email={email} isGM={isGM} who={member.name} />
-        : current === 'characters' ? <Characters bios={bios} npcCards={npcCards ?? {}} members={members} email={email} isGM={isGM} who={member.name} />
+        : current === 'characters' ? <Characters bios={bios} npcCards={npcCards ?? {}} members={members} email={email} isGM={isGM} who={member.name} obligation={{ on: obligationOn, locked: obligationOn && !!obligation?.locked }} />
+        : current === 'obligation' && isGM ? (bios ? <ObligationPage bios={bios} on={obligationOn} email={email} who={member.name} /> : <p className="loading">Loading characters…</p>)
         : current === 'npcs' && isGM ? (npcs ? <Npcs npcs={npcs} members={members ?? {}} start={npcStart} onStarted={npcStarted} /> : <p className="loading">Loading NPCs…</p>)
         : current === 'squad' ? <Squad npcs={npcs ?? {}} />
         : !shipOn ? <p className="loading">This campaign has no ship module switched on.</p>
@@ -141,8 +148,8 @@ function TestLogins() {
   )
 }
 
-type View = 'bridge' | 'station' | 'roster' | 'logistics' | 'characters' | 'npcs' | 'squad' | 'threads' | 'gm'
-const VIEW_LABEL: Record<View, string> = { bridge: 'Bridge', station: 'My station', roster: 'Crew roster', logistics: 'Logistics & brig', characters: 'Characters', npcs: 'NPCs', squad: 'My squad', threads: 'Downtime threads', gm: 'GM control' }
+type View = 'bridge' | 'station' | 'roster' | 'logistics' | 'characters' | 'obligation' | 'npcs' | 'squad' | 'threads' | 'gm'
+const VIEW_LABEL: Record<View, string> = { bridge: 'Bridge', station: 'My station', roster: 'Crew roster', logistics: 'Logistics & brig', characters: 'Characters', obligation: 'Obligation', npcs: 'NPCs', squad: 'My squad', threads: 'Downtime threads', gm: 'GM control' }
 const SHORT_LABEL: Partial<Record<View, string>> = { characters: 'Character', station: 'Station', squad: 'Squad', gm: 'GM' }
 const PLAYER_TABS: View[] = ['characters', 'station', 'bridge', 'squad']
 const GM_TABS: View[] = ['gm', 'npcs', 'bridge']

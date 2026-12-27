@@ -130,7 +130,14 @@ service cloud.firestore {
         allow read: if isGM() || (isMember() && resource.data.owner == email());
         allow write: if isGM();
         allow update: if isMember() && resource.data.owner == email()
-          && changesOnly(['wounds', 'strain', 'crits', 'credits', 'weapons', 'gear', 'background', 'drives', 'requests']);
+          && changesOnly(['wounds', 'strain', 'crits', 'credits', 'weapons', 'gear', 'background', 'drives', 'obligationNotes', 'requests'])
+          && (!xpLocked() || !('requests' in request.resource.data.diff(resource.data).affectedKeys())
+            || request.resource.data.requests.size() < resource.data.requests.size());
+      }
+      // While the party's obligation is over 100, requests can only be withdrawn.
+      function xpLocked() {
+        let path = /databases/$(database)/documents/campaigns/$(campaign)/settings/obligation;
+        return exists(path) && get(path).data.get('locked', false) == true;
       }
       // Characters being made. A player works on their own; only the GM can turn one into a
       // character, because players can't create sheets.
@@ -181,6 +188,19 @@ service cloud.firestore {
       match /settings/{id} {
         allow read: if isMember();
         allow write: if isGM();
+        // Any player may spend one light side point, which turns it dark.
+        allow update: if id == 'destiny' && isMember() && changesOnly(['light', 'dark', 'last'])
+          && resource.data.light >= 1
+          && request.resource.data.light == resource.data.light - 1
+          && request.resource.data.dark == resource.data.dark + 1
+          && request.resource.data.last == me().name + ' spent a light side point';
+        // While the pool is open, each player may add one Force die's points, once.
+        allow update: if id == 'destiny' && isMember() && changesOnly(['light', 'dark', 'last', 'rolled'])
+          && resource.data.open == true && !(me().name in resource.data.rolled)
+          && request.resource.data.rolled == resource.data.rolled.concat([me().name])
+          && [request.resource.data.light - resource.data.light, request.resource.data.dark - resource.data.dark]
+            in [[1, 0], [2, 0], [0, 1], [0, 2]]
+          && request.resource.data.last == me().name + ' rolled for destiny';
       }
 
       // Sounds for a player such as BardBoard, which has no account. Anyone who knows the feed's
