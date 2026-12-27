@@ -1,0 +1,36 @@
+# Iron Aegis Ship Console
+
+A live ship console for the *Iron Aegis* bridge crew. The GM runs the ship from a control panel; each player opens their own station in a browser and sees the ship change as it happens.
+
+This repo holds code only. Campaign data and GM secrets live in Firestore, behind the access rules in `firestore.rules`.
+
+## Layout
+- `src/rules/`: game rules, each written once with a test (crew strength, setback dice, dice pools, hits and zones, power tokens, casualties, fuel).
+- `src/model.ts`: the shapes of the stored records.
+- `firestore.rules`: who can read and change what. Tested in `tests/firestore.rules.test.ts`.
+- `.github/workflows/deploy.yml`: tests, builds and publishes to GitHub Pages on every push to `main`.
+
+## Data
+| Collection | Who reads | Who writes |
+| :--- | :--- | :--- |
+| `members/{email}` | GM; each player their own | GM |
+| `ship/state` | Members | GM; the Engineer may change only `power.spent` |
+| `departments/{id}` | Members | GM; a player may flip `acted` on their own station's teams |
+| `crew`, `craft`, `cargo`, `captives` | Members | GM |
+| `messages/{email}` | GM; each player their own | GM |
+| `threads/{id}` | GM; players see `OPEN` and `RESOLVED` | GM |
+| `picks/{email}` | Members | GM; each player their own |
+| `gm/**`, `log` | GM only | GM only |
+
+Member document IDs are the player's Google email in **lower case**.
+
+## Commands
+```bash
+npm install
+npm test            # rule tests
+npm run test:rules  # access rule tests on the local emulator (needs Java)
+npm run emulators   # local database and sign-in for development
+npm run dev         # the app, at http://localhost:5173
+```
+
+`npm run dev` uses the local emulators (`.env.development`). Builds for GitHub Pages use the real project (`.env.production`). The Firebase web config there is public by design.
