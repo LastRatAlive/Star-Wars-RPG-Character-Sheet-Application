@@ -35,6 +35,8 @@ function load<T>(id: string): Promise<T> {
   return loaded.get(id) as Promise<T>
 }
 
+export const loadSpec = (key: string) => load<SpecInfo>(`spec-${key}`)
+
 export type SpecIndex = Record<string, { name: string; universal: boolean }>
 
 // Skills, careers, and only the talent trees this sheet needs.
@@ -49,7 +51,7 @@ export function useGameData(sheet: Sheet | undefined) {
     const keys = need ? need.split(' ') : []
     Promise.all([
       load<{ list: Record<string, SkillInfo> }>('skills'), load<{ list: Record<string, CareerInfo> }>('careers'), load<{ list: SpecIndex }>('specs'),
-      Promise.all(keys.map((k) => load<SpecInfo>(`spec-${k}`))),
+      Promise.all(keys.map(loadSpec)),
     ]).then(([skills, careers, specs, trees]) => {
       if (live) setState({ data: { skills: skills.list, careers: careers.list, specs: Object.fromEntries(keys.map((k, i) => [k, trees[i]])) }, index: specs.list })
     }).catch((e) => live && setError(e.message))

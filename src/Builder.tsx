@@ -10,6 +10,7 @@ import {
 } from './rules/creation'
 import { total } from './rules/drives'
 import { TalentTree } from './TalentTree'
+import { ReadTree, TreeBrowser } from './TreeBrowser'
 import { type DraftRecord, type SpecIndex, useCreation, useGameData } from './useCharacters'
 
 type Change = (fn: (d: Draft) => Draft) => void
@@ -253,6 +254,7 @@ function Career({ d, change, rules, built, index }: StepProps) {
         <p className="muted">Career skills: {names(career.skills)}{rules.creation.careers[d.career]?.force > 0 && '. Starts with Force rating 1.'}</p>
         <h3>Specialization</h3>
         <Options list={career.specs.filter((k) => (rules.creation.specs[k]?.minForce ?? 0) <= rules.creation.careers[d.career].force).map((k) => ({ key: k, name: index[k]?.name ?? k, text: names(rules.creation.specs[k]?.skills ?? []) }))} value={d.spec} onPick={(k) => change((x) => chooseSpec(x, k))} />
+        {rules.data.specs[d.spec] && <><h3>{index[d.spec]?.name} talents</h3><ReadTree spec={rules.data.specs[d.spec]} data={rules.data} /></>}
       </>}
       {skillPicks(d, rules).map((p) => (
         <div key={p.id}><h3>{p.label}: a free rank in {p.count} <span className={p.picked.length === p.count ? 'ok-text' : 'warn-text'}>({p.picked.length} of {p.count})</span></h3>
@@ -267,15 +269,13 @@ function Career({ d, change, rules, built, index }: StepProps) {
 
 function SpendXp({ d, change, rules, built, index }: StepProps) {
   const { data } = rules
-  const [newSpec, setNewSpec] = useState('')
   const left = built.xp.left
   const base = rules.species[d.species]?.chars
   if (!base || !d.spec) return <p>Choose a species, career and specialization first.</p>
   const step = (list: Record<string, number>, k: string, by: number) => ({ ...list, [k]: Math.max(0, (list[k] ?? 0) + by) })
   const has = [d.spec, ...d.specs]
-  const own = new Set(data.careers[d.career]?.specs)
-  const more = Object.entries(index).filter(([k]) => !has.includes(k) && !(rules.species[d.species].noForce && rules.creation.specs[k]?.force) && (rules.creation.specs[k]?.minForce ?? 0) <= built.sheet.forceRating).sort(([, a], [, b]) => a.name.localeCompare(b.name))
-  const price = newSpec ? specPrice(built.sheet, newSpec, index[newSpec].universal, data) : null
+  const more = Object.fromEntries(Object.entries(index).filter(([k]) => !has.includes(k) && !(rules.species[d.species].noForce && rules.creation.specs[k]?.force) && (rules.creation.specs[k]?.minForce ?? 0) <= built.sheet.forceRating))
+  const price = (k: string) => { const p = specPrice(built.sheet, k, !!index[k]?.universal, data); return p.ok ? p.cost : null }
   return (
     <>
       <p className="muted">Characteristics are hard to raise after creation, so most players spend the bulk of their XP there. Anything left over is kept.</p>
@@ -300,14 +300,9 @@ function SpendXp({ d, change, rules, built, index }: StepProps) {
             return { look: can ? 'open' : '', can, title: later ? 'Ask for this one after creation' : !p.ok ? p.why : can ? `Buy for ${p.cost} XP` : 'Not enough XP' }
           }} onPick={(i) => change((x) => (bought.includes(i) ? withoutTalent(x, key, i, rules) ?? x : { ...x, talents: [...x.talents, { spec: key, cell: i }] }))} /></div>
       })}
-      <h3>Another specialization</h3>
-      <div className="row wrap">
-        <select aria-label="Another specialization" value={newSpec} onChange={(e) => setNewSpec(e.target.value)}><option value="">Choose one</option>
-          <optgroup label="In your career">{more.filter(([k]) => own.has(k)).map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}</optgroup>
-          <optgroup label="Universal">{more.filter(([k, s]) => s.universal && !own.has(k)).map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}</optgroup>
-          <optgroup label="Other careers">{more.filter(([k, s]) => !s.universal && !own.has(k)).map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}</optgroup></select>
-        {price?.ok && <button disabled={price.cost > left} onClick={() => { change((x) => ({ ...x, specs: [...x.specs, newSpec] })); setNewSpec('') }}>{price.cost > left ? `Costs ${price.cost} XP` : `Add for ${price.cost} XP`}</button>}
-      </div>
+      <h3>Browse other specializations</h3>
+      <TreeBrowser key={has.join()} index={more} data={data} career={d.career} summary={(k) => `${price(k)} XP`}
+        action={(k) => { const cost = price(k); return cost !== null && <button className="primary" disabled={cost > left} onClick={() => change((x) => ({ ...x, specs: [...x.specs, k] }))}>{cost > left ? `Costs ${cost} XP, ${left} left` : `Add for ${cost} XP`}</button> }} />
     </>
   )
 }

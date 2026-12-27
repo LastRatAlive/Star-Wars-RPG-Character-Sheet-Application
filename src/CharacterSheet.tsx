@@ -17,6 +17,7 @@ import { Drives } from './Drives'
 import { NotesPage, PlayerNotes } from './Notes'
 import { SheetObligation } from './Obligation'
 import { TalentTree } from './TalentTree'
+import { TreeBrowser } from './TreeBrowser'
 import { BLANK_WEAPON, WeaponForm } from './WeaponForm'
 
 type Tab = 'actions' | 'talents' | 'equipment' | 'background' | 'notes'
@@ -228,12 +229,22 @@ function Actions({ id, sheet, data, rollIt, run }: { id: string; sheet: Sheet; d
 function Talents({ id, sheet, data, index, locked, run }: { locked: boolean; id: string; sheet: Sheet; data: GameData; index: SpecIndex; run: Run }) {
   const phone = usePhone()
   const [raise, setRaise] = useState<{ spec: string; cell: number } | null>(null)
-  const [newSpec, setNewSpec] = useState('')
   const after = preview(sheet, data).after
   const ask = (spec: string, cell: number, char?: CharKey) => { setRaise(null); run(act.addRequest(id, { id: newId(), kind: 'talent', spec, cell, ...(char ? { char } : {}) })) }
-  const own = new Set(data.careers[sheet.career]?.specs)
-  const options = Object.entries(index).filter(([k]) => !after.specs.some((s) => s.key === k)).sort(([, a], [, b]) => a.name.localeCompare(b.name))
-  const price = newSpec ? specPrice(after, newSpec, index[newSpec].universal, data) : undefined
+  const waitingSpec = (k: string) => sheet.requests.some((r) => r.kind === 'spec' && r.spec === k)
+  const price = (k: string) => specPrice(after, k, !!index[k]?.universal, data)
+  const summary = (k: string) => {
+    if (sheet.specs.some((s) => s.key === k)) return 'You have this one'
+    if (waitingSpec(k)) return 'Waiting for the GM'
+    const p = price(k)
+    return p.ok ? `${p.cost} XP` : p.why
+  }
+  const askSpec = (k: string) => {
+    const p = price(k)
+    if (!p.ok) return null
+    const stop = locked ? 'Party obligation is over 100' : p.cost > after.xpAvailable ? `Costs ${p.cost} XP, ${after.xpAvailable} left` : ''
+    return <button className="primary" disabled={!!stop} onClick={() => run(act.addRequest(id, { id: newId(), kind: 'spec', spec: k }))}>{stop || 'Ask the GM for it'}</button>
+  }
   return (
     <>
       <p className="muted">{phone ? 'Tap' : 'Click'} a lit talent to ask the GM for it. Green is bought, blue is available, dashed is waiting for approval.{phone && ' Swipe a tree sideways to see all of it.'}</p>
@@ -253,16 +264,8 @@ function Talents({ id, sheet, data, index, locked, run }: { locked: boolean; id:
           </div>
         )
       })}
-      <h3>New specialization</h3>
-      <div className="row wrap">
-        <select aria-label="New specialization" value={newSpec} onChange={(e) => setNewSpec(e.target.value)}>
-          <option value="">Choose one</option>
-          <optgroup label="In your career">{options.filter(([k]) => own.has(k)).map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}</optgroup>
-          <optgroup label="Universal">{options.filter(([k, s]) => s.universal && !own.has(k)).map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}</optgroup>
-          <optgroup label="Other careers">{options.filter(([k, s]) => !s.universal && !own.has(k)).map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}</optgroup>
-        </select>
-        {price?.ok && <button disabled={locked || price.cost > after.xpAvailable} onClick={() => { run(act.addRequest(id, { id: newId(), kind: 'spec', spec: newSpec })); setNewSpec('') }}>Ask for it ({price.cost} XP)</button>}
-      </div>
+      <h3>Browse specializations</h3>
+      <TreeBrowser index={index} data={data} career={sheet.career} summary={summary} action={askSpec} />
     </>
   )
 }

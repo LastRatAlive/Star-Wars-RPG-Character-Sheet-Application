@@ -273,7 +273,7 @@ async function changeRequests(id: string, fn: (r: RequestT[]) => RequestT[]) {
     tx.update(sheetRef(id), { requests: fn(s.requests) })
   })
 }
-export const addRequest = (id: string, r: RequestT) => changeRequests(id, (list) => [...list, r])
+export const addRequest = (id: string, r: RequestT) => changeRequests(id, (list) => (r.kind === 'spec' && list.some((x) => x.kind === 'spec' && x.spec === r.spec) ? list : [...list, r]))
 export const dropRequest = (id: string, requestId: string) => changeRequests(id, (list) => list.filter((r) => r.id !== requestId))
 
 export async function approveRequest(who: string, id: string, requestId: string, what: string, data: import('./rules/character').GameData) {
