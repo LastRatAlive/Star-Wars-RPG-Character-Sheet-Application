@@ -17,10 +17,11 @@ export interface EnemyShip {
   gunners: string // dice, such as yyg
   count: number // more than one for a squadron flying together; the threshold is for each
   weapons: EnemyGun[]; crits: Crit[]; notes: string
+  art?: string
   listed?: { id: string; name: string } // its entry in the GM's ship list, whatever players call it
 }
 // What players see of it: enough to aim, not how close it is to breaking.
-export interface ShownShip extends Foe { sil?: number; defense?: Record<Arc, number> }
+export interface ShownShip extends Foe { sil?: number; defense?: Record<Arc, number>; art?: string }
 
 const rank = (text: string, name: string) => { const m = new RegExp(`\\b${name}\\b\\s*(\\d+)?`, 'i').exec(text); return m ? +(m[1] ?? 1) : 0 }
 export const gunQualities = (text: string) => ({
@@ -77,9 +78,11 @@ export function shipState(e: EnemyShip) {
   if (isDown(e)) return 'disabled'
   return e.systemStrain > strainLimit(e) ? 'systems down' : !e.hullTrauma ? 'undamaged' : e.hullTrauma * 2 <= hullLimit(e) ? 'damaged' : 'badly damaged'
 }
+// Under another name its picture stays with the GM, since it could give the ship away.
+export const isDisguised = (e: EnemyShip) => !!e.listed && e.listed.name !== e.name
 export const shown = (e: EnemyShip, init?: Score): ShownShip => ({
   name: e.name, state: shipState(e), down: isDown(e), melee: 0, ranged: 0, adversary: 0, sil: e.silhouette,
-  defense: Object.fromEntries(ARCS.map((a) => [a, shieldsNow(e, e.defense[a], a)])) as Record<Arc, number>, ...(init && { init }),
+  defense: Object.fromEntries(ARCS.map((a) => [a, shieldsNow(e, e.defense[a], a)])) as Record<Arc, number>, ...(init && { init }), ...(e.art && !isDisguised(e) && { art: e.art }),
 })
 
 export interface EnemyChange { hull: number; strain: number; crit: Crit | null }

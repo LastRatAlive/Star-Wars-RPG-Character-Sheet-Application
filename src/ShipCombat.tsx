@@ -1,3 +1,5 @@
+import { Portrait } from './Portrait'
+import { Face } from './Encounter'
 import { useGuest } from './guest'
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -112,6 +114,7 @@ function ShipOrder({ round, me, run }: { round: ShipRound; me: Me; run: Run }) {
       <ol className="order">{slots(round).map((s) => {
         const t = s.side === 'pc' ? round.turns[s.id] : undefined
         return <li key={s.side + s.id} className={`${s.side} ${now?.id === s.id && now.side === s.side ? 'now' : ''} ${s.done ? 'done' : ''}`}>
+          {s.side === 'foe' ? <Portrait size="tiny" name={s.name} art={round.foes[s.id]?.art} /> : t?.who && <Face who={t.who} />}
           <b>{s.side === 'foe' ? s.name : t?.who || 'Any officer'}</b>
           <small className="muted">{t?.orders.length ? t.orders.map((o) => o.name).join(' · ') : `${s.side === 'pc' ? `${s.name}'s roll · ` : ''}${s.score.s} success, ${s.score.a} advantage`}{s.done ? ' · done' : ''}</small>
           {me.isGM && s.done && <button onClick={() => run(s.side === 'foe' ? act.enemyShipDone(s.id, false) : t?.orders.length ? act.endShipTurn(s.id, false) : act.giveBackTurn(s.id))}>Reopen</button>}
@@ -142,7 +145,7 @@ function Muster({ round, members, bios, email, run }: { round: ShipRound; member
 function Sighted({ round }: { round: ShipRound }) {
   const list = Object.entries(round.foes)
   if (!list.length) return null
-  return <section className="panel"><h2>Enemy ships</h2>{list.map(([id, f]) => <div key={id} className="item"><b>{f.name}</b> <span className={f.down ? 'bad-text' : 'muted'}>{f.state}</span></div>)}</section>
+  return <section className="panel"><h2>Enemy ships</h2>{list.map(([id, f]) => <div key={id} className="item with-face"><Portrait name={f.name} art={f.art} /><b>{f.name}</b> <span className={f.down ? 'bad-text' : 'muted'}>{f.state}</span></div>)}</section>
 }
 
 // What a battery or an officer can shoot at, and with.

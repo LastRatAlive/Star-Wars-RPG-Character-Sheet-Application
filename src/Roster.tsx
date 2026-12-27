@@ -1,3 +1,4 @@
+import { Portrait } from './Portrait'
 import { useMemo, useState, type ReactNode } from 'react'
 import * as act from './actions'
 import { BottomSheet } from './BottomSheet'
@@ -83,6 +84,7 @@ function PersonCard({ c, team, charId, bios, mine, card, note, onClose, onSheet,
   const text = b ? [b.appearance, b.background].filter(Boolean) : card?.blurb ? [card.blurb] : []
   return (
     <BottomSheet title={c.name} onClose={onClose}>
+      {(b?.art || card?.art) && <Portrait size="large" name={c.name} art={b?.art || card?.art} />}
       <p><b>{c.role}</b><br /><span className="muted">{[team, c.station, c.serviceId].filter(Boolean).join(' · ')}</span></p>
       {b && <p className="muted">{[b.species, b.career, b.specs.join(', ')].filter(Boolean).join(' · ')}</p>}
       <p className={c.dutyStatus === 'ACTIVE / ON DUTY' ? 'ok-text' : 'bad-text'}>{c.dutyStatus}</p>

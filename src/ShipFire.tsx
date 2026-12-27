@@ -1,3 +1,5 @@
+import { Portrait } from './Portrait'
+import { isDisguised } from './rules/shipFire'
 import { Hints, Net } from './Symbols'
 import { Fragment, type ReactNode, useState } from 'react'
 import { BottomSheet } from './BottomSheet'
@@ -113,14 +115,15 @@ export function EnemyPanel({ id, e, acting, round, ship, departments, crew, effe
   const bump = (k: 'hullTrauma' | 'systemStrain', n: number) => run(act.changeEnemy(id, (x) => ({ ...x, [k]: Math.max(0, x[k] + n) })))
   const meter = (label: string, k: 'hullTrauma' | 'systemStrain', max: number) => <span className="stepper">{label} <button aria-label={`${e.name} ${label} down`} onClick={() => bump(k, -1)}>−</button><b>{e[k]}/{max}</b><button aria-label={`${e.name} ${label} up`} onClick={() => bump(k, 1)}>+</button></span>
   return (
-    <section className={`panel enemy-ship ${acting ? 'acting' : ''}`}><h2>{e.name}{e.listed && e.listed.name !== e.name && ` (${e.listed.name})`} <span className="muted">{shipState(e)}</span></h2>
+    <section className={`panel enemy-ship ${acting ? 'acting' : ''}`}><div className="npc-head"><Portrait name={e.name} art={e.art} onChange={(art) => act.changeEnemy(id, (x) => ({ ...x, art }))} note={isDisguised(e) ? "Players don't see it while the ship goes by another name." : 'Players see it in this fight. Save to ship list to keep it for later.'} />
+      <h2>{e.name}{isDisguised(e) && ` (${e.listed!.name})`} <span className="muted">{shipState(e)}</span></h2></div>
       <div className="row wrap">{meter('Hull', 'hullTrauma', e.count > 1 ? e.count * e.hullThreshold : hullLimit(e))}{meter('Strain', 'systemStrain', strainLimit(e))}</div>
       <p className="muted small">Armor {e.armor} · silhouette {e.silhouette} · speed {speedNow(e)} · handling {e.handling} · defense {ARCS.map((a) => `${a} ${e.defense[a]}`).join(', ')}{e.count > 1 && ` · ${e.count} craft, ${e.hullThreshold} hull each`}</p>
       {e.crits.map((c, i) => <div key={i} className="row item"><span><b>{c.name}</b> {c.effect}</span><button onClick={() => run(act.changeEnemy(id, (x) => ({ ...x, crits: x.crits.filter((_, n) => n !== i) })))}>Repaired</button></div>)}
       {guns.map((g, i) => <div key={i} className={`order-row ${g.why ? 'offline' : ''}`}><div><b>{g.name}</b><small className="muted">{[g.why, g.arc, `damage ${g.damage}`, g.crit && `crit ${g.crit}`, g.range, g.qualities, e.weapons[i].ammo !== undefined && `${e.weapons[i].ammo} left`].filter(Boolean).join(' · ')}</small></div><button className={acting && !g.why ? 'primary' : ''} onClick={() => setFiring(i)}>Fire</button></div>)}
       {!guns.length && <p className="muted">No weapons listed. Add them with Edit stats.</p>}
       {e.notes && <p className="muted small">{e.notes}</p>}
-      {editing ? <EnemyForm first={e} label="Save" onSave={(x) => { run(act.changeEnemy(id, (now) => ({ ...x, hullTrauma: now.hullTrauma, systemStrain: now.systemStrain, crits: now.crits }))); setEditing(false) }} onCancel={() => setEditing(false)} />
+      {editing ? <EnemyForm first={e} label="Save" onSave={(x) => { run(act.changeEnemy(id, (now) => ({ ...x, art: now.art ?? '', hullTrauma: now.hullTrauma, systemStrain: now.systemStrain, crits: now.crits }))); setEditing(false) }} onCancel={() => setEditing(false)} />
         : <div className="row wrap"><button onClick={() => setEditing(true)}>Edit stats</button><button title="Also remembers its damage, for the next time they meet" onClick={() => { setSaved(true); run(act.saveToShipyard(e)) }}>{saved ? 'Saved' : 'Save to ship list'}</button><button onClick={() => run(act.dropEnemyShip(id))}>Leaves the fight</button></div>}
       {firing !== null && <FireDialog who={e.name} dice={parsePool(e.gunners)} guns={[...guns.slice(firing, firing + 1), ...guns.filter((_, i) => i !== firing)]} targets={[us]} sil={e.silhouette} against={against} zones={ship.zones}
         onRoll={(g) => act.enemyFired(id, +g.id)} onHit={(g, _t, shot, zone) => act.enemyHits(who, `${e.name}, ${g.name}`, zone, shot)}

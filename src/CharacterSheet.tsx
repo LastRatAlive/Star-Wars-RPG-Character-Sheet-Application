@@ -1,3 +1,4 @@
+import { Portrait } from './Portrait'
 import { SAMPLE } from './sample'
 import { useMemo, useRef, useState } from 'react'
 import * as act from './actions'
@@ -78,7 +79,7 @@ export function CharacterSheet({ id, bio, sheet, members, isGM, who, obligation,
     <div className="sheet">
       {error && <div className="panel error-bar">{error}</div>}
       <section className="panel sheet-head">
-        <div className="portrait" aria-hidden>{bio.name.split(/[\s-]/).map((w) => w[0]).join('').slice(0, 2)}</div>
+        <Portrait name={bio.name} art={bio.art} onChange={(art) => act.updateBio(id, { art })} note={id === SAMPLE ? undefined : 'Everyone in the campaign can see it.'} />
         <div className="bio-main">
           <h1>{bio.name}</h1>
           <div className="muted">{[bio.rank, bio.species, bio.career, bio.specs.join(', ')].filter(Boolean).join(' · ')}</div>

@@ -127,10 +127,18 @@ service cloud.firestore {
       match /characters/{id} {
         allow read: if isMember();
         allow write: if isGM();
-        allow update: if isPlayer() && ownsSheet(id) && changesOnly(['background', 'appearance']);
+        allow update: if isPlayer() && ownsSheet(id) && changesOnly(['background', 'appearance', 'art'])
+          && artOk(request.resource.data.get('art', ''));
       }
       function ownsSheet(id) {
         return get(/databases/$(database)/documents/campaigns/$(campaign)/sheets/$(id)).data.owner == email();
+      }
+
+      // Pictures are small and stored as text. Nothing but a picture fits, so a record can't point
+      // everyone's browser at another website.
+      function artOk(art) {
+        return art is string && art.size() <= 60000
+          && (art == '' || art.matches('data:image/(webp|jpeg);base64,[A-Za-z0-9+/=]+'));
       }
 
       // A made-up character for guests to try. Whatever they change stays in their browser.

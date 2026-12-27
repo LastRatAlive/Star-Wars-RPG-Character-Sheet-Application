@@ -11,6 +11,10 @@ import { hullLimit, shieldsNow, speedNow, strainLimit } from './rules/crits'
 import { netDefense } from './rules/zones'
 import { Fold, WideOnly } from './Fold'
 import { usePhone } from './usePhone'
+import { Portrait } from './Portrait'
+import { useDoc } from './data'
+import { at } from './campaign'
+import * as act from './actions'
 
 const ZONE_ORDER: ZoneId[] = ['bridge', 'fore', 'port', 'core', 'starboard', 'aft']
 const STATION_LABEL: Record<StationId, string> = {
@@ -39,7 +43,8 @@ function teamNote(teams: { status: string }[]) {
   return hurt ? <em className="warn-text">{hurt} of {teams.length} with losses</em> : `${teams.length} ${teams.length === 1 ? 'team' : 'teams'}, full strength`
 }
 
-export function BridgeBoard({ ship, departments, crew, craft }: {
+export function BridgeBoard({ ship, departments, crew, craft, isGM }: {
+  isGM: boolean
   ship: Ship
   departments: Record<string, Department>
   crew: Record<string, CrewMember>
@@ -57,6 +62,7 @@ export function BridgeBoard({ ship, departments, crew, craft }: {
 
   const stations = (Object.keys(STATION_LABEL) as StationId[]).filter((st) => teams.some((t) => t.d.station === st))
   const phone = usePhone()
+  const picture = useDoc<{ art: string }>(at('ship/art'))
   const hullMax = hullLimit(ship), strainMax = strainLimit(ship)
   const hullLeft = hullMax - ship.hullTrauma
   const arcs: Arc[] = ['fore', 'port', 'starboard', 'aft']
@@ -66,6 +72,7 @@ export function BridgeBoard({ ship, departments, crew, craft }: {
     <div className="board">
       <section className="panel vitals">
         <h2>Ship vitals</h2>
+        {(isGM || picture?.art) && <div className="ship-face"><Portrait size="large" name={ship.name} art={picture?.art} onChange={isGM ? act.setShipArt : undefined} note="Everyone in the campaign can see it." /><b>{ship.name}</b></div>}
         <div className="vital">
           <div className="vital-head"><span>Hull trauma</span><b>{ship.hullTrauma} / {hullMax}</b></div>
           <Bar value={ship.hullTrauma} max={hullMax} invert />
@@ -151,7 +158,7 @@ export function BridgeBoard({ ship, departments, crew, craft }: {
         <div className="craft-grid">
           {Object.entries(craft).filter(([, c]) => hasStats(c)).sort(([a], [b]) => a.localeCompare(b)).map(([id, c]) => (
             <div key={id} className={`craft-card ${c.destroyed ? 'down' : ''}`}>
-              <div className="vital-head"><span>{c.name}</span><em className={c.launched ? 'ok-text' : 'muted'}>{c.destroyed ? 'DESTROYED' : c.launched ? 'LAUNCHED' : 'IN HANGAR'}</em></div>
+              <div className="vital-head"><span className="with-face">{(isGM || c.art) && <Portrait name={c.name} art={c.art} onChange={isGM ? (art) => act.setCraftArt(id, art) : undefined} note="Everyone in the campaign can see it." />}<span>{c.name}</span></span><em className={c.launched ? 'ok-text' : 'muted'}>{c.destroyed ? 'DESTROYED' : c.launched ? 'LAUNCHED' : 'IN HANGAR'}</em></div>
               <small className="muted">{c.pilot}</small>
               <div className="vital-head"><span>Hull</span><b>{c.hullTrauma} / {hullLimit(c)}</b></div>
               <Bar value={c.hullTrauma} max={hullLimit(c)} invert />

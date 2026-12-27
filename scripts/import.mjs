@@ -29,7 +29,7 @@ if (existing.exists && flag !== '--force' && !only) {
 }
 
 if (seed.campaign && !only) await root.doc(`campaigns/${campaignId}`).set(seed.campaign, { merge: true })
-const writes = [['members', seed.members ?? {}], ['ship', seed.ship ? { state: seed.ship } : {}], ['departments', seed.departments ?? {}], ['crew', seed.crew ?? {}], ['craft', seed.craft ?? {}],
+const writes = [['members', seed.members ?? {}], ['ship', { ...(seed.ship && { state: seed.ship }), ...(seed.shipArt && { art: { art: seed.shipArt } }) }], ['departments', seed.departments ?? {}], ['crew', seed.crew ?? {}], ['craft', seed.craft ?? {}],
   ['logistics', seed.logistics ? { state: seed.logistics } : {}], ['cargo', seed.cargo ?? {}], ['captives', seed.captives ?? {}], ['threads', seed.threads ?? {}],
   ['characters', seed.characters ?? {}], ['sheets', seed.sheets ?? {}], ['gamedata', seed.gamedata ?? {}],
   ['stations', seed.stations ?? {}], ['npcs', seed.npcs ?? {}], ['bestiary', seed.bestiary ?? {}], ['settings', seed.settings ?? {}], ['notes', seed.notes ?? {}], ['enemyShips', seed.enemyShips ?? {}], ['samples', seed.samples ?? {}]]

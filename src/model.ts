@@ -110,6 +110,7 @@ export interface CrewMember {
 }
 
 export interface Craft {
+  art?: string
   name: string
   type: string
   pilot: string
@@ -190,8 +191,9 @@ export interface Pick { thread: string; approach: string; name: string; at?: unk
 export interface Bio {
   name: string; rank: string; species: string; career: string; specs: string[]
   appearance: string; background: string; order: number
+  art?: string // a small picture, see rules/portrait
 }
 
 // What players see of an NPC the GM has shared.
 // crewId is their Service ID when they are on the crew roster.
-export interface NpcCard { name: string; role: string; blurb: string; crewId?: string }
+export interface NpcCard { name: string; role: string; blurb: string; crewId?: string; art?: string }

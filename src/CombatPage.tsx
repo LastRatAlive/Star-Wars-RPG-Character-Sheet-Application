@@ -4,7 +4,7 @@ import { at } from './campaign'
 import { CharacterTurn } from './CharacterSheet'
 import { useDoc } from './data'
 import * as act from './encounterActions'
-import { type Go, Initiative, PersonLink, type Run } from './Encounter'
+import { Face, type Go, Initiative, PersonLink, type Run } from './Encounter'
 import { db } from './firebase'
 import type { Bio, Member } from './model'
 import { Statblock } from './Npcs'
@@ -86,6 +86,7 @@ function Order({ enc, isGM, run }: { enc: Encounter; isGM: boolean; run: Run }) 
       {list.length === 0 && <p className="muted">Nobody has rolled initiative yet.</p>}
       <ol className="order">{list.map((s) => (
         <li key={s.side + s.id} className={`${s.side} ${s === now || (now?.id === s.id && now.side === s.side) ? 'now' : ''} ${s.done || s.skip ? 'done' : ''}`}>
+          {(s.side === 'foe' || s.who) && <Face who={s.side === 'foe' ? s.name : s.who} foe={s.side === 'foe' ? s.id : undefined} />}
           <b>{s.side === 'foe' ? <PersonLink who={s.name} foe={s.id} /> : s.who ? <PersonLink who={s.who} /> : 'Any player'}</b>
           <small className="muted">{s.side === 'pc' && <><PersonLink who={s.name} />'s roll · </>}{s.score.s} success, {s.score.a} advantage{s.skip ? ' · down' : s.done ? ' · done' : ''}</small>
           {isGM && s.done && <button onClick={() => run(s.side === 'pc' ? act.reopenSlot(s.id) : act.foeDone(s.id, false))}>Reopen</button>}

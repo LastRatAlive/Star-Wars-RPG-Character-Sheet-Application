@@ -10,6 +10,7 @@ import { charsNow } from './rules/crits'
 import { loadBestiary, useSkills } from './useCharacters'
 import { WeaponCatalog } from './Catalog'
 import { toWeapon } from './rules/catalog'
+import { Portrait } from './Portrait'
 import { BLANK_WEAPON, WeaponForm } from './WeaponForm'
 import { useCollection } from './data'
 import { at } from './campaign'
@@ -68,7 +69,7 @@ export function Npcs({ first, npcs, members, start, onStarted }: { first?: strin
               <h3>{g}</h3>
               {list.map(([id, n]) => (
                 <button key={id} className={`npc-row ${open === id && !editing && !picking ? 'active' : ''}`} onClick={() => { setOpen(id); setEditing(null); setPicking(null) }}>
-                  <span>{n.name} <small className="muted inline">{n.role}</small></span>
+                  <span className="with-face">{n.art && <Portrait size="tiny" name={n.name} art={n.art} />}<span>{n.name} <small className="muted inline">{n.role}</small></span></span>
                   <small className={standing(n) ? 'muted inline' : 'bad-text'}>{!standing(n) ? 'Down' : n.kind === 'minion' ? `${standing(n)}/${n.count}` : KINDS[n.kind]}{n.player ? ` · ${members[n.player]?.name ?? n.player}` : ''}{n.shared ? ' · shared' : ''}</small>
                 </button>
               ))}
@@ -192,10 +193,11 @@ export function Statblock({ id, n, skills, rollIt, run, gm, brief }: {
   </>
   return (
     <section className="panel" ref={top}>
+      <div className="npc-head">{(gm || n.art) && <Portrait name={n.name} art={n.art} onChange={gm ? (art) => act.setNpcArt(id, art) : undefined} note={n.shared ? 'Players see it on the shared card.' : 'Players see it once you share this NPC or lend it to them.'} />}
       <h2>{n.name}
         {gm && <span className="row tight"><button onClick={gm.onEdit}>Edit</button><button onClick={gm.onCopy}>Copy</button>
           {sure ? <><button className="bad-text" onClick={gm.onDelete}>Delete for good</button><button onClick={() => setSure(false)}>Keep</button></> : <button onClick={() => setSure(true)}>Delete</button>}</span>}
-        {brief && <button onClick={brief.onFull}>Full statblock</button>}</h2>
+        {brief && <button onClick={brief.onFull}>Full statblock</button>}</h2></div>
       <p className="muted">{[KINDS[n.kind], n.role, n.group].filter(Boolean).join(' · ')}{!isGM ? '' : seen ? ` · players see ${seen.name === n.name ? 'them' : `"${seen.name}"`} in this fight` : brief ? '' : n.shared ? ' · players can see a card with the name, role and blurb' : ' · players have no card for them'}{secret && ' · rolls are secret until you press Show everyone'}</p>
       {gm && <Lend id={id} n={n} players={gm.players} run={run} />}
       {!brief && <div className="chars">{(Object.keys(CHARACTERISTICS) as CharKey[]).map((k) => <div key={k} className="char"><b className={now[k] < n.chars[k] ? 'bad-text' : ''}>{now[k]}</b><span>{CHARACTERISTICS[k]}</span></div>)}</div>}

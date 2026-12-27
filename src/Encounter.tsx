@@ -9,6 +9,7 @@ import { useDoc } from './data'
 import * as act from './encounterActions'
 import { db } from './firebase'
 import type { Bio, NpcCard } from './model'
+import { Portrait } from './Portrait'
 import { DicePool, useRoll } from './Rolls'
 import { type Sheet, skillDice, type Weapon } from './rules/character'
 import { d100 } from './rules/crits'
@@ -67,10 +68,19 @@ export function PersonLink({ who, foe, children }: { who: string; foe?: string; 
   return <button className="name-link" title={own ? `Open ${who}` : `About ${who}`} onClick={() => (own ? go(p) : peek(p))}>{text}</button>
 }
 
+// Their picture beside the turn order, under the same rule: no face that gives away a false name.
+export function Face({ who, foe }: { who: string; foe?: string }) {
+  const { isGM, npcs, bios, cards } = useContext(PeopleContext)
+  const p: Person | null = foe ? { kind: 'npc', id: foe } : personFor(who, bios, npcs)
+  const art = !p ? '' : p.kind === 'character' ? bios[p.id]?.art : isGM || npcs[p.id] ? npcs[p.id]?.art : cards[p.id]?.name === who ? cards[p.id].art : ''
+  return <Portrait size="tiny" name={who} art={art} />
+}
+
 function Peek({ bio, card, onClose }: { bio?: Bio; card?: NpcCard; onClose: () => void }) {
   const text = bio ? [bio.appearance, bio.background].filter(Boolean) : card?.blurb ? [card.blurb] : []
   return (
     <BottomSheet title={bio?.name ?? card?.name ?? ''} onClose={onClose}>
+      {(bio?.art || card?.art) && <Portrait size="large" name={bio?.name ?? card?.name ?? ''} art={bio?.art || card?.art} />}
       <p className="muted">{bio ? [bio.rank, bio.species, bio.career, bio.specs.join(', ')].filter(Boolean).join(' · ') : card?.role}</p>
       {text.map((t, i) => <p key={i} className="pre">{t}</p>)}
       {text.length === 0 && <p className="muted">No bio yet.</p>}

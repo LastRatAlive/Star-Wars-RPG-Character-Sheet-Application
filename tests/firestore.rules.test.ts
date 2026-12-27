@@ -255,6 +255,25 @@ describe('character sheets', () => {
     await assertFails(updateDoc(doc(as(MATT), C, 'characters', 'gunner'), { name: 'Admiral' }))
     await assertFails(updateDoc(doc(as(ENGINEER), C, 'characters', 'gunner'), { background: 'Forged' }))
   })
+  it('lets a player set the picture on their own bio, and only a small picture', async () => {
+    const mine = doc(as(MATT), C, 'characters', 'gunner'), art = 'data:image/webp;base64,AAAA'
+    await assertSucceeds(updateDoc(mine, { art: `data:image/jpeg;base64,${'A'.repeat(45000)}` }))
+    await assertSucceeds(updateDoc(mine, { art }))
+    await assertSucceeds(updateDoc(mine, { background: 'Still fine' }))
+    await assertSucceeds(updateDoc(mine, { art: '' }))
+    for (const bad of ['https://example.com/spy.png', 'data:image/svg+xml;base64,AAAA', `data:image/webp;base64,${'A'.repeat(60000)}`, 7]) await assertFails(updateDoc(mine, { art: bad }))
+    for (const who of [ENGINEER, GUEST]) await assertFails(updateDoc(doc(as(who), C, 'characters', 'gunner'), { art }))
+  })
+  it('lets only the GM set the pictures of ships and NPCs', async () => {
+    const art = 'data:image/webp;base64,AAAA'
+    await assertSucceeds(setDoc(doc(as(GM), C, 'ship', 'art'), { art }))
+    for (const who of [MATT, CAPTAIN, ENGINEER, GUEST]) {
+      await assertSucceeds(getDoc(doc(as(who), C, 'ship', 'art')))
+      await assertFails(updateDoc(doc(as(who), C, 'ship', 'art'), { art: '' }))
+      await assertFails(updateDoc(doc(as(who), C, 'npcBios', 'officer'), { art }))
+    }
+    await assertFails(updateDoc(doc(as(MATT), C, 'npcs', 'squad'), { art }))
+  })
   it('lets a player make only their own draft, and never a finished character', async () => {
     const draft = { owner: MATT, player: 'Matt', submitted: false, draft: { name: 'New' } }
     const mine = doc(as(MATT), C, 'drafts', 'one')

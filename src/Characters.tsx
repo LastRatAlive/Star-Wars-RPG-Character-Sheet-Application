@@ -6,6 +6,7 @@ import type { Bio, Member, NpcCard } from './model'
 import { Builder, DraftList } from './Builder'
 import { AboutNote } from './Notes'
 import { aboutCharacter, aboutNpc } from './rules/people'
+import { Portrait } from './Portrait'
 import { SAMPLE, type Sample } from './sample'
 import { SampleCard, SamplePage } from './SamplePage'
 import { useDrafts, useNotes, useSheets } from './useCharacters'
@@ -42,7 +43,7 @@ export function Characters({ bios, npcCards, members, email, isGM, who, obligati
       {guest && sample && <SampleCard sample={sample} onOpen={() => setOpen(SAMPLE)} />}
       {list.map(([id, b]) => (
         <section key={id} className="panel bio-card">
-          <div className="portrait" aria-hidden>{b.name.split(/[\s-]/).map((w) => w[0]).join('').slice(0, 2)}</div>
+          <Portrait name={b.name} art={b.art} />
           <div className="bio-main">
             <b>{b.name}</b> <span className="muted">{b.rank}</span>
             <div className="muted">{b.species} · {b.career} · {b.specs.join(', ')}</div>
@@ -63,7 +64,7 @@ export function Characters({ bios, npcCards, members, email, isGM, who, obligati
       {isGM && list.length > 0 && <PartyDrives list={list} sheets={sheets} />}
       {Object.keys(npcCards).length > 0 && <h2 className="party-heading">People you know</h2>}
       {Object.entries(npcCards).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, c]) => (
-        <section key={id} className="panel bio-card"><div className="bio-main"><b>{c.name}</b> <span className="muted">{c.role}</span>{c.blurb && <p>{c.blurb}</p>}<AboutNote about={aboutNpc(id, c)} name={c.name} notes={notes} email={email} isGM={isGM} /></div></section>
+        <section key={id} className="panel bio-card"><Portrait name={c.name} art={c.art} /><div className="bio-main"><b>{c.name}</b> <span className="muted">{c.role}</span>{c.blurb && <p>{c.blurb}</p>}<AboutNote about={aboutNpc(id, c)} name={c.name} notes={notes} email={email} isGM={isGM} /></div></section>
       ))}
     </div>
   )

@@ -167,7 +167,7 @@ function Console({ user }: { user: User }) {
             ? <Station station={member.role === 'gm' ? gmStation : member.station!} ship={ship} departments={departments} crew={crew} canAct onOrders={round ? () => openFight('ship') : undefined}
                 isGM={isGM} email={email} members={members ?? {}} bios={bios ?? {}} />
             : <p className="loading">You don't have a station yet. Ask the GM to assign one.</p>)
-        : <BridgeBoard ship={ship} departments={departments} crew={crew} craft={craft} />}
+        : <BridgeBoard isGM={isGM} ship={ship} departments={departments} crew={crew} craft={craft} />}
     </div>
     </EncounterProvider>
     {phone && <PhoneTabs current={current} go={(id) => setView(id as View)} who={member.name} onSignOut={() => signOut(auth)}

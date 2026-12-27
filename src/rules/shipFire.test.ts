@@ -105,3 +105,13 @@ it('reads weapons typed one to a line', () => {
   expect(g).toEqual([{ name: 'Turbolaser', damage: 9, crit: 3, arc: 'Port or Starboard', range: 'Medium', qualities: 'Breach 2, Slow-Firing 1' }, { name: 'Ion cannon', damage: 7, crit: null, arc: 'Fore', range: 'Long', qualities: 'Ion', ammo: 4 }])
   expect(parseGuns(gunLines(g))).toEqual(g)
 })
+
+describe('enemy ship pictures', () => {
+  it('shows players the picture, unless the ship goes by another name', () => {
+    const e = { ...blankShip('Raider'), art: 'data:image/webp;base64,AAAA' }
+    expect(shown(e).art).toBe(e.art)
+    expect(shown({ ...e, listed: { id: 'r', name: 'Raider' } }).art).toBe(e.art)
+    expect('art' in shown({ ...e, listed: { id: 'r', name: 'The Real Name' } })).toBe(false)
+    expect('art' in shown(blankShip('Raider'))).toBe(false)
+  })
+})

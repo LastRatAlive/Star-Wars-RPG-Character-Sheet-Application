@@ -2,11 +2,12 @@ import type { ReactNode } from 'react'
 import { CharacterSheet } from './CharacterSheet'
 import { EncounterContext } from './Encounter'
 import { AnnounceContext, RollContext, useAnnounce, useRoll } from './Rolls'
+import { Portrait } from './Portrait'
 import { SAMPLE, type Sample } from './sample'
 
 export function SampleCard({ sample: { bio }, note, onOpen }: { sample: Sample; note?: string; onOpen: () => void }) {
   return (
-    <section className="panel bio-card sample-card"><div className="bio-main">
+    <section className="panel bio-card sample-card"><Portrait name={bio.name} art={bio.art} /><div className="bio-main">
       <b>{bio.name}</b> <span className="muted">sample character</span>
       <div className="muted">{bio.species} · {bio.career} · {bio.specs.join(', ')}</div>
       <p>A made-up character to try the full sheet with. Roll, take damage, buy gear, or browse talents: nothing you do here is saved. {note}</p>

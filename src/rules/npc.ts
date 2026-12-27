@@ -31,6 +31,7 @@ export interface Npc extends NpcTemplate {
   temp: boolean // a copy handed out for one scene; deleted when the GM takes it back
   shared: boolean // players see a bio card with the name, role and blurb, and nothing else
   blurb: string
+  art?: string // players see it only on a shared card, or when lent the NPC
 }
 
 // Players don't know this NPC exists: not shared, and nobody has been lent it. Its rolls start out secret.

@@ -261,7 +261,7 @@ export const healOne = (change: (fn: InjuryChange) => Promise<unknown>, i: numbe
     const found = same(list[i]) ? i : list.findIndex(same)
     return found < 0 ? list : healInjury(list, found)
   })
-export const updateBio = (id: string, fields: { appearance?: string; background?: string }) =>
+export const updateBio = (id: string, fields: { appearance?: string; background?: string; art?: string }) =>
   (id === SAMPLE ? changeSample((s) => ({ bio: { ...s.bio, ...fields } })) : updateDoc(doc(db, at(`characters/${id}`)), fields))
 
 // Notes. Private ones belong to a player; sharing one moves it to where everyone can read it.
@@ -341,7 +341,7 @@ export async function saveNpc(id: string, n: NpcT, notes: string) {
   if (notes.trim()) batch.set(npcNote(id), { text: notes })
   else batch.delete(npcNote(id))
   const card = doc(db, at(`npcBios/${id}`))
-  if (n.shared) batch.set(card, { name: n.name, role: n.role, blurb: n.blurb, ...(n.crewId ? { crewId: n.crewId } : {}) })
+  if (n.shared) batch.set(card, { name: n.name, role: n.role, blurb: n.blurb, ...(n.art ? { art: n.art } : {}), ...(n.crewId ? { crewId: n.crewId } : {}) })
   else batch.delete(card)
   await batch.commit()
 }
@@ -352,6 +352,16 @@ export async function removeNpc(id: string) {
   batch.delete(doc(db, at(`npcBios/${id}`)))
   await batch.commit()
 }
+export async function setNpcArt(id: string, art: string) {
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, at(`npcs/${id}`)), n = (await tx.get(ref)).data() as NpcT
+    tx.update(ref, { art })
+    if (n.shared) tx.update(doc(db, at(`npcBios/${id}`)), { art })
+  })
+}
+// Our ship's picture has its own record, so it isn't sent again with every point of damage.
+export const setShipArt = (art: string) => setDoc(doc(db, at('ship/art')), { art })
+export const setCraftArt = (id: string, art: string) => updateDoc(doc(db, at(`craft/${id}`)), { art })
 export const hurtNpc = (id: string, wounds: number, strain: number) =>
   runTransaction(db, async (tx) => {
     const { hurt } = await import('./rules/npc')
