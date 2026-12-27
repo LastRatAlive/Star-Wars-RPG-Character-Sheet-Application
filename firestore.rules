@@ -147,6 +147,35 @@ service cloud.firestore {
         allow update: if isGM() || (isMember() && resource.data.owner == email()
           && changesOnly(['draft', 'submitted']));
       }
+      // Private notes, as many as a player likes: only they and the GM can read them, and only
+      // they can change them. The GM's own are theirs alone.
+      match /journal/{id} {
+        allow read: if isGM() || (isMember() && resource.data.owner == email());
+        allow create: if isMember() && noteOk(['owner', 'title', 'text', 'at'], ['about']) && request.resource.data.owner == email();
+        allow update: if isMember() && noteOk(['owner', 'title', 'text', 'at'], ['about'])
+          && resource.data.owner == email() && request.resource.data.owner == email();
+        allow delete: if isMember() && resource.data.owner == email();
+      }
+      // Shared notes: everyone reads and edits them. Each save has to follow the version before
+      // it, so nobody can overwrite a change they haven't seen.
+      match /sharedNotes/{id} {
+        allow read: if isMember();
+        allow create: if isMember() && sharedOk() && request.resource.data.author == me().name && request.resource.data.rev == 1;
+        allow update: if isMember() && sharedOk() && request.resource.data.author == resource.data.author
+          && request.resource.data.rev == resource.data.rev + 1;
+        allow delete: if isGM() || (isMember() && resource.data.author == me().name);
+      }
+      function noteOk(keys, extra) {
+        let d = request.resource.data;
+        return d.keys().hasOnly(keys.concat(extra)) && d.keys().hasAll(keys) && d.at is number
+          && d.title is string && d.title.size() <= 120 && d.text is string && d.text.size() <= 50000
+          && d.get('about', '') is string && d.get('about', '').size() <= 200;
+      }
+      function sharedOk() {
+        return noteOk(['author', 'editor', 'title', 'text', 'at', 'rev'], []) && request.resource.data.editor == me().name;
+      }
+
+      // The single notes page each character had before; kept until those are cleared out.
       match /notes/{id} {
         allow read: if isGM() || (isMember() && ownsSheet(id));
         allow write: if isMember() && ownsSheet(id);

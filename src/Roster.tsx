@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import * as act from './actions'
 import { BottomSheet } from './BottomSheet'
 import type { Bio, CrewMember, Department, DutyStatus, NpcCard } from './model'
-import { characterOf } from './rules/people'
+import { AboutNote } from './Notes'
+import { aboutCrew, characterOf } from './rules/people'
+import { useNotes } from './useCharacters'
 import type { Npc } from './rules/npc'
 import { Fold } from './Fold'
 
@@ -10,14 +12,15 @@ const STATUSES: DutyStatus[] = ['ACTIVE / ON DUTY', 'WOUNDED', 'KIA', 'SWAPPED']
 
 // Everyone aboard, grouped by team. Players read it; only the GM changes Duty Status.
 // A name opens that person: the sheet or statblock for the GM, and a short card for players.
-export function Roster({ crew, departments, isGM, who, npcs, bios, cards, mine, onStatblock, onSheet }: {
-  crew: Record<string, CrewMember>; departments: Record<string, Department>; isGM: boolean; who: string
+export function Roster({ crew, departments, isGM, who, email, npcs, bios, cards, mine, onStatblock, onSheet }: {
+  crew: Record<string, CrewMember>; departments: Record<string, Department>; isGM: boolean; who: string; email: string
   npcs: Record<string, Npc>; bios: Record<string, Bio>; cards: Record<string, NpcCard>; mine: string[]
   onStatblock: (c: CrewMember) => void; onSheet: (id: string) => void
 }) {
   const [filter, setFilter] = useState('')
   const [error, setError] = useState('')
   const [shown, setShown] = useState<CrewMember | null>(null)
+  const notes = useNotes(false, email)
   const groups = useMemo(() => {
     const f = filter.toLowerCase()
     const out: Record<string, CrewMember[]> = {}
@@ -65,13 +68,14 @@ export function Roster({ crew, departments, isGM, who, npcs, bios, cards, mine, 
           </Fold>
         ))}
       </section>
-      {shown && <PersonCard c={shown} team={shown.team ? departments[shown.team]?.name ?? '' : ''} charId={characterOf(shown, bios)} bios={bios} mine={mine}
+      {shown && <PersonCard c={shown} team={shown.team ? departments[shown.team]?.name ?? '' : ''} charId={characterOf(shown, bios)} bios={bios} mine={mine} note={<AboutNote key={shown.serviceId} about={aboutCrew(shown, bios)} name={shown.name} notes={notes} email={email} isGM={isGM} />}
         card={Object.values(cards).find((x) => x.crewId === shown.serviceId)} onClose={() => setShown(null)} onSheet={onSheet} onStatblock={isGM ? () => onStatblock(shown) : undefined} />}
     </div>
   )
 }
 
-function PersonCard({ c, team, charId, bios, mine, card, onClose, onSheet, onStatblock }: {
+function PersonCard({ c, team, charId, bios, mine, card, note, onClose, onSheet, onStatblock }: {
+  note: ReactNode
   c: CrewMember; team: string; charId: string | null; bios: Record<string, Bio>; mine: string[]; card: NpcCard | undefined
   onClose: () => void; onSheet: (id: string) => void; onStatblock?: () => void
 }) {
@@ -85,6 +89,7 @@ function PersonCard({ c, team, charId, bios, mine, card, onClose, onSheet, onSta
       {text.map((t, i) => <p key={i} className="pre">{t}</p>)}
       {text.length === 0 && <p className="muted">No bio yet.</p>}
       {charId && mine.includes(charId) && <button className="primary" onClick={() => onSheet(charId)}>Open sheet</button>}
+      {!(charId && mine.includes(charId)) && note}
       {onStatblock && <button className="primary" onClick={onStatblock}>Give a statblock</button>}
     </BottomSheet>
   )

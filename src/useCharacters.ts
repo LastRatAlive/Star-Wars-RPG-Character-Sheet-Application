@@ -6,6 +6,7 @@ import { type Armory, EMPTY_ARMORY } from './rules/catalog'
 import type { CareerInfo, GameData, Sheet, SkillInfo, SpecInfo } from './rules/character'
 import type { CreationInfo, Draft, SpeciesInfo } from './rules/creation'
 import type { DriveKind } from './rules/drives'
+import type { Note } from './rules/notes'
 import type { Npc, NpcTemplate } from './rules/npc'
 
 // A character being made. Submitted ones wait for the GM, who adds them to the party.
@@ -83,6 +84,18 @@ export function useDrafts(isGM: boolean, email: string) {
       setData(Object.fromEntries(s.docs.map((d) => [d.id, d.data() as DraftRecord])))
     }, () => setData({}))
   }, [isGM, email])
+  return data
+}
+
+// Private notes. The GM gets everyone's; a player gets their own.
+export function useNotes(all: boolean, email: string) {
+  const [data, setData] = useState<Record<string, Note> | undefined>(undefined)
+  useEffect(() => {
+    const list = collection(db, at('journal'))
+    return onSnapshot(all ? list : query(list, where('owner', '==', email)), (s) => {
+      setData(Object.fromEntries(s.docs.map((d) => [d.id, d.data() as Note])))
+    }, () => setData({}))
+  }, [all, email])
   return data
 }
 

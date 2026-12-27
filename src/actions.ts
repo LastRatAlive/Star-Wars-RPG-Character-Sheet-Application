@@ -199,7 +199,7 @@ export async function changeThread(who: string, id: string, fn: (t: import('./mo
 }
 
 // Backups: the GM downloads the whole campaign, GM records included, as one JSON file.
-const BACKUP_PARTS = ['members', 'ship', 'departments', 'crew', 'craft', 'logistics', 'cargo', 'captives', 'threads', 'picks', 'messages', 'log', 'characters', 'sheets', 'notes', 'npcs', 'npcBios', 'rolls', 'stations', 'drafts', 'settings']
+const BACKUP_PARTS = ['members', 'ship', 'departments', 'crew', 'craft', 'logistics', 'cargo', 'captives', 'threads', 'picks', 'messages', 'log', 'characters', 'sheets', 'notes', 'journal', 'sharedNotes', 'npcs', 'npcBios', 'rolls', 'stations', 'drafts', 'settings']
 
 export async function downloadBackup(campaignName: string) {
   const out: Record<string, Record<string, unknown>> = {}
@@ -230,7 +230,35 @@ const sheetRef = (id: string) => doc(db, at(`sheets/${id}`))
 
 export const updateSheet = (id: string, fields: OwnFields) => updateDoc(sheetRef(id), fields)
 export const updateBio = (id: string, fields: { appearance?: string; background?: string }) => updateDoc(doc(db, at(`characters/${id}`)), fields)
-export const saveNotes = (id: string, text: string) => setDoc(doc(db, at(`notes/${id}`)), { text })
+
+// Notes. Private ones belong to a player; sharing one moves it to where everyone can read it.
+type NoteT = import('./rules/notes').Note
+type SharedT = import('./rules/notes').SharedNote
+type Words = Pick<NoteT, 'title' | 'text'>
+const noteRef = (id: string) => doc(db, at(`journal/${id}`))
+const sharedRef = (id: string) => doc(db, at(`sharedNotes/${id}`))
+export const saveNote = (id: string, n: NoteT) => setDoc(noteRef(id), n)
+export const deleteNote = (id: string) => deleteDoc(noteRef(id))
+export const deleteShared = (id: string) => deleteDoc(sharedRef(id))
+export async function shareNote(id: string, n: Words, who: string) {
+  const batch = writeBatch(db)
+  batch.set(sharedRef(id), { author: who, editor: who, title: n.title, text: n.text, at: Date.now(), rev: 1 } satisfies SharedT)
+  batch.delete(noteRef(id))
+  await batch.commit()
+}
+export async function unshareNote(id: string, n: Words, email: string) {
+  const batch = writeBatch(db)
+  batch.set(noteRef(id), { owner: email, title: n.title, text: n.text, at: Date.now() } satisfies NoteT)
+  batch.delete(sharedRef(id))
+  await batch.commit()
+}
+// `base` is the version the person started from, or 0 for a new note.
+export const saveShared = (id: string, n: Words, base: number, who: string) =>
+  runTransaction(db, async (tx) => {
+    const now = (await tx.get(sharedRef(id))).data() as SharedT | undefined
+    if ((now?.rev ?? 0) !== base) throw new Error('Someone else changed this note first, so yours was not saved over it')
+    tx.set(sharedRef(id), { author: now?.author ?? who, editor: who, title: n.title, text: n.text, at: Date.now(), rev: base + 1 } satisfies SharedT)
+  })
 
 // Wounds and strain move inside a transaction, so quick clicks all count.
 export const bump = (id: string, field: 'wounds' | 'strain', delta: number) =>

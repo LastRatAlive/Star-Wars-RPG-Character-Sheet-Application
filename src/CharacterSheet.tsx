@@ -1,8 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import * as act from './actions'
-import { at } from './campaign'
 import { OwnerSelect } from './Characters'
-import { useDoc } from './data'
 import { DicePool, useRoll } from './Rolls'
 import { weaponSound } from './rules/sounds'
 import type { Bio, Member } from './model'
@@ -16,6 +14,7 @@ import { usePhone } from './usePhone'
 import { GearCatalog, RulesLink, WeaponCatalog } from './Catalog'
 import { addGear, toWeapon } from './rules/catalog'
 import { Drives } from './Drives'
+import { NotesPage, PlayerNotes } from './Notes'
 import { SheetObligation } from './Obligation'
 import { TalentTree } from './TalentTree'
 import { BLANK_WEAPON, WeaponForm } from './WeaponForm'
@@ -49,7 +48,7 @@ export function CharacterSheet({ id, bio, sheet, members, isGM, who, obligation,
     {tab === 'talents' && <Talents id={id} sheet={sheet} data={data} index={index} locked={obligation.locked} run={run} />}
     {tab === 'equipment' && <Equipment id={id} sheet={sheet} data={data} limit={stats.encumbrance} isGM={isGM} who={who} run={run} />}
     {tab === 'background' && <Background id={id} bio={bio} sheet={sheet} isGM={isGM} who={who} obligationOn={obligation.on} run={run} />}
-    {tab === 'notes' && <Notes id={id} isGM={isGM} run={run} />}
+    {tab === 'notes' && (isGM ? <PlayerNotes owner={sheet.owner} /> : <NotesPage email={sheet.owner} isGM={false} who={who} members={members} />)}
   </>
   const chars = (
     <div className="chars">
@@ -334,10 +333,4 @@ function Background({ id, bio, sheet, isGM, who, obligationOn, run }: { who: str
       <SaveText label="Private background" hint="Only the player and the GM can read this" value={sheet.background} rows={10} onSave={(background) => run(act.updateSheet(id, { background }))} />
     </>
   )
-}
-
-function Notes({ id, isGM, run }: { id: string; isGM: boolean; run: Run }) {
-  const notes = useDoc<{ text: string }>(at(`notes/${id}`))
-  if (notes === undefined) return <p className="muted">Loading notes…</p>
-  return <SaveText label="Notes" hint={isGM ? "The player's own notes. You can read them but not change them." : 'Your own notes. The GM can read them; other players can\'t.'} readOnly={isGM} rows={14} value={notes?.text ?? ''} onSave={(text) => run(act.saveNotes(id, text))} />
 }

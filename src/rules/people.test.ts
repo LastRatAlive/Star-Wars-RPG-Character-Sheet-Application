@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { Bio } from '../model'
-import { characterOf } from './people'
+import { aboutCharacter, aboutCrew, aboutNpc, characterOf } from './people'
 
 const bio = (name: string) => ({ name }) as Bio
 const bios = { ada: bio('Ada Flint'), bo: bio('B0-X') }
@@ -15,4 +15,9 @@ it('does not match someone with a similar name', () => {
   expect(characterOf({ name: 'Ensign Nada Flint' }, bios)).toBeNull()
   expect(characterOf({ name: 'Ensign Flint' }, bios)).toBeNull()
   expect(characterOf({ name: 'Ensign Cole' }, { x: bio('') })).toBeNull()
+})
+it('uses one key for the same person wherever they appear', () => {
+  expect(aboutCrew({ name: 'Captain Ada Flint', serviceId: 'S1' }, bios)).toBe(aboutCharacter('ada'))
+  expect(aboutNpc('doc', { crewId: 'S2' })).toBe(aboutCrew({ name: 'Doc Hale', serviceId: 'S2' }, bios))
+  expect(aboutNpc('merchant', {})).toBe('npc:merchant')
 })

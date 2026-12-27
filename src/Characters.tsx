@@ -4,7 +4,9 @@ import { CharacterSheet } from './CharacterSheet'
 import { PartyDrives } from './Drives'
 import type { Bio, Member, NpcCard } from './model'
 import { Builder, DraftList } from './Builder'
-import { useDrafts, useSheets } from './useCharacters'
+import { AboutNote } from './Notes'
+import { aboutCharacter, aboutNpc } from './rules/people'
+import { useDrafts, useNotes, useSheets } from './useCharacters'
 
 // The party: a public card for each character. A player can open only their own full sheet.
 // `start` opens one sheet straight away, when someone arrives from the crew roster.
@@ -14,6 +16,7 @@ export function Characters({ bios, npcCards, members, email, isGM, who, obligati
 }) {
   const sheets = useSheets(isGM, email)
   const drafts = useDrafts(isGM, email)
+  const notes = useNotes(false, email)
   const [open, setOpen] = useState<string | null | undefined>(start ?? undefined)
   useEffect(onStarted, [onStarted])
   const [making, setMaking] = useState<string | null>(null)
@@ -46,6 +49,7 @@ export function Characters({ bios, npcCards, members, email, isGM, who, obligati
               {isGM && obligation.on && (sheets[id]?.obligationRequests ?? []).length > 0 && <em className="warn-text">Obligation request</em>}
               {isGM && sheets[id] && !sheets[id].owner && <em className="muted">No player assigned</em>}
             </div>
+            {(isGM || !sheets[id]) && <AboutNote about={aboutCharacter(id)} name={b.name} notes={notes} email={email} isGM={isGM} />}
           </div>
         </section>
       ))}
@@ -53,7 +57,7 @@ export function Characters({ bios, npcCards, members, email, isGM, who, obligati
       {isGM && list.length > 0 && <PartyDrives list={list} sheets={sheets} />}
       {Object.keys(npcCards).length > 0 && <h2 className="party-heading">People you know</h2>}
       {Object.entries(npcCards).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, c]) => (
-        <section key={id} className="panel bio-card"><div className="bio-main"><b>{c.name}</b> <span className="muted">{c.role}</span>{c.blurb && <p>{c.blurb}</p>}</div></section>
+        <section key={id} className="panel bio-card"><div className="bio-main"><b>{c.name}</b> <span className="muted">{c.role}</span>{c.blurb && <p>{c.blurb}</p>}<AboutNote about={aboutNpc(id, c)} name={c.name} notes={notes} email={email} isGM={isGM} /></div></section>
       ))}
     </div>
   )

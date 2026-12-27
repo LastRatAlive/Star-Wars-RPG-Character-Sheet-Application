@@ -5,6 +5,7 @@ import { Characters } from './Characters'
 import { GMPanel } from './GMPanel'
 import { Logistics } from './Logistics'
 import { Npcs, Squad } from './Npcs'
+import { NotesPage } from './Notes'
 import { ObligationPage } from './Obligation'
 import type { PublicObligation } from './actions'
 import { useNpcs, useSheets } from './useCharacters'
@@ -74,7 +75,7 @@ function Console({ user }: { user: User }) {
   const sheetStarted = useCallback(() => setSheetStart(null), [])
 
   const lent = isGM ? [] : Object.values(npcs ?? {})
-  const views: View[] = [...(shipOn ? ['bridge', 'station', 'roster', 'logistics'] as View[] : []), 'characters', ...(isGM ? ['obligation', 'npcs'] as View[] : lent.length ? ['squad'] as View[] : []), 'threads', ...(isGM && shipOn ? ['gm'] as View[] : [])]
+  const views: View[] = [...(shipOn ? ['bridge', 'station', 'roster', 'logistics'] as View[] : []), 'characters', ...(isGM ? ['obligation', 'npcs'] as View[] : lent.length ? ['squad'] as View[] : []), 'notes', 'threads', ...(isGM && shipOn ? ['gm'] as View[] : [])]
   const phone = usePhone()
   // The pages each person uses most get a tab on phones; the rest go under More.
   const main = (isGM ? GM_TABS : PLAYER_TABS).filter((v) => views.includes(v))
@@ -114,6 +115,7 @@ function Console({ user }: { user: User }) {
       {campaign === undefined ? <p className="loading">Loading campaign…</p>
         : current === 'threads' ? <Threads threads={threads ?? {}} picks={picks ?? {}} members={members} email={email} isGM={isGM} who={member.name} />
         : current === 'characters' ? <Characters start={sheetStart} onStarted={sheetStarted} bios={bios} npcCards={npcCards ?? {}} members={members} email={email} isGM={isGM} who={member.name} obligation={{ on: obligationOn, locked: obligationOn && !!obligation?.locked }} />
+        : current === 'notes' ? <NotesPage email={email} isGM={isGM} who={member.name} members={members} />
         : current === 'obligation' && isGM ? (bios ? <ObligationPage bios={bios} on={obligationOn} email={email} who={member.name} /> : <p className="loading">Loading characters…</p>)
         : current === 'npcs' && isGM ? (npcs ? <Npcs npcs={npcs} members={members ?? {}} start={npcStart} onStarted={npcStarted} /> : <p className="loading">Loading NPCs…</p>)
         : current === 'squad' ? <Squad npcs={npcs ?? {}} />
@@ -136,8 +138,8 @@ function Console({ user }: { user: User }) {
 }
 
 // Finds which sheets the person can open, only while the roster is on screen.
-function RosterPage({ email, ...rest }: { email: string } & Omit<React.ComponentProps<typeof Roster>, 'mine'>) {
-  return <Roster {...rest} mine={Object.keys(useSheets(rest.isGM, email) ?? {})} />
+function RosterPage(props: Omit<React.ComponentProps<typeof Roster>, 'mine'>) {
+  return <Roster {...props} mine={Object.keys(useSheets(props.isGM, props.email) ?? {})} />
 }
 
 function Splash({ children }: { children: React.ReactNode }) {
@@ -155,8 +157,8 @@ function TestLogins() {
   )
 }
 
-type View = 'bridge' | 'station' | 'roster' | 'logistics' | 'characters' | 'obligation' | 'npcs' | 'squad' | 'threads' | 'gm'
-const VIEW_LABEL: Record<View, string> = { bridge: 'Bridge', station: 'My station', roster: 'Crew roster', logistics: 'Logistics & brig', characters: 'Characters', obligation: 'Obligation', npcs: 'NPCs', squad: 'My squad', threads: 'Downtime threads', gm: 'GM control' }
+type View = 'bridge' | 'station' | 'roster' | 'logistics' | 'characters' | 'obligation' | 'npcs' | 'squad' | 'notes' | 'threads' | 'gm'
+const VIEW_LABEL: Record<View, string> = { bridge: 'Bridge', station: 'My station', roster: 'Crew roster', logistics: 'Logistics & brig', characters: 'Characters', obligation: 'Obligation', npcs: 'NPCs', squad: 'My squad', notes: 'Notes', threads: 'Downtime threads', gm: 'GM control' }
 const SHORT_LABEL: Partial<Record<View, string>> = { characters: 'Character', station: 'Station', squad: 'Squad', gm: 'GM' }
 const PLAYER_TABS: View[] = ['characters', 'station', 'bridge', 'squad']
 const GM_TABS: View[] = ['gm', 'npcs', 'bridge']

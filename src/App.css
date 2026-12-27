@@ -280,3 +280,15 @@ html:has(.sheet-up[open]) { overflow: hidden; }
 .name-link:hover { color: var(--accent); }
 .app.phone .name-link { padding: 0.7rem 0; margin: -0.7rem 0; }
 .app:not(.phone) .sheet-up { inset: 0; margin: auto; width: 28rem; height: fit-content; border: 1px solid var(--line); border-radius: 10px; }
+
+.notes-page { display: grid; grid-template-columns: minmax(16rem, 22rem) 1fr; gap: 1rem; align-items: start; }
+.notes-page .error-bar { grid-column: 1 / -1; }
+.note-list h2:not(:first-child) { margin-top: 1.6rem; }
+.note-row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.8rem; width: 100%; background: none; border: 0; border-bottom: 1px solid var(--rule); border-radius: 0; padding: 0.55rem 0.3rem; text-align: left; }
+.note-row span { min-width: 0; overflow-wrap: anywhere; } .note-row small { white-space: nowrap; } .note-row[aria-current] { background: var(--button); }
+.note-open { display: flex; flex-direction: column; gap: 0.7rem; } .note-open textarea { min-height: 24rem; resize: vertical; width: 100%; } .note-title { width: 100%; font-weight: 600; }
+.app:not(.phone) .note-back { display: none; }
+.app.phone .notes-page { grid-template-columns: minmax(0, 1fr); } .app.phone .notes-page:not(.reading) .note-open, .app.phone .notes-page.reading .note-list { display: none; }
+.app.phone .note-row { min-height: 2.9rem; align-items: center; } .app.phone .note-open textarea { min-height: 45dvh; font-size: 1rem; } .app.phone .note-title { font-size: 1rem; min-height: 2.75rem; }
+.about-note { margin-top: 0.6rem; } .about-note textarea { width: 100%; }
+.app > .notes-page { padding: 1rem; } .app.phone > .notes-page { padding: 0.7rem; } .notes-page h2 { align-items: center; }
