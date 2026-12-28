@@ -9,6 +9,7 @@ describe('stances', () => {
     expect([1, 2].map((cover) => defenseNow(base, { fight: 'f', cover }, fight(1), 'Ada').ranged)).toEqual([1, 2])
     expect(defenseNow({ melee: 0, ranged: 0 }, { fight: 'f', cover: 1 }, fight(9), 'Ada')).toEqual({ melee: 0, ranged: 1 })
   })
+  it('adds a shield to cover', () => expect([0, 1, 3].map((cover) => defenseNow({ melee: 0, ranged: 3, held: 2 }, { fight: 'f', cover }, fight(1), 'Ada').ranged)).toEqual([3, 3, 5]))
   it('keeps guarded stance until the end of the next turn', () => {
     const s = { fight: 'f', guard: 2 }
     expect([fight(2), fight(2, ['Ada']), fight(3), fight(3, ['Bo']), fight(3, ['Ada']), fight(4)].map((e) => guardedNow(s, e, 'Ada'))).toEqual([true, true, true, true, false, false])

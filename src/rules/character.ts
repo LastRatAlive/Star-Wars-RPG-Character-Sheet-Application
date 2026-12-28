@@ -1,5 +1,6 @@
 import type { Stance } from './stance'
 import type { Spent } from './turn'
+import { heldDefense } from './qualities'
 import { charsNow, type Injury } from './crits'
 import { type OwnedSignature, type SignatureInfo, signaturePrice, upgradePrice } from './signature'
 import type { Drive } from './drives'
@@ -29,6 +30,7 @@ export interface CareerInfo { name: string; skills: string[]; specs: string[] }
 export interface Weapon {
   name: string; skill: string; damage: number | null; addBrawn: boolean; crit: number | null
   range: string; qualities: string; encumbrance: number
+  held?: boolean // in hand, for one that adds to defense
 }
 export interface Gear {
   name: string; quantity: number; encumbrance: number; note: string
@@ -120,14 +122,15 @@ export const wear = (gear: Gear[], at: number): Gear[] => {
 }
 
 export function derive(sheet: Sheet, specs: Record<string, SpecInfo>): Record<StatKey, Derived> {
+  const shield = heldDefense(sheet.weapons)
   const worn = wornNow(sheet.gear), chars = charsNow(sheet.chars, sheet.crits)
   const best = (key: 'soak' | 'defense') => worn.reduce((m, g) => (g[key] > m.amount ? { label: g.name, amount: g[key] } : m), { label: '', amount: 0 })
   const base: Record<StatKey, Derived['parts']> = {
     wounds: [{ label: 'Species', amount: sheet.species.wounds }, { label: 'Starting Brawn', amount: sheet.startBrawn }],
     strain: [{ label: 'Species', amount: sheet.species.strain }, { label: 'Starting Willpower', amount: sheet.startWillpower }, { label: 'Obligation this session', amount: -(sheet.obligationNow?.strain ?? 0) }],
     soak: [{ label: 'Brawn', amount: chars.BR }, best('soak')],
-    meleeDefense: [best('defense')],
-    rangedDefense: [best('defense')],
+    meleeDefense: [best('defense'), { label: 'In hand', amount: shield.melee }],
+    rangedDefense: [best('defense'), { label: 'In hand', amount: shield.ranged }],
     encumbrance: [{ label: 'Base', amount: 5 }, { label: 'Brawn', amount: chars.BR }],
     forceRating: [{ label: 'Base', amount: sheet.forceRating }],
   }

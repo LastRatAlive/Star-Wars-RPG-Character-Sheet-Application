@@ -19,6 +19,7 @@ import { Injuries } from './Crits'
 import { charsNow } from './rules/crits'
 import { isDroid, kitFrom, TALENTS } from './rules/medicine'
 import { pairDice } from './rules/encounter'
+import { burden, heldDefense, qualities } from './rules/qualities'
 import { defenseNow, guardedNow } from './rules/stance'
 import { Recover, Treat } from './Treat'
 import { Drives } from './Drives'
@@ -211,7 +212,10 @@ function Requests({ locked, id, sheet, data, index, isGM, who, run }: { locked: 
   )
 }
 
-function Attacks({ id, name, sheet, data }: { id: string; name: string; sheet: Sheet; data: GameData }) {
+function Attacks({ id, name, sheet, data, run }: { id: string; name: string; sheet: Sheet; data: GameData; run: Run }) {
+  // Shields and weapons that add to defense only do so in hand.
+  const guards = (w: Weapon) => { const q = qualities(w.qualities); return [q.defensive && `+${q.defensive} melee`, q.deflection && `+${q.deflection} ranged`].filter(Boolean).join(', ') }
+  const hold = (i: number) => run(act.updateSheet(id, { weapons: sheet.weapons.map((w, j) => (j === i ? { ...w, held: !w.held } : w)) }))
   const { enc, attack } = useEncounter()
   const guard: Die[] = guardedNow(sheet.stance, enc, name) ? ['s'] : []
   const damage = (w: Weapon) => (w.damage === null ? undefined : w.damage + (w.addBrawn ? charsNow(sheet.chars, sheet.crits).BR : 0))
@@ -222,9 +226,9 @@ function Attacks({ id, name, sheet, data }: { id: string; name: string; sheet: S
       {sheet.weapons.length > 0 && <table className="cards">
         <thead><tr><th>Weapon</th><th>Damage</th><th>Crit</th><th>Range</th><th></th></tr></thead>
         <tbody>{sheet.weapons.map((w, i) => (
-          <tr key={i}><td>{w.name}<small className="muted">{[data.skills[w.skill]?.name, w.qualities].filter(Boolean).join(' · ')}</small></td>
+          <tr key={i}><td>{w.name}<small className="muted">{[data.skills[w.skill]?.name, w.qualities].filter(Boolean).join(' · ')}</small>{guards(w) && <label className="toggle small"><input type="checkbox" checked={!!w.held} onChange={() => hold(i)} /> In hand ({guards(w)} defense)</label>}</td>
             <td data-label="Damage">{damage(w) ?? '—'}</td><td data-label="Crit">{w.crit ?? '—'}</td><td data-label="Range">{w.range || '—'}</td>
-            <td className="act-cell"><button className="primary" disabled={!data.skills[w.skill]} title={data.skills[w.skill] ? '' : 'Choose its skill under Equipment first'} onClick={() => attack({ me: { kind: 'character', id }, stance: sheet.stance, who: name, weapon: w, dice: [...skillDice(sheet, w.skill, data), ...guard], damage: damage(w), pair: { weapons: sheet.weapons.filter((_, j) => j !== i).map((x) => ({ weapon: x, damage: damage(x) })), dice: (a, b) => [...pairDice(charsNow(sheet.chars, sheet.crits), (k) => sheet.skills[k] ?? 0, data.skills, a, b), ...guard] }, at: 'foe', lethal: talentRanks(sheet, data.specs).find((t) => t.cell.name === 'Lethal Blows')?.ranks })}>Attack</button></td></tr>
+            <td className="act-cell"><button className="primary" disabled={!data.skills[w.skill]} title={data.skills[w.skill] ? '' : 'Choose its skill under Equipment first'} onClick={() => attack({ me: { kind: 'character', id }, stance: sheet.stance, burden: (x) => burden(x, charsNow(sheet.chars, sheet.crits)), who: name, weapon: w, dice: [...skillDice(sheet, w.skill, data), ...guard], damage: damage(w), pair: { weapons: sheet.weapons.filter((_, j) => j !== i).map((x) => ({ weapon: x, damage: damage(x) })), dice: (a, b) => [...pairDice(charsNow(sheet.chars, sheet.crits), (k) => sheet.skills[k] ?? 0, data.skills, a, b), ...guard] }, at: 'foe', lethal: talentRanks(sheet, data.specs).find((t) => t.cell.name === 'Lethal Blows')?.ranks })}>Attack</button></td></tr>
         ))}</tbody>
       </table>}
     </>
@@ -242,7 +246,7 @@ export function CharacterTurn({ id, name, species, sheet, run, onFull }: { id: s
   if (!data || !stats || sheet.specs.some((s) => !data.specs[s.key])) return <section className="panel"><p className="muted">Loading {name}…</p></section>
   const wounds = <Tracker label="Wounds" now={sheet.wounds} max={stats.wounds} over="Incapacitated" onBump={(d) => run(act.bump(id, 'wounds', d))} />
   const strain = <Tracker label="Strain" now={sheet.strain} max={stats.strain} over="Incapacitated" onBump={(d) => run(act.bump(id, 'strain', d))} />
-  const base = { melee: stats.meleeDefense.value, ranged: stats.rangedDefense.value }, defense = defenseNow(base, sheet.stance, enc, name)
+  const base = { melee: stats.meleeDefense.value, ranged: stats.rangedDefense.value, held: heldDefense(sheet.weapons).ranged }, defense = defenseNow(base, sheet.stance, enc, name)
   const byName = Object.entries(data.skills).sort(([, a], [, b]) => a.name.localeCompare(b.name))
   const roll = (key: string) => rollFor(name, data.skills[key].name, skillDice(sheet, key, data))
   return (
@@ -250,7 +254,7 @@ export function CharacterTurn({ id, name, species, sheet, run, onFull }: { id: s
       <h2>{name}<button onClick={onFull}>Full sheet</button></h2>
       {phone ? <><div className="vitals-bar">{wounds}<Stat label="Soak" stat={stats.soak} />{strain}</div><p className="muted small">Melee defense {defense.melee} · Ranged defense {defense.ranged}</p></>
         : <div className="trackers">{wounds}{strain}<Stat label="Soak" stat={stats.soak} /><div className="tracker"><span>Defense M / R</span><b>{defense.melee} / {defense.ranged}</b></div></div>}
-      <Attacks id={id} name={name} sheet={sheet} data={data} />
+      <Attacks id={id} name={name} sheet={sheet} data={data} run={run} />
       <Turn kind="character" id={id} name={name} stance={sheet.stance} spent={sheet.spent} base={base} run={run} />
       <TreatFrom id={id} name={name} species={species} sheet={sheet} data={data} />
       <Fold title="Skills"><div className="npc-skills">{byName.filter(([k]) => (sheet.skills[k] ?? 0) > 0).map(([k, s]) => (
@@ -276,7 +280,7 @@ function Actions({ id, name, species, sheet, data, run }: { id: string; name: st
   return (
     <>
       {id !== SAMPLE && <Recover id={id} name={name} sheet={sheet} data={data} run={run} />}
-      <Attacks id={id} name={name} sheet={sheet} data={data} />
+      <Attacks id={id} name={name} sheet={sheet} data={data} run={run} />
       <TreatFrom id={id} name={name} species={species} sheet={sheet} data={data} />
       {(sheet.abilities ?? []).length > 0 && <h3>Species abilities</h3>}
       {(sheet.abilities ?? []).map((a) => <p key={a.name} className="talent-line"><b>{a.name}</b> {a.text}</p>)}

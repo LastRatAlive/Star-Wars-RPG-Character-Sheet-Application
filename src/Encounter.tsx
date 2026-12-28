@@ -13,10 +13,11 @@ import { Portrait } from './Portrait'
 import { DicePool, useRoll } from './Rolls'
 import { type Sheet, skillDice, type Weapon } from './rules/character'
 import { d100 } from './rules/crits'
-import { against, type Band, bandsFor, EXTRA_COST, MISSED_BLAST_COST, oneHanded, pairAgainst, pairBands, pay, critTriggers, currentSlot, type Encounter, foeFrom, type Foe, type Hit, isClose, pastRange, type Person, personFor, qualities, slots } from './rules/encounter'
+import { against, type Band, bandsFor, EXTRA_COST, MISSED_BLAST_COST, oneHanded, pairAgainst, pairBands, pay, critTriggers, currentSlot, type Encounter, foeFrom, type Foe, type Hit, isClose, pastRange, type Person, personFor, slots } from './rules/encounter'
 import { type Npc, npcDice } from './rules/npc'
 import { type Die, type RollResult } from './rules/roller'
 import { aimDice, aimNow, coverNow, defenseNow, guardedNow, type Stance } from './rules/stance'
+import { edge, edgeText, qualities } from './rules/qualities'
 import { actionsUsed, type Cost, COSTS, overspent, type Spent, spentNow } from './rules/turn'
 import { weaponSound } from './rules/sounds'
 import { loadCrits, useGameData, useSheets, useSkills } from './useCharacters'
@@ -28,6 +29,7 @@ export interface AttackSpec {
   at: 'foe' | 'pc'
   hidden?: boolean // the attacker is an NPC the players haven't seen
   me: Person; stance?: Stance
+  burden: (w: Weapon) => number // how much harder a weapon is for them to handle
   pair?: { weapons: Armed[]; dice: (a: string, b: string) => Die[] } // the other weapons they carry, and the dice for using two
 }
 interface Armed { weapon: Weapon; damage?: number }
@@ -48,7 +50,7 @@ export function EncounterProvider({ enc, isGM, player, email, npcs, bios, cards,
   const [error, setError] = useState('')
   const used = (a: AttackSpec, moves: number) => { if (enc) { setError(''); act.takeTurn(a.me.kind, a.me.id, enc, { actions: 1, moves }).catch((e) => setError(e.message ?? String(e))) } }
   // Attacking uses the action, and any aiming not already counted.
-  const plain = (a: AttackSpec, aim: Die[] = aimDice(aimNow(a.stance, enc), false), moves = 0) => { rollIt(a.who, a.weapon.name, [...a.dice, ...aim], a.damage, weaponSound(a.weapon), a.hidden); used(a, moves) }
+  const plain = (a: AttackSpec, aim: Die[] = aimDice(aimNow(a.stance, enc), false), moves = 0) => { rollIt(a.who, a.weapon.name + edgeText(edge(a.weapon.qualities)), [...a.dice, ...aim], a.damage, weaponSound(a.weapon), a.hidden); used(a, moves) }
   const targets = (a: AttackSpec) => (!enc ? [] : a.at === 'pc' ? Object.entries(bios).map(([id, b]) => ({ id, name: b.name, state: '' })) : Object.entries(enc.foes).filter(([, f]) => !f.down).map(([id, f]) => ({ id, name: f.name, state: f.state })))
     .sort((a, b) => a.name.localeCompare(b.name))
   // Everyone a blast could catch. Players can only land hits on enemies; the GM can on anyone.
@@ -166,8 +168,10 @@ function AttackDialog({ enc, spec, targets, near, isGM, player, email, onRolled,
   // Keep the target's name on screen even if this hit takes it down.
   const [name, setName] = useState('')
   const stats = spec.at === 'pc' ? (pc?.id === target ? pc : null) : enc.foes[target] ?? NO_STATS
+  const loads = [spec.burden(w), second ? spec.burden(second.weapon) : 0]
+  const luck = edge(w.qualities) + (second ? edge(second.weapon.qualities) : 0) // advantage or threat that comes with the weapon
   const dice = second ? spec.pair!.dice(w.skill, second.weapon.skill) : spec.dice
-  const extra = [...(second ? pairAgainst(w, second.weapon, band, stats ?? NO_STATS, spray ? 1 : 0) : against(w, band, stats ?? NO_STATS, spray ? 1 : 0)), ...aimDice(aim, spot), ...Array<Die>(boost).fill('b'), ...Array<Die>(setback).fill('s')]
+  const extra = [...(second ? pairAgainst(w, second.weapon, band, stats ?? NO_STATS, spray ? 1 : 0, loads) : against(w, band, stats ?? NO_STATS, (spray ? 1 : 0) + loads[0])), ...aimDice(aim, spot), ...Array<Die>(boost).fill('b'), ...Array<Die>(setback).fill('s')]
   const triggers = result ? critTriggers({ ...result, ...purse }, inHand.weapon.crit) : 0
   const bonus = (q.vicious + (spec.lethal ?? 0) + (uses - 1)) * 10
 
@@ -175,7 +179,7 @@ function AttackDialog({ enc, spec, targets, near, isGM, player, email, onRolled,
     const targetName = targets.find((t) => t.id === target)?.name ?? ''
     setName(targetName); setMark(target)
     onRolled(Math.max(0, aim - held))
-    rollIt(spec.who, `${w.name}${second ? ` and ${second.weapon.name}` : ''} at ${targetName}`, [...dice, ...extra], spec.damage, weaponSound(w), spec.hidden, (r) => { setResult(r); setPurse({ advantage: r.advantage, triumph: r.triumph }); setDamage((spec.damage ?? 0) + Math.max(0, r.success)) })
+    rollIt(spec.who, `${w.name}${second ? ` and ${second.weapon.name}` : ''} at ${targetName}${edgeText(luck)}`, [...dice, ...extra], spec.damage, weaponSound(w), spec.hidden, (raw) => { const r = { ...raw, advantage: raw.advantage + luck }; setResult(r); setPurse({ advantage: r.advantage, triumph: r.triumph }); setDamage((spec.damage ?? 0) + Math.max(0, r.success)) })
   }
   const send = (crit: boolean) => {
     setError('')
@@ -210,6 +214,7 @@ function AttackDialog({ enc, spec, targets, near, isGM, player, email, onRolled,
         {second && <p className="muted small">A combined check: {w.skill === second.weapon.skill ? 'one' : 'two'} harder, with your lower skill and characteristic. Both must be one-handed.</p>}
         {canSpray && <label className="toggle"><input type="checkbox" checked={spray} disabled={first.autoOnly || !!also?.autoOnly} onChange={(e) => setSpray(e.target.checked)} /> Auto-fire: one harder, with a chance of extra hits</label>}
         {spray && targets.length > 1 && <p className="muted small">Spraying more than one target? Decide now, and aim at the hardest one to hit.</p>}
+        {[w, second?.weapon].map((x, i) => x && loads[i] > 0 && <p key={i} className="warn-text">{x.name} is too much for them to handle well: {loads[i]} harder.</p>)}
         <h3>Aiming</h3>
         <div className="targets">{['No', 'One maneuver', 'Two maneuvers'].map((l, i) => <button key={l} aria-pressed={aim === i} onClick={() => setAim(i)}>{l}</button>)}</div>
         {aim > held && <p className="muted small">Uses {aim - held === 1 ? 'a maneuver' : 'both maneuvers'} this turn.</p>}
@@ -221,6 +226,7 @@ function AttackDialog({ enc, spec, targets, near, isGM, player, email, onRolled,
         <div className="row wrap"><button className="primary roll-now" disabled={!target || !stats} onClick={go}>{target ? 'Roll attack' : 'Pick a target'}</button><button onClick={() => onPlain(aimDice(aim, spot), Math.max(0, aim - held))}>Roll without a target</button></div>
       </div> : <div className="attack" role="status">
         <span className="big-result"><strong className={result.succeeded ? 'ok-text' : 'bad-text'}>{result.succeeded ? 'Hit' : 'Miss'}</strong><Net r={result} /></span>
+        {luck !== 0 && <p className="muted small">Includes{edgeText(luck).replace(/[()]/g, '')}.</p>}
         {result.succeeded && sent === null && <>
           <label className="row">Damage <input type="number" min={0} max={500} value={damage} onChange={(e) => setDamage(+e.target.value)} /> {stun ? 'stun' : ''}{q.pierce > 0 && ` · ignores ${q.pierce} soak`}</label>
           {switched && q.canStun && <label className="toggle"><input type="checkbox" checked={stun} onChange={(e) => setStun(e.target.checked)} /> Set to stun</label>}
@@ -279,7 +285,7 @@ function Blast({ rating, hit, success, purse, onPay, near, target, isGM, make }:
 }
 
 // One person's turn in the fight: what they've used of it, and their stance.
-export function Turn({ kind, id, name, stance, spent, base, minion, run }: { kind: Person['kind']; id: string; name: string; stance?: Stance; spent?: Spent; base: { melee: number; ranged: number }; minion?: boolean; run: Run }) {
+export function Turn({ kind, id, name, stance, spent, base, minion, run }: { kind: Person['kind']; id: string; name: string; stance?: Stance; spent?: Spent; base: { melee: number; ranged: number; held?: number }; minion?: boolean; run: Run }) {
   const { enc } = useContext(EncounterContext)
   if (!enc) return null
   const foe = kind === 'npc' ? id : undefined

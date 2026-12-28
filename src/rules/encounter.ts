@@ -3,6 +3,7 @@ import { critRow, critTotal, type CritRow, type Injury, toInjury, untreated } fr
 import { dropMinion, hurt, type Npc, standing } from './npc'
 import { dicePool } from './dice'
 import type { Die, RollResult } from './roller'
+import { qualities } from './qualities'
 import { defenseNow } from './stance'
 
 // A fight between people. This record is what the whole table sees; enemies appear only once
@@ -76,16 +77,6 @@ export function bandsFor(w: Pick<Weapon, 'skill'>): Band[] {
 }
 export const difficulty = (skill: string, band: Band) => (isClose(skill) ? 2 : (RANGED[skill] ?? RANGED.RANGLT)[BANDS.indexOf(band)])
 
-const rank = (qualities: string, name: string) => { const m = new RegExp(`\\b${name}\\b\\s*(\\d+)?`, 'i').exec(qualities); return m ? +(m[1] ?? 1) : 0 }
-export function qualities(text: string) {
-  return {
-    pierce: rank(text, 'pierce') + rank(text, 'breach') * 10,
-    blast: /\bblast\s*[-–]/i.test(text) ? 0 : rank(text, 'blast'),
-    vicious: rank(text, 'vicious'), accurate: rank(text, 'accurate'), inaccurate: rank(text, 'inn?acc?urate'),
-    stunOnly: /\bstun damage\b/i.test(text), canStun: /\bstun setting\b/i.test(text), linked: rank(text, 'linked'), auto: /\bauto-?fire\b/i.test(text), autoOnly: /\bauto-?fire\s*\(only\)/i.test(text),
-  }
-}
-
 // Each upgrade turns a difficulty die into a challenge die; with none left, it adds one instead.
 export function upgradeDifficulty(purple: number, times: number): Die[] {
   let p = purple, r = 0
@@ -110,10 +101,10 @@ export function pairDice(chars: Record<CharKey, number>, rankIn: (skill: string)
   return [...Array<Die>(yellow).fill('y'), ...Array<Die>(green).fill('g')]
 }
 // The harder of the two checks, plus one if they share a skill or two if they don't.
-export function pairAgainst(first: Pick<Weapon, 'skill' | 'qualities'>, second: Pick<Weapon, 'skill' | 'qualities'>, band: Band, target: { melee: number; ranged: number; adversary: number }, harder = 0): Die[] {
-  const swap = difficulty(second.skill, band) > difficulty(first.skill, band)
+export function pairAgainst(first: Pick<Weapon, 'skill' | 'qualities'>, second: Pick<Weapon, 'skill' | 'qualities'>, band: Band, target: { melee: number; ranged: number; adversary: number }, harder = 0, loads = [0, 0]): Die[] {
+  const swap = difficulty(second.skill, band) + loads[1] > difficulty(first.skill, band) + loads[0]
   const main = swap ? second : first, other = qualities((swap ? first : second).qualities)
-  return [...against(main, band, target, harder + (first.skill === second.skill ? 1 : 2)), ...Array<Die>(other.inaccurate).fill('s'), ...Array<Die>(other.accurate).fill('b')]
+  return [...against(main, band, target, harder + loads[swap ? 1 : 0] + (first.skill === second.skill ? 1 : 2)), ...Array<Die>(other.inaccurate).fill('s'), ...Array<Die>(other.accurate).fill('b')]
 }
 
 // Paying for something extra from what the roll has left: advantage first, or else one triumph.

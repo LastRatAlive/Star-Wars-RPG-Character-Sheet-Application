@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CritRow } from './crits'
-import { against, oneHanded, pairAgainst, pairBands, pairDice, pay, bandsFor, condition, critTriggers, currentSlot, type Encounter, foeFrom, type Hit, hitNpc, hitPc, newEncounter, nextEncounterRound, pastRange, qualities, slots, takeBack, upgradeDifficulty, personFor, turnKey } from './encounter'
+import { against, oneHanded, pairAgainst, pairBands, pairDice, pay, bandsFor, condition, critTriggers, currentSlot, type Encounter, foeFrom, type Hit, hitNpc, hitPc, newEncounter, nextEncounterRound, pastRange, slots, takeBack, upgradeDifficulty, personFor, turnKey } from './encounter'
+import { burden, edge, edgeText, heldDefense, qualities } from './qualities'
 import { newNpc, type Npc, type NpcKind, standing } from './npc'
 import { tally } from './roller'
 
@@ -54,6 +55,20 @@ describe('building an attack', () => {
     expect([against(w('RANGHVY'), 'Medium', { ...none, adversary: 1 }, 1), pairAgainst(w('RANGLT'), w('RANGLT'), 'Short', none, 1)].map((d) => d.join(''))).toEqual(['pprss', 'pppss'])
     expect([pairBands(w('RANGLT'), w('MELEE')), pairBands(w('MELEE'), w('RANGLT')), pairBands(w('RANGLT'), w('RANGLT')).length]).toEqual([['Engaged'], ['Engaged'], 5])
     expect(['RANGLT', 'MELEE', 'RANGHVY', 'GUNN'].map(oneHanded)).toEqual([true, true, false, false])
+  })
+  it('is harder with a weapon too heavy or awkward for them', () => {
+    const chars = { BR: 2, AG: 3, INT: 1, CUN: 1, WIL: 1, PR: 1 }, none = { melee: 0, ranged: 0, adversary: 0 }
+    expect(['Cumbersome 4', 'Cumbersome 2', 'Unwieldy 4, Cumbersome 3', ''].map((q) => burden({ qualities: q }, chars))).toEqual([2, 0, 2, 0])
+    const a = { skill: 'RANGLT', qualities: '' }, b = { skill: 'MELEE', qualities: '' }
+    expect([pairAgainst(a, b, 'Engaged', none, 0, [0, 1]), pairAgainst(a, a, 'Short', none, 1, [2, 0])].map((d) => d.join(''))).toEqual(['ppppp', 'ppppp'])
+  })
+  it('reads the edge of a fine or shoddy weapon', () => {
+    expect(['Superior', 'Stun setting, Inferior 1', 'Pierce 1'].map(edge)).toEqual([1, -1, 0])
+    expect([edgeText(1), edgeText(-1), edgeText(0)]).toEqual([' (+1 advantage, Superior)', ' (+1 threat, Inferior)', ''])
+  })
+  it('counts only shields in hand', () => {
+    const shield = { qualities: 'Cumbersome 3, Defensive 2, Deflection 2' }
+    expect([heldDefense([shield]), heldDefense([{ ...shield, held: true }, { qualities: 'Defensive 1', held: true }])]).toEqual([{ melee: 0, ranged: 0 }, { melee: 3, ranged: 2 }])
   })
   it('uses the lower skill and the lower characteristic', () => {
     const chars = { BR: 4, AG: 2, INT: 1, CUN: 1, WIL: 1, PR: 1 }, ranks: Record<string, number> = { MELEE: 1, RANGLT: 3 }

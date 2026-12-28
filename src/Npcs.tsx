@@ -4,6 +4,7 @@ import { DicePool, type RollIt, useRoll } from './Rolls'
 import type { Die } from './rules/roller'
 import { Turn, useEncounter } from './Encounter'
 import { pairDice } from './rules/encounter'
+import { burden } from './rules/qualities'
 import { defenseNow, guardedNow } from './rules/stance'
 import { CHARACTERISTICS, type CharKey, type SkillInfo, type Weapon } from './rules/character'
 import { npcIsDroid, ranksIn, TALENTS } from './rules/medicine'
@@ -220,7 +221,7 @@ export function Statblock({ id, n, skills, rollIt, run, gm, brief }: {
       <table className="cards"><tbody>{n.weapons.map((w, i) => (
         <tr key={i}><td><b>{w.name}</b><small className="muted">{[skills[w.skill]?.name ?? 'No skill set', w.range, w.qualities].filter(Boolean).join(' · ')}</small></td>
           <td>{damage(w) ?? '–'} dmg</td><td>crit {w.crit ?? '–'}</td><td><DicePool dice={npcDice(n, w.skill, skills)} /></td>
-          <td className="act-cell"><button className="primary" disabled={!skills[w.skill]} onClick={() => attack({ me: { kind: 'npc', id }, stance: n.stance, who: name, weapon: w, dice: [...npcDice(n, w.skill, skills), ...guard], damage: damage(w), pair: { weapons: n.weapons.filter((_, j) => j !== i).map((x) => ({ weapon: x, damage: damage(x) })), dice: (a, b) => [...pairDice(now, (k) => npcRank(n, k), skills, a, b), ...guard] }, at: isGM && !n.player ? 'pc' : 'foe', hidden: secret })}>Attack</button></td></tr>
+          <td className="act-cell"><button className="primary" disabled={!skills[w.skill]} onClick={() => attack({ me: { kind: 'npc', id }, stance: n.stance, burden: (x) => burden(x, now), who: name, weapon: w, dice: [...npcDice(n, w.skill, skills), ...guard], damage: damage(w), pair: { weapons: n.weapons.filter((_, j) => j !== i).map((x) => ({ weapon: x, damage: damage(x) })), dice: (a, b) => [...pairDice(now, (k) => npcRank(n, k), skills, a, b), ...guard] }, at: isGM && !n.player ? 'pc' : 'foe', hidden: secret })}>Attack</button></td></tr>
       ))}</tbody></table>
       {brief && <Turn kind="npc" id={id} name={n.name} stance={n.stance} spent={n.spent} minion={n.kind === 'minion'} base={base} run={run} />}
       <h3>Skills</h3>

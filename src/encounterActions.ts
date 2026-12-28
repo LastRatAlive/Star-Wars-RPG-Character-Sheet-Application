@@ -10,6 +10,7 @@ import { derive, type Sheet, type SpecInfo, talentRanks } from './rules/characte
 import type { CritRow, Injury } from './rules/crits'
 import { type Change, type Encounter, foeFrom, type Foe, type Hit, hitNpc, hitPc, newEncounter, nextEncounterRound, type Score, takeBack } from './rules/encounter'
 import { hurt, type Npc } from './rules/npc'
+import { heldDefense } from './rules/qualities'
 import type { Stance } from './rules/stance'
 import { afterUse, loseAim, spentNow, type Use, useTurn } from './rules/turn'
 import { loadSpec } from './useCharacters'
@@ -92,7 +93,7 @@ export async function pcStats(sheet: Sheet) {
   const keys = sheet.specs.map((s) => s.key)
   const specs: Record<string, SpecInfo> = Object.fromEntries(await Promise.all(keys.map(async (k) => [k, await loadSpec(k)])))
   const d = derive(sheet, specs)
-  return { soak: d.soak.value, melee: d.meleeDefense.value, ranged: d.rangedDefense.value, stance: sheet.stance, adversary: 0, durable: durable(sheet, specs) }
+  return { soak: d.soak.value, melee: d.meleeDefense.value, ranged: d.rangedDefense.value, held: heldDefense(sheet.weapons).ranged, stance: sheet.stance, adversary: 0, durable: durable(sheet, specs) }
 }
 export const durable = (sheet: Sheet, specs: Record<string, SpecInfo>) => talentRanks(sheet, specs).find((t) => t.cell.name === 'Durable')?.ranks ?? 0
 export const pcStatsById = async (id: string) => pcStats((await getDoc(doc(db, at(`sheets/${id}`)))).data() as Sheet)

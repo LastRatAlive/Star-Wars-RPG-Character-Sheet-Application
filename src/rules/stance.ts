@@ -17,9 +17,10 @@ export function guardedNow(s: Stance | undefined, e: Fight | null, name: string,
 }
 
 // Defense from different places doesn't add up: the best counts, so cover replaces a lower
-// ranged defense. Guarded stance is the exception, as it raises melee defense by one.
-export function defenseNow(base: { melee: number; ranged: number }, s: Stance | undefined, e: Fight | null, name: string, foe?: string) {
-  return { melee: base.melee + (guardedNow(s, e, name, foe) ? 1 : 0), ranged: Math.max(base.ranged, coverNow(s, e)) }
+// ranged defense. Guarded stance and a shield in hand are exceptions, as they add to it.
+// `held` is the part of ranged defense that comes from a shield.
+export function defenseNow(base: { melee: number; ranged: number; held?: number }, s: Stance | undefined, e: Fight | null, name: string, foe?: string) {
+  return { melee: base.melee + (guardedNow(s, e, name, foe) ? 1 : 0), ranged: Math.max(base.ranged - (base.held ?? 0), coverNow(s, e)) + (base.held ?? 0) }
 }
 
 // Aiming before an attack: extra dice, for one maneuver or two in a row. Aiming at something in
