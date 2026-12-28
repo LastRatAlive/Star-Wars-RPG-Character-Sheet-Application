@@ -3,6 +3,7 @@ import type { Effects } from './effects'
 import type { Spent } from './turn'
 import { heldDefense } from './qualities'
 import { charsNow, type Injury } from './crits'
+import { addPower, type OwnedPower, type PowerInfo, powerPrice } from './forcePower'
 import { type OwnedSignature, type SignatureInfo, signaturePrice, upgradePrice } from './signature'
 import type { Drive } from './drives'
 import type { Care } from './medicine'
@@ -45,6 +46,7 @@ export type Request =
   | { id: string; kind: 'spec'; spec: string }
   | { id: string; kind: 'signature'; ability: string; spec: string } // spec: the tree it attaches to
   | { id: string; kind: 'upgrade'; ability: string; cell: number }
+  | { id: string; kind: 'power'; power: string; cell: number } // cell 0: the Force power itself
 
 export interface Sheet {
   owner: string // the player's email; '' until the GM assigns one
@@ -60,6 +62,7 @@ export interface Sheet {
   career: string
   specs: { key: string; bought: number[] }[]
   signatures?: OwnedSignature[]
+  powers?: OwnedPower[] // Force powers
   extraCareerSkills: string[] // from talents such as Well Read
   skills: Record<string, number>
   wounds: number
@@ -90,6 +93,7 @@ export interface GameData {
   careers: Record<string, CareerInfo>
   specs: Record<string, SpecInfo> // the trees loaded so far
   signatures?: Record<string, SignatureInfo>
+  powers?: Record<string, PowerInfo>
 }
 
 export interface Derived { value: number; parts: { label: string; amount: number }[] }
@@ -217,6 +221,7 @@ export function requestPrice(sheet: Sheet, r: Request, data: GameData): Price {
   if (r.kind === 'spec') return data.specs[r.spec] ? specPrice(sheet, r.spec, data.specs[r.spec].universal, data) : no('Unknown specialization')
   if (r.kind === 'signature') return signaturePrice(sheet, r.ability, r.spec, data)
   if (r.kind === 'upgrade') return upgradePrice(sheet, r.ability, r.cell, data)
+  if (r.kind === 'power') return powerPrice(sheet, r.power, r.cell, data)
   const price = talentPrice(sheet, r.spec, r.cell, data)
   if (price.ok && data.specs[r.spec].cells[r.cell].key === DEDICATION) {
     if (!r.char) return no('Choose a characteristic to raise')
@@ -233,6 +238,7 @@ export function applyRequest(sheet: Sheet, r: Request, data: GameData): { sheet:
   const next: Sheet = { ...sheet, xpAvailable: sheet.xpAvailable - price.cost, requests: sheet.requests.filter((x) => x.id !== r.id) }
   if (r.kind === 'skill') next.skills = { ...sheet.skills, [r.skill]: (sheet.skills[r.skill] ?? 0) + 1 }
   if (r.kind === 'spec') next.specs = [...sheet.specs, { key: r.spec, bought: [] }]
+  if (r.kind === 'power') next.powers = addPower(sheet.powers, r.power, r.cell)
   if (r.kind === 'signature') next.signatures = [...(sheet.signatures ?? []), { key: r.ability, spec: r.spec, bought: [] }]
   if (r.kind === 'upgrade') next.signatures = (sheet.signatures ?? []).map((s) => (s.key === r.ability ? { ...s, bought: [...s.bought, r.cell].sort((a, b) => a - b) } : s))
   if (r.kind === 'talent') {

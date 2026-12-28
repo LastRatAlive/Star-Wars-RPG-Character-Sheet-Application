@@ -28,6 +28,7 @@ import { Fold } from './Fold'
 import { NotesPage, PlayerNotes } from './Notes'
 import { SheetObligation } from './Obligation'
 import { TalentTree } from './TalentTree'
+import { ForcePowers, PowerNotes } from './ForcePowers'
 import { OwnedSignature, SignatureBrowser } from './Signatures'
 import { TreeBrowser } from './TreeBrowser'
 import { BLANK_WEAPON, WeaponForm } from './WeaponForm'
@@ -190,6 +191,7 @@ function requestLabel(r: Request, data: GameData, index: SpecIndex) {
   if (r.kind === 'spec') return `${index[r.spec]?.name ?? r.spec} specialization`
   if (r.kind === 'signature') return `${data.signatures?.[r.ability]?.name ?? 'a signature ability'}, attached to ${index[r.spec]?.name ?? r.spec}`
   if (r.kind === 'upgrade') return `${data.signatures?.[r.ability]?.cells[r.cell]?.name ?? 'an upgrade'} (${data.signatures?.[r.ability]?.name ?? 'signature ability'})`
+  if (r.kind === 'power') { const p = data.powers?.[r.power]; return r.cell === 0 ? `${p?.name ?? 'a'} Force power` : `${p?.cells[r.cell]?.name ?? 'an upgrade'} (${p?.name ?? 'Force power'})` }
   const cell = data.specs[r.spec]?.cells[r.cell]
   return `${cell?.name ?? 'a talent'} (${index[r.spec]?.name ?? r.spec})${r.char ? `, raising ${CHARACTERISTICS[r.char]}` : ''}`
 }
@@ -289,6 +291,7 @@ function Actions({ id, name, species, sheet, data, run }: { id: string; name: st
       {(sheet.signatures ?? []).length > 0 && <h3>Signature abilities</h3>}
       {(sheet.signatures ?? []).map((s) => { const info = data.signatures?.[s.key]; return info && <div key={s.key} className="talent-line"><p><b>{info.name}</b> {info.short}</p>
         {s.bought.length > 0 && <ul>{s.bought.map((i) => <li key={i}><b>{info.cells[i].name}</b> {info.cells[i].text}</li>)}</ul>}</div> })}
+      <PowerNotes sheet={sheet} data={data} />
       {active.length > 0 && <h3>Active talents</h3>}
       {active.map(({ cell, ranks }) => <p key={cell.key} className="talent-line"><b>{cell.name}{ranks > 1 && ` ${ranks}`}</b> <em className="muted">{cell.type}</em> {cell.text}</p>)}
       <Injuries who={name} list={sheet.crits} durable={talentRanks(sheet, data.specs).find((t) => t.cell.name === 'Durable')?.ranks} run={run} onChange={(fn, strain) => act.changeInjuries(id, fn, strain)} />
@@ -337,6 +340,7 @@ function Talents({ id, sheet, data, index, locked, run }: { locked: boolean; id:
         )
       })}
       <SignatureBrowser sheet={sheet} after={after} data={data} locked={locked} onAsk={askSignature} />
+      <ForcePowers sheet={sheet} after={after} data={data} locked={locked} onAsk={(r) => run(act.addRequest(id, { ...r, id: newId() }))} />
       <h3>Browse specializations</h3>
       <TreeBrowser index={index} data={data} career={sheet.career} summary={summary} action={askSpec} />
     </>

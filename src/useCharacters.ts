@@ -9,6 +9,7 @@ import type { CareerInfo, GameData, Sheet, SkillInfo, SpecInfo } from './rules/c
 import type { CreationInfo, Draft, SpeciesInfo } from './rules/creation'
 import type { DriveKind } from './rules/drives'
 import type { Note } from './rules/notes'
+import type { PowerInfo } from './rules/forcePower'
 import type { SignatureInfo } from './rules/signature'
 import type { Npc, NpcTemplate } from './rules/npc'
 
@@ -39,7 +40,9 @@ function load<T>(id: string): Promise<T> {
 }
 
 // A campaign that hasn't loaded these yet simply has none.
-const loadSignatures = () => load<{ list: Record<string, SignatureInfo> }>('signatures').then((d) => d.list, (e) => { if (/is missing/.test(e.message)) return {}; throw e })
+const optional = <T,>(id: string) => load<{ list: Record<string, T> }>(id).then((d) => d.list, (e): Record<string, T> => { if (/is missing/.test(e.message)) return {}; throw e })
+const loadSignatures = () => optional<SignatureInfo>('signatures')
+const loadPowers = () => optional<PowerInfo>('powers')
 
 export const loadCrits = () => load<CritTables>('crits').catch((e) => { if (/is missing/.test(e.message)) return null; throw e })
 
@@ -59,10 +62,10 @@ export function useGameData(sheet: Sheet | undefined) {
     let live = true
     const keys = need ? need.split(' ') : []
     Promise.all([
-      load<{ list: Record<string, SkillInfo> }>('skills'), load<{ list: Record<string, CareerInfo> }>('careers'), load<{ list: SpecIndex }>('specs'), loadSignatures(),
+      load<{ list: Record<string, SkillInfo> }>('skills'), load<{ list: Record<string, CareerInfo> }>('careers'), load<{ list: SpecIndex }>('specs'), loadSignatures(), loadPowers(),
       Promise.all(keys.map(loadSpec)),
-    ]).then(([skills, careers, specs, signatures, trees]) => {
-      if (live) setState({ data: { skills: skills.list, careers: careers.list, signatures, specs: Object.fromEntries(keys.map((k, i) => [k, trees[i]])) }, index: specs.list })
+    ]).then(([skills, careers, specs, signatures, powers, trees]) => {
+      if (live) setState({ data: { skills: skills.list, careers: careers.list, signatures, powers, specs: Object.fromEntries(keys.map((k, i) => [k, trees[i]])) }, index: specs.list })
     }).catch((e) => live && setError(e.message))
     return () => { live = false }
   }, [need, ready])

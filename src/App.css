@@ -293,7 +293,7 @@ html:has(.sheet-up[open]) { overflow: hidden; }
 .about-note { margin-top: 0.6rem; } .about-note textarea { width: 100%; }
 .app > .notes-page { padding: 1rem; } .app.phone > .notes-page { padding: 0.7rem; } .notes-page h2 { align-items: center; }
 .node.read { color: var(--text); border: 1px solid var(--line); border-radius: 4px; } .app:not(.phone) .sheet-up.wide { width: min(60rem, 94vw); }
-.node.signature { grid-column: 1 / -1; } .node.read.bought { border-color: var(--ok); } .to-top { position: absolute; bottom: 100%; left: 50%; height: 19px; width: 2px; background: var(--muted); }
+.node.signature { grid-column: 1 / -1; } .node.read.bought { border-color: var(--ok); } .to-below { position: absolute; top: 100%; height: 19px; width: 2px; background: var(--muted); } .to-top { position: absolute; bottom: 100%; left: 50%; height: 19px; width: 2px; background: var(--muted); }
 .app.phone .signature > span { position: sticky; left: 0.6rem; width: calc(100vw - 5.5rem); }
 
 .injury { display: flex; gap: 0.75rem; align-items: flex-start; justify-content: space-between; padding: 0.4rem 0; border-bottom: 1px solid var(--line); } .injury p { margin: 0.15rem 0; font-size: 0.88rem; } .injury button { flex: none; }
