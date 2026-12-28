@@ -3,13 +3,14 @@ import { critRow, critTotal, type CritRow, type Injury, toInjury, untreated } fr
 import { dropMinion, hurt, type Npc, standing } from './npc'
 import { dicePool } from './dice'
 import type { Die, RollResult } from './roller'
-import { qualities } from './qualities'
+import { EFFECTS, type EffectKind, effectsNow, type On } from './effects'
+import { qualities, type Triggered } from './qualities'
 import { defenseNow } from './stance'
 
 // A fight between people. This record is what the whole table sees; enemies appear only once
 // the GM reveals them, and only by name, rough condition and the dice they add to attacks.
 export interface Score { s: number; a: number } // net successes and advantage on the initiative roll
-export interface Foe { name: string; state: string; down: boolean; melee: number; ranged: number; adversary: number; init?: Score }
+export interface Foe { name: string; state: string; down: boolean; melee: number; ranged: number; adversary: number; prone?: boolean; init?: Score }
 export interface Encounter {
   id: string
   round: number
@@ -57,7 +58,8 @@ export const adversaryRank = (n: Pick<Npc, 'talents'>) => Math.max(0, ...n.talen
 // Cover and guarded stance show once the fight they're in is given.
 export function foeFrom(n: Npc, was?: Foe, e: Encounter | null = null, id?: string): Foe {
   const d = defenseNow({ melee: n.meleeDefense, ranged: n.rangedDefense }, n.stance, e, n.name, id)
-  return { name: was?.name || n.name, state: condition(n), down: !standing(n), melee: d.melee, ranged: d.ranged, adversary: adversaryRank(n), ...(was?.init && { init: was.init }) }
+  const up = standing(n) > 0, on = up ? effectsNow(n.effects, e, n.name, id) : {}
+  return { name: was?.name || n.name, state: [condition(n), ...EFFECTS.filter((k) => on[k])].join(', '), down: !up, melee: d.melee, ranged: d.ranged, adversary: adversaryRank(n), ...(on.prone && { prone: true }), ...(was?.init && { init: was.init }) }
 }
 
 // Attacks.
@@ -83,10 +85,12 @@ export function upgradeDifficulty(purple: number, times: number): Die[] {
   for (let i = 0; i < times; i++) { if (p > 0) { p--; r++ } else p++ }
   return [...Array<Die>(p).fill('p'), ...Array<Die>(r).fill('r')]
 }
-export function against(w: Pick<Weapon, 'skill' | 'qualities'>, band: Band, target: { melee: number; ranged: number; adversary: number }, harder = 0): Die[] {
+// Someone prone is easier to hit up close and harder to hit from range.
+export interface Defender { melee: number; ranged: number; adversary: number; prone?: boolean }
+export function against(w: Pick<Weapon, 'skill' | 'qualities'>, band: Band, target: Defender, harder = 0): Die[] {
   const q = qualities(w.qualities)
   return [...upgradeDifficulty(difficulty(w.skill, band) + harder, target.adversary),
-    ...Array<Die>((isClose(w.skill) ? target.melee : target.ranged) + q.inaccurate).fill('s'), ...Array<Die>(q.accurate).fill('b')]
+    ...Array<Die>((isClose(w.skill) ? target.melee : target.ranged) + q.inaccurate).fill('s'), ...Array<Die>(q.accurate).fill('b'), ...(target.prone ? [isClose(w.skill) ? 'b' as const : 's' as const] : [])]
 }
 
 // Two weapons at once, one in each hand. The skills these use are the ones a one-handed weapon
@@ -101,7 +105,7 @@ export function pairDice(chars: Record<CharKey, number>, rankIn: (skill: string)
   return [...Array<Die>(yellow).fill('y'), ...Array<Die>(green).fill('g')]
 }
 // The harder of the two checks, plus one if they share a skill or two if they don't.
-export function pairAgainst(first: Pick<Weapon, 'skill' | 'qualities'>, second: Pick<Weapon, 'skill' | 'qualities'>, band: Band, target: { melee: number; ranged: number; adversary: number }, harder = 0, loads = [0, 0]): Die[] {
+export function pairAgainst(first: Pick<Weapon, 'skill' | 'qualities'>, second: Pick<Weapon, 'skill' | 'qualities'>, band: Band, target: Defender, harder = 0, loads = [0, 0]): Die[] {
   const swap = difficulty(second.skill, band) + loads[1] > difficulty(first.skill, band) + loads[0]
   const main = swap ? second : first, other = qualities((swap ? first : second).qualities)
   return [...against(main, band, target, harder + loads[swap ? 1 : 0] + (first.skill === second.skill ? 1 : 2)), ...Array<Die>(other.inaccurate).fill('s'), ...Array<Die>(other.accurate).fill('b')]
@@ -126,9 +130,10 @@ export interface Hit {
   kind: 'foe' | 'pc'; target: string
   damage: number; pierce: number; stun: boolean
   crit: { roll: number; bonus: number } | null
+  effect?: { kind: Triggered; n: number } // a triggered quality instead of a hit. For Burn, damage is what each turn deals
 }
 // What a hit changed, so that exactly that can be taken back.
-export interface Change { wounds: number; strain: number; injury: Injury | null }
+export interface Change { wounds: number; strain: number; injury: Injury | null; effect?: { kind: EffectKind; was: On | null } }
 export interface Outcome { change: Change; dealt: number; text: string }
 
 export const pastSoak = (h: Pick<Hit, 'damage' | 'pierce'>, soak: number) => Math.max(0, h.damage - Math.max(0, soak - h.pierce))

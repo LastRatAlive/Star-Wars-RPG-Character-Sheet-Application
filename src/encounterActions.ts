@@ -10,6 +10,7 @@ import { derive, type Sheet, type SpecInfo, talentRanks } from './rules/characte
 import type { CritRow, Injury } from './rules/crits'
 import { type Change, type Encounter, foeFrom, type Foe, type Hit, hitNpc, hitPc, newEncounter, nextEncounterRound, type Score, takeBack } from './rules/encounter'
 import { hurt, type Npc } from './rules/npc'
+import { addEffect, type EffectKind, effectsNow, setEffect } from './rules/effects'
 import { heldDefense } from './rules/qualities'
 import type { Stance } from './rules/stance'
 import { afterUse, loseAim, spentNow, type Use, useTurn } from './rules/turn'
@@ -52,7 +53,14 @@ export async function placeFoe(id: string, n: Npc, where: 'shown' | 'hidden' | '
     else tx.update(stateRef(), new FieldPath('foes', id), deleteField(), new FieldPath('foeTurns', id), deleteField())
   })
 }
-export const setFoe = (id: string, foe: Foe) => updateDoc(stateRef(), new FieldPath('foes', id), foe)
+// Only what comes from their statblock, so a new name or initiative saved at the same moment is
+// kept, and nobody just taken out of the fight comes back.
+export const setFoe = (id: string, f: Foe) => runTransaction(db, async (tx) => {
+  const now = ((await tx.get(stateRef())).data() as Encounter | undefined)?.foes[id]
+  if (!now) return
+  const { prone: _, ...rest } = now
+  tx.update(stateRef(), new FieldPath('foes', id), { ...rest, state: f.state, down: f.down, melee: f.melee, ranged: f.ranged, adversary: f.adversary, ...(f.prone && { prone: true }) })
+})
 export const dropFoe = (id: string) => updateDoc(stateRef(), new FieldPath('foes', id), deleteField())
 export const renameFoe = (id: string, name: string) => updateDoc(stateRef(), new FieldPath('foes', id, 'name'), name)
 export const foeInitiative = (id: string, score: Score) => updateDoc(stateRef(), new FieldPath('foes', id, 'init'), score)
@@ -74,7 +82,7 @@ export const nextRound = (from: number) => runTransaction(db, async (tx) => {
 })
 
 // Uses part of someone's turn, with whatever change of stance comes with it.
-export interface Move extends Use { stance?: Pick<Stance, 'cover' | 'guard' | 'aim'>; aim?: number }
+export interface Move extends Use { stance?: Pick<Stance, 'cover' | 'guard' | 'aim'>; aim?: number; clear?: EffectKind }
 export const takeTurn = (kind: 'character' | 'npc', id: string, e: Pick<Encounter, 'id' | 'round'>, m: Move) => runTransaction(db, async (tx) => {
   const ref = doc(db, at(`${kind === 'npc' ? 'npcs' : 'sheets'}/${id}`)), data = (await tx.get(ref)).data() as Sheet | Npc
   const npc = kind === 'npc' ? data as Npc : null
@@ -83,7 +91,7 @@ export const takeTurn = (kind: 'character' | 'npc', id: string, e: Pick<Encounte
   const { cover, guard, aim } = { ...afterUse(was, m, m.aim), ...m.stance }
   const stance: Stance = { fight: e.id, ...(cover && { cover }), ...(guard !== undefined && { guard }), ...(aim && { aim }) }
   const n = npc && strain ? hurt(npc, 0, strain) : null
-  tx.update(ref, { spent, stance, ...(n ? { taken: n.taken, strainTaken: n.strainTaken } : !npc && strain ? { strain: Math.max(0, (data as Sheet).strain + strain) } : {}) })
+  tx.update(ref, { spent, stance, ...(m.clear && data.effects && { effects: setEffect(data.effects, m.clear, null) }), ...(n ? { taken: n.taken, strainTaken: n.strainTaken } : !npc && strain ? { strain: Math.max(0, (data as Sheet).strain + strain) } : {}) })
 })
 
 export const sendHit = (h: Hit) => addDoc(collection(db, at('combatHits')), { ...h, at: serverTimestamp() }).then((r) => r.id)
@@ -93,7 +101,7 @@ export async function pcStats(sheet: Sheet) {
   const keys = sheet.specs.map((s) => s.key)
   const specs: Record<string, SpecInfo> = Object.fromEntries(await Promise.all(keys.map(async (k) => [k, await loadSpec(k)])))
   const d = derive(sheet, specs)
-  return { soak: d.soak.value, melee: d.meleeDefense.value, ranged: d.rangedDefense.value, held: heldDefense(sheet.weapons).ranged, stance: sheet.stance, adversary: 0, durable: durable(sheet, specs) }
+  return { soak: d.soak.value, melee: d.meleeDefense.value, ranged: d.rangedDefense.value, held: heldDefense(sheet.weapons).ranged, stance: sheet.stance, effects: sheet.effects, adversary: 0, durable: durable(sheet, specs) }
 }
 export const durable = (sheet: Sheet, specs: Record<string, SpecInfo>) => talentRanks(sheet, specs).find((t) => t.cell.name === 'Durable')?.ranks ?? 0
 export const pcStatsById = async (id: string) => pcStats((await getDoc(doc(db, at(`sheets/${id}`)))).data() as Sheet)
@@ -118,6 +126,25 @@ export async function applyHit(id: string, rows: CritRow[] | null) {
     const report = (what: string) => tx.set(doc(db, at(`rolls/${id}`)), { at: serverTimestamp(), by: h.by, player: h.player, who: h.attacker, what, faces: [], damage: null })
     tx.delete(hitRef)
     if (e?.id !== h.encounter || !target.exists() || (h.kind === 'foe' && !foe)) { report('That target is no longer in the fight.'); return }
+    const landed = (what: string, change: Change) => {
+      report(what)
+      tx.set(doc(db, at(`gm/hits/list/${id}`)), { at: serverTimestamp(), kind: h.kind, target: h.target, text: `${h.attacker} ${what}`, change })
+    }
+    if (h.effect) {
+      const { kind, n } = h.effect, npc = h.kind === 'foe' ? target.data() as Npc : null, sheet = npc ? null : target.data() as Sheet
+      const who = foe?.name ?? bio?.get('name'), using = h.weapon && ` with ${h.weapon}`, none: Change = { wounds: 0, strain: 0, injury: null }
+      if (kind === 'sunder') { landed(`sunders an item ${who} is holding${using}. It's damaged one step.`, none); return }
+      if (kind === 'stun') {
+        const now = npc && hurt(npc, 0, n)
+        tx.update(ref, now ? { taken: now.taken, strainTaken: now.strainTaken } : { strain: sheet!.strain + n })
+        landed(`stuns ${who}${using} for ${n} strain.`, now ? { ...none, wounds: now.taken - npc!.taken, strain: now.strainTaken - npc!.strainTaken } : { ...none, strain: n })
+        return
+      }
+      const name = npc?.name ?? who, foeId = npc ? h.target : undefined, had = (npc ?? sheet!).effects
+      tx.update(ref, { effects: addEffect(had, e, name, foeId, kind, n, { damage: h.damage, pierce: h.pierce }) })
+      landed(`leaves ${who} ${kind}${kind === 'prone' ? '' : ` for ${n} round${n === 1 ? '' : 's'}`}${using}.`, { ...none, effect: { kind, was: effectsNow(had, e, name, foeId)[kind] ?? null } })
+      return
+    }
     let text: string, change: Change
     if (h.kind === 'foe') {
       const o = hitNpc(target.data() as Npc, h, rows)
@@ -128,11 +155,20 @@ export async function applyHit(id: string, rows: CritRow[] | null) {
       tx.update(ref, { ...o.body, ...shaken(s.stance, o.dealt) });
       ({ text, change } = o)
     }
-    const what = `hits ${foe?.name ?? bio?.get('name')}${h.weapon && ` with ${h.weapon}`}.${text}`
-    report(what)
-    tx.set(doc(db, at(`gm/hits/list/${id}`)), { at: serverTimestamp(), kind: h.kind, target: h.target, text: `${h.attacker} ${what}`, change })
+    landed(`hits ${foe?.name ?? bio?.get('name')}${h.weapon && ` with ${h.weapon}`}.${text}`, change)
   })
 }
+
+// Someone on fire takes the damage again as their turn starts. It goes in as an ordinary hit, so
+// soak and Undo work the same. Marking the round keeps it to once a turn.
+export const burn = (kind: 'character' | 'npc', id: string, name: string, e: Encounter, by: string, player: string) => runTransaction(db, async (tx) => {
+  const ref = doc(db, at(`${kind === 'npc' ? 'npcs' : 'sheets'}/${id}`)), data = (await tx.get(ref)).data() as Sheet | Npc | undefined
+  const on = effectsNow(data?.effects, e, kind === 'npc' ? (data as Npc).name : name, kind === 'npc' ? id : undefined).burning
+  if (!on || on.burnt === e.round) return
+  tx.update(ref, { effects: setEffect(data!.effects!, 'burning', { ...on, burnt: e.round }) })
+  const h: Hit = { encounter: e.id, by, player, attacker: 'Burn damage', weapon: '', kind: kind === 'npc' ? 'foe' : 'pc', target: id, damage: on.damage ?? 0, pierce: on.pierce ?? 0, stun: false, crit: null }
+  tx.set(doc(collection(db, at('combatHits'))), { ...h, at: serverTimestamp() })
+})
 
 // Takes back exactly what one hit did, and leaves anything that happened since.
 export const undoHit = (id: string) => runTransaction(db, async (tx) => {
@@ -142,12 +178,13 @@ export const undoHit = (id: string) => runTransaction(db, async (tx) => {
   const ref = doc(db, at(`${h.kind === 'foe' ? 'npcs' : 'sheets'}/${h.target}`))
   const target = await tx.get(ref), said = await tx.get(feed)
   if (target.exists()) {
+    const had = (target.data() as Npc | Sheet).effects, fx = h.change.effect && had ? { effects: setEffect(had, h.change.effect.kind, h.change.effect.was) } : {}
     if (h.kind === 'foe') {
       const n = target.data() as Npc, b = takeBack({ wounds: n.taken, strain: n.strainTaken, crits: (n.crits ?? []) as Injury[] }, h.change)
-      tx.update(ref, { taken: b.wounds, strainTaken: b.strain, crits: b.crits })
+      tx.update(ref, { taken: b.wounds, strainTaken: b.strain, crits: b.crits, ...fx })
     } else {
       const s = target.data() as Sheet
-      tx.update(ref, { ...takeBack(s, h.change) })
+      tx.update(ref, { ...takeBack(s, h.change), ...fx })
     }
   }
   if (said.exists()) tx.set(feed, { ...said.data(), what: `${said.get('what')} (undone)` })

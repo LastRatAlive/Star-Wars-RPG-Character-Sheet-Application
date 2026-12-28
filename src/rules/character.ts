@@ -1,4 +1,5 @@
 import type { Stance } from './stance'
+import type { Effects } from './effects'
 import type { Spent } from './turn'
 import { heldDefense } from './qualities'
 import { charsNow, type Injury } from './crits'
@@ -68,6 +69,7 @@ export interface Sheet {
   gear: Gear[]
   care?: Care // treatment so far; only the GM's app writes it
   stance?: Stance // cover and guarded stance in the current fight
+  effects?: Effects // what hits in the current fight did to them
   spent?: Spent // what they've used of their turn
   recovered?: number // the scene they last caught their breath after
   adjustments: Adjustment[]

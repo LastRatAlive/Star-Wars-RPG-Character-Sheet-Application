@@ -1,4 +1,5 @@
 import type { CharKey, Weapon } from './character'
+import type { EffectKind } from './effects'
 
 // What a weapon's qualities do, read from its text.
 const rank = (text: string, name: string) => { const m = new RegExp(`\\b${name}\\b\\s*(\\d+)?`, 'i').exec(text); return m ? +(m[1] ?? 1) : 0 }
@@ -27,4 +28,22 @@ export const edgeText = (n: number) => (n ? ` (${n > 0 ? `+${n} advantage, Super
 export function heldDefense(weapons: Pick<Weapon, 'qualities' | 'held'>[] = []) {
   const all = weapons.filter((w) => w.held).map((w) => qualities(w.qualities))
   return { melee: all.reduce((n, q) => n + q.defensive, 0), ranged: all.reduce((n, q) => n + q.deflection, 0) }
+}
+
+// Qualities that go off after a hit, for advantage. `n` is rounds, or strain for Stun. Stun needs
+// its number, which tells it apart from a stun setting and stun damage.
+export type Triggered = EffectKind | 'stun' | 'sunder'
+export interface Trigger { label: string; kind: Triggered; n: number; cost: number; does: string }
+export function triggers(text: string): Trigger[] {
+  const rounds = (n: number) => `${n} round${n === 1 ? '' : 's'}`
+  const list: [string, Triggered, number, number, (n: number) => string][] = [
+    ['Burn', 'burning', rank(text, 'burn'), 2, (n) => `the weapon's damage again at the start of their turn, for ${rounds(n)}`],
+    ['Concussive', 'staggered', rank(text, 'concussive'), 2, (n) => `staggered, so no actions, for ${rounds(n)}`],
+    ['Disorient', 'disoriented', rank(text, 'disorient'), 2, (n) => `a setback on their checks for ${rounds(n)}`],
+    ['Ensnare', 'immobilized', rank(text, 'ensnare'), 2, (n) => `immobilized, so no maneuvers, for ${rounds(n)}`],
+    ['Knockdown', 'prone', rank(text, 'knockdown') && 1, 2, () => 'knocked prone'],
+    ['Stun', 'stun', +(/\bstun\s+(\d+)/i.exec(text)?.[1] ?? 0), 2, (n) => `${n} strain, whatever their soak`],
+    ['Sunder', 'sunder', rank(text, 'sunder') && 1, 1, () => 'damages one item they have in hand by a step'],
+  ]
+  return list.filter(([, , n]) => n > 0).map(([name, kind, n, cost, does]) => ({ label: kind === 'prone' || kind === 'sunder' ? name : `${name} ${n}`, kind, n, cost, does: does(n) }))
 }
