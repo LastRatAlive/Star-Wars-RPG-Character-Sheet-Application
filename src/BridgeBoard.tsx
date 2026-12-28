@@ -67,7 +67,7 @@ export function BridgeBoard({ ship, departments, crew, craft, isGM }: {
   const hullLeft = hullMax - ship.hullTrauma
   const arcs: Arc[] = ['fore', 'port', 'starboard', 'aft']
 
-  const others = Object.values(craft).filter((c) => !hasStats(c)).sort((a, b) => a.name.localeCompare(b.name))
+  const others = Object.entries(craft).filter(([, c]) => !hasStats(c)).sort(([, a], [, b]) => a.name.localeCompare(b.name))
   return (
     <div className="board">
       <section className="panel vitals">
@@ -171,7 +171,7 @@ export function BridgeBoard({ ship, departments, crew, craft, isGM }: {
           ))}
         </div>
         {others.length > 0 && <><h3>Other ships</h3>
-          {others.map((c) => <div key={c.name} className="row item"><span>{c.name}<small className="muted">{c.type} · {c.pilot}</small></span><small>{c.notes || 'No stats yet'}</small></div>)}</>}
+          {others.map(([id, c]) => <div key={id} className="row item"><span className="with-face">{(isGM || c.art) && <Portrait name={c.name} art={c.art} onChange={isGM ? (art) => act.setCraftArt(id, art) : undefined} note="Everyone in the campaign can see it." />}<span>{c.name}<small className="muted">{c.type} · {c.pilot}</small></span></span><small>{c.notes || 'No stats yet'}</small></div>)}</>}
       </section>
       <section className="panel teams">
         <h2>Departments {ship.combat.active && <span className="round">Round {ship.combat.round}</span>}</h2>
