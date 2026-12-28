@@ -3,7 +3,7 @@ import type { Destiny } from './actions'
 import { at } from './campaign'
 import { db } from './firebase'
 import type { Sheet } from './rules/character'
-import { commit } from './rules/forcePower'
+import { commit, type OwnedPower } from './rules/forcePower'
 import { hurt, type Npc } from './rules/npc'
 import { changeSampleSheet, SAMPLE } from './sample'
 
@@ -28,12 +28,20 @@ export const giveIn = (who: ForceUser, n: number, dark: boolean, side: 'light' |
   })
 }
 
-export const commitDice = (id: string, name: string, by: number, rating: number): Promise<unknown> => {
-  const change = (s: Sheet): Partial<Sheet> => ({ committed: commit(s.committed, name, by, rating) })
+export const commitDice = ({ kind, id }: ForceUser, name: string, by: number, rating: number): Promise<unknown> => {
+  const change = (s: Pick<Sheet, 'committed'>) => ({ committed: commit(s.committed, name, by, rating) })
   if (id === SAMPLE) return changeSampleSheet(change)
-  const ref = doc(db, at(`sheets/${id}`))
+  const ref = doc(db, at(`${kind === 'npc' ? 'npcs' : 'sheets'}/${id}`))
   return runTransaction(db, async (tx) => { tx.update(ref, change((await tx.get(ref)).data() as Sheet)) })
 }
+// Harm and Unleash cost a Conflict each, and Harm can feed strain back to the user.
+export const aftermath = ({ kind, id }: ForceUser, conflict: number, strain: number) => runTransaction(db, async (tx) => {
+  const ref = doc(db, at(`${kind === 'npc' ? 'npcs' : 'sheets'}/${id}`)), data = (await tx.get(ref)).data() as Sheet | Npc
+  if (kind === 'npc') { const n = data as Npc; if (strain && n.kind === 'nemesis') tx.update(ref, { strainTaken: Math.max(0, n.strainTaken - strain) }); return }
+  const s = data as Sheet
+  tx.update(ref, { strain: Math.max(0, s.strain - strain), ...(s.morality && { conflict: (s.conflict ?? 0) + conflict }) })
+})
+export const setNpcPowers = (id: string, powers: OwnedPower[]) => updateDoc(doc(db, at(`npcs/${id}`)), { powers })
 
 // The GM's own control, for characters who don't use Morality to decide it.
 export const setDarkSide = (id: string, darkSide: boolean) => updateDoc(doc(db, at(`sheets/${id}`)), { darkSide })

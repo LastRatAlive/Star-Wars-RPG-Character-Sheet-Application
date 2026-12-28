@@ -38,7 +38,7 @@ interface Armed { weapon: Weapon; damage?: number }
 interface Caught { kind: Hit['kind']; id: string; name: string }
 // Shows a person on the Combat page.
 export type Go = (p: Person) => void
-export const EncounterContext = createContext<{ enc: Encounter | null; attack: (a: AttackSpec) => void }>({ enc: null, attack: () => {} })
+export const EncounterContext = createContext<{ enc: Encounter | null; attack: (a: AttackSpec) => void; targetsOf: (side: AttackSpec['at']) => Target[] }>({ enc: null, attack: () => {}, targetsOf: () => [] })
 const PeopleContext = createContext<{ isGM: boolean; email: string; player: string; npcs: Record<string, Npc>; bios: Record<string, Bio>; cards: Record<string, NpcCard>; go: Go; peek: (p: Person) => void }>({ isGM: false, email: '', player: '', npcs: {}, bios: {}, cards: {}, go: () => {}, peek: () => {} })
 export const useEncounter = () => ({ ...useContext(EncounterContext), people: useContext(PeopleContext) })
 
@@ -55,14 +55,14 @@ export function EncounterProvider({ enc, isGM, player, email, npcs, bios, cards,
   const plain = (a: AttackSpec, aim: Die[] = aimDice(aimNow(a.stance, enc), false), moves = 0) => { rollIt(a.who, a.weapon.name + edgeText(edge(a.weapon.qualities)), [...a.dice, ...aim], a.damage, weaponSound(a.weapon), a.hidden); used(a, moves) }
   // NPCs lent to players are on their side. Only the GM's app attacks that side, and it knows them all.
   const lent = !isGM || !enc ? [] : Object.entries(npcs ?? {}).filter(([id, n]) => n.player && !enc.foes[id] && standing(n)).map(([id, n]) => ({ id, name: n.name, state: foeFrom(n, undefined, enc, id).state, kind: 'ally' as const }))
-  const targets = (a: AttackSpec): Target[] => (!enc ? [] : a.at === 'pc' ? [...Object.entries(bios).map(([id, b]) => ({ id, name: b.name, state: '', kind: 'pc' as const })), ...lent] : Object.entries(enc.foes).filter(([, f]) => !f.down).map(([id, f]) => ({ id, name: f.name, state: f.state, kind: 'foe' as const })))
+  const targets = (a: Pick<AttackSpec, 'at'>): Target[] => (!enc ? [] : a.at === 'pc' ? [...Object.entries(bios).map(([id, b]) => ({ id, name: b.name, state: '', kind: 'pc' as const })), ...lent] : Object.entries(enc.foes).filter(([, f]) => !f.down).map(([id, f]) => ({ id, name: f.name, state: f.state, kind: 'foe' as const })))
     .sort((a, b) => a.name.localeCompare(b.name))
   // Everyone a blast could catch. Players can only land hits on enemies; the GM can on anyone.
   const near: Caught[] = !enc ? [] : [...Object.entries(enc.foes).filter(([, f]) => !f.down).map(([id, f]): Caught => ({ kind: 'foe', id, name: f.name })),
     ...(isGM ? Object.entries(bios).map(([id, b]): Caught => ({ kind: 'pc', id, name: b.name })) : []), ...lent].sort((a, b) => a.name.localeCompare(b.name))
   const attack = (a: AttackSpec) => (targets(a).length ? setSpec(a) : plain(a))
   return (
-    <EncounterContext.Provider value={{ enc, attack }}>
+    <EncounterContext.Provider value={{ enc, attack, targetsOf: (side) => targets({ at: side }) }}>
       <PeopleContext.Provider value={{ isGM, email, player, npcs: npcs ?? {}, bios, cards, go, peek: setPeek }}>{children}</PeopleContext.Provider>
       {peek && <Peek bio={peek.kind === 'character' ? bios[peek.id] : undefined} card={peek.kind === 'npc' ? cards[peek.id] : undefined} onClose={() => setPeek(null)} />}
       {error && <div className="gm-message" role="alert"><span className="bad-text">Their turn couldn't be updated: {error}</span></div>}
@@ -125,7 +125,7 @@ function HitEngine({ enc, npcs, bios, email, player }: { enc: Encounter; npcs: R
     for (const [id, was] of Object.entries(enc.foes)) {
       if (!npcs[id]) { act.dropFoe(id).catch(() => {}); continue }
       const now = foeFrom(npcs[id], was, enc, id)
-      if ((['state', 'down', 'melee', 'ranged', 'adversary', 'prone'] as (keyof Foe)[]).some((k) => now[k] !== was[k])) act.setFoe(id, now).catch(() => {})
+      if ((['state', 'down', 'melee', 'ranged', 'adversary', 'prone', 'resist'] as (keyof Foe)[]).some((k) => now[k] !== was[k])) act.setFoe(id, now).catch(() => {})
     }
   }, [enc, npcs])
   // The same for NPCs fighting beside the players. One that's been taken back loses its slot.
@@ -147,7 +147,7 @@ function HitEngine({ enc, npcs, bios, email, player }: { enc: Encounter; npcs: R
   return error ? <div className="gm-message" role="alert"><span className="bad-text">A hit couldn't be applied: {error}</span></div> : null
 }
 
-interface Target { id: string; name: string; state: string; kind: Hit['kind'] }
+export interface Target { id: string; name: string; state: string; kind: Hit['kind'] }
 const NO_STATS = { melee: 0, ranged: 0, adversary: 0 }
 
 function AttackDialog({ enc, spec, targets, near, npcs, isGM, player, email, onRolled, onPlain, onClose }: {
@@ -281,7 +281,7 @@ const COST_TEXT = `${EXTRA_COST} advantage or a triumph`
 
 // Qualities the roll can still pay to set off on whoever was just hit. Each works once per hit,
 // except Sunder.
-function Triggers({ list, name, purse, onPay, make }: { list: Trigger[]; name: string; purse: { advantage: number; triumph: number }; onPay: (p: { advantage: number; triumph: number }) => void; make: (t: Trigger) => Hit }) {
+export function Triggers({ list, name, purse, onPay, make }: { list: Trigger[]; name: string; purse: { advantage: number; triumph: number }; onPay: (p: { advantage: number; triumph: number }) => void; make: (t: Trigger) => Hit }) {
   const [sent, setSent] = useState<{ kind: string; id: string }[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -293,7 +293,7 @@ function Triggers({ list, name, purse, onPay, make }: { list: Trigger[]; name: s
     act.sendHit(make(t)).then((id) => { onPay(left); setSent((s) => [...s, { kind: t.kind, id }]) }, (e) => setError(e.message)).finally(() => setBusy(false))
   }
   return (
-    <div className="triggers"><h3>Weapon effects on {name}</h3>
+    <div className="triggers"><h3>Effects on {name}</h3>
       {error && <p className="bad-text">{error}</p>}
       <div className="targets">{list.map((t) => { const done = t.kind !== 'sunder' && sent.some((s) => s.kind === t.kind); return (
         <button key={t.kind} disabled={busy || done || !pay(purse, t.cost)} onClick={() => go(t)}>{done && '✓ '}{t.label}<small>{t.does}. Costs {t.cost} advantage or a triumph.</small></button>) })}</div>
@@ -388,7 +388,7 @@ export function Turn({ kind, id, name, stance, spent, effects, base, minion, run
 }
 
 // What the hit did, once the GM's app has worked it out.
-function Reply({ id }: { id: string }) {
+export function Reply({ id }: { id: string }) {
   const said = useDoc<{ who: string; what: string }>(at(`rolls/${id || '_'}`), !!id)
   const [slow, setSlow] = useState(false)
   useEffect(() => { const t = setTimeout(() => setSlow(true), 5000); return () => clearTimeout(t) }, [])

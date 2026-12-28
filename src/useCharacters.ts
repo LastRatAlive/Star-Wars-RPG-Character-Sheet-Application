@@ -125,6 +125,13 @@ export function useArmory() {
   return armory
 }
 
+// Every Force power's tree, for a statblock that uses them.
+export function usePowers(on: boolean) {
+  const [powers, setPowers] = useState<Record<string, PowerInfo>>({})
+  useEffect(() => { if (on) loadPowers().then(setPowers).catch(() => {}) }, [on])
+  return powers
+}
+
 export function useSkills() {
   const [skills, setSkills] = useState<Record<string, SkillInfo> | undefined>(undefined)
   const [error, setError] = useState('')

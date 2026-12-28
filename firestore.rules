@@ -217,7 +217,8 @@ service cloud.firestore {
         allow create, update: if isGM() && !('notes' in request.resource.data);
         allow delete: if isGM();
         allow update: if isPlayer() && resource.data.player == email()
-          && changesOnly(['taken', 'strainTaken', 'crits', 'stance', 'spent', 'effects'])
+          && changesOnly(['taken', 'strainTaken', 'crits', 'stance', 'spent', 'effects', 'committed'])
+          && request.resource.data.get('committed', []) is list && request.resource.data.get('committed', []).size() <= 20
           && request.resource.data.get('effects', {}) is map && request.resource.data.get('effects', {}).keys().hasOnly(['fight', 'on'])
           && request.resource.data.get('stance', {}) is map && request.resource.data.get('stance', {}).keys().hasOnly(['fight', 'cover', 'guard', 'aim'])
           && request.resource.data.get('spent', {}) is map && request.resource.data.get('spent', {}).keys().hasOnly(['fight', 'round', 'actions', 'moves', 'cost'])
@@ -310,7 +311,9 @@ service cloud.firestore {
         }
         allow read: if isGM() || (isPlayer() && resource.data.by == email());
         allow create: if isPlayer()
-          && request.resource.data.keys().hasOnly(['at', 'state', 'by', 'player', 'healer', 'patient', 'method', 'kit', 'steady'])
+          && request.resource.data.keys().hasOnly(['at', 'state', 'by', 'player', 'healer', 'patient', 'method', 'kit', 'steady', 'force'])
+          && (!('force' in request.resource.data) || (request.resource.data.method == 'stimpack' && request.resource.data.force.keys().hasOnly(['wounds', 'strain'])
+            && request.resource.data.force.wounds is int && request.resource.data.force.wounds > 0 && request.resource.data.force.wounds <= 50 && request.resource.data.force.strain is bool))
           && request.resource.data.at == request.time && request.resource.data.state == 'asked'
           && request.resource.data.by == email() && request.resource.data.player == me().name
           && request.resource.data.method in ['medicine', 'mechanics', 'stimpack', 'patch']

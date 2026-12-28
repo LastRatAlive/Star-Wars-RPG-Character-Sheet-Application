@@ -21,7 +21,7 @@ function Practice({ children }: { children: ReactNode }) {
   const roll = useRoll(), announce = useAnnounce()
   const quiet: typeof roll = (who, what, dice, damage, _sound, _hidden, onResult) => roll(who, what, dice, damage, undefined, true, onResult)
   return <RollContext.Provider value={quiet}><AnnounceContext.Provider value={(who, what) => announce(who, what, true)}>
-    <EncounterContext.Provider value={{ enc: null, attack: (a) => quiet(a.who, a.weapon.name, a.dice, a.damage) }}>{children}</EncounterContext.Provider>
+    <EncounterContext.Provider value={{ enc: null, targetsOf: () => [], attack: (a) => quiet(a.who, a.weapon.name, a.dice, a.damage) }}>{children}</EncounterContext.Provider>
   </AnnounceContext.Provider></RollContext.Provider>
 }
 

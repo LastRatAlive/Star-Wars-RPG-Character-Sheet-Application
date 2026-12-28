@@ -7,7 +7,7 @@ import type { CellState } from './TalentTree'
 type Ask = (r: Omit<Extract<Request, { kind: 'power' }>, 'id'>) => void
 
 // The basic power across the top, then rows of upgrades. Without `cell` it's only for reading.
-function PowerTree({ info, cell, onPick }: { info: PowerInfo; cell?: (i: number) => CellState; onPick?: (i: number) => void }) {
+export function PowerTree({ info, cell, onPick }: { info: PowerInfo; cell?: (i: number) => CellState; onPick?: (i: number) => void }) {
   return (
     <div className="tree-wrap"><div className="tree">
       {info.cells.map((c, i) => {

@@ -1,5 +1,5 @@
 import type { CharKey, SkillInfo, Weapon } from './character'
-import { critRow, critTotal, type CritRow, type Injury, toInjury, untreated } from './crits'
+import { charsNow, critRow, critTotal, type CritRow, type Injury, toInjury, untreated } from './crits'
 import { dropMinion, hurt, type Npc, standing } from './npc'
 import { dicePool } from './dice'
 import type { Die, RollResult } from './roller'
@@ -10,7 +10,7 @@ import { defenseNow } from './stance'
 // A fight between people. This record is what the whole table sees; enemies appear only once
 // the GM reveals them, and only by name, rough condition and the dice they add to attacks.
 export interface Score { s: number; a: number } // net successes and advantage on the initiative roll
-export interface Foe { name: string; state: string; down: boolean; melee: number; ranged: number; adversary: number; prone?: boolean; init?: Score }
+export interface Foe { name: string; state: string; down: boolean; melee: number; ranged: number; adversary: number; prone?: boolean; resist?: string; init?: Score } // resist: dice to resist a Force power, for a nemesis
 export interface Turn { who: string; done: boolean; key?: string } // key: who took it
 export interface Encounter {
   id: string
@@ -74,12 +74,13 @@ export function condition(n: Npc): string {
   if (n.taken <= 0) return `unhurt${hurtBadly}`
   return `${n.taken * 2 <= n.wounds ? 'hurt' : 'badly hurt'}${hurtBadly}`
 }
+const resistDice = (n: Npc) => { const { yellow, green } = dicePool(charsNow(n.chars, n.crits).WIL, n.skills.DISC ?? 0); return 'r'.repeat(yellow) + 'p'.repeat(green) }
 export const adversaryRank = (n: Pick<Npc, 'talents'>) => Math.max(0, ...n.talents.map((t) => +(/^adversary\s+(\d+)/i.exec(t.name)?.[1] ?? 0)))
 // Cover and guarded stance show once the fight they're in is given.
 export function foeFrom(n: Npc, was?: Foe, e: Encounter | null = null, id?: string): Foe {
   const d = defenseNow({ melee: n.meleeDefense, ranged: n.rangedDefense }, n.stance, e, n.name, id)
   const up = standing(n) > 0, on = up ? effectsNow(n.effects, e, n.name, id) : {}
-  return { name: was?.name || n.name, state: [condition(n), ...EFFECTS.filter((k) => on[k])].join(', '), down: !up, melee: d.melee, ranged: d.ranged, adversary: adversaryRank(n), ...(on.prone && { prone: true }), ...(was?.init && { init: was.init }) }
+  return { name: was?.name || n.name, state: [condition(n), ...EFFECTS.filter((k) => on[k])].join(', '), down: !up, melee: d.melee, ranged: d.ranged, adversary: adversaryRank(n), ...(on.prone && { prone: true }), ...(n.kind === 'nemesis' && { resist: resistDice(n) }), ...(was?.init && { init: was.init }) }
 }
 
 // Attacks.
@@ -184,7 +185,7 @@ export function hitPc(b: Body, h: Hit, soak: number, durable: number, rows: Crit
   const dealt = pastSoak(h, soak), c = injure(h, dealt, b.crits, durable, rows)
   const change: Change = { wounds: h.stun ? 0 : dealt, strain: (h.stun ? dealt : 0) + (c?.row.strain ?? 0), injury: c?.injury ?? null }
   return { change, dealt, body: { wounds: b.wounds + change.wounds, strain: b.strain + change.strain, crits: c ? [...b.crits, c.injury] : b.crits },
-    text: dealt ? `${c?.text ?? ''} ${dealt} ${h.stun ? 'strain' : dealt === 1 ? 'wound' : 'wounds'} after soak.` : blocked(h) }
+    text: dealt ? `${c?.text ?? ''} ${dealt} ${h.stun ? 'strain' : dealt === 1 ? 'wound' : 'wounds'}${h.pierce > soak && h.pierce >= 100 ? ', ignoring' : ' after'} soak.` : blocked(h) }
 }
 
 export function takeBack(b: Body, c: Change): Body {

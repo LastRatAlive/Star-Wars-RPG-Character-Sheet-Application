@@ -18,7 +18,7 @@ export const setMorality = (id: string, value: number) => change(id, (s) => {
   const v = limit(value)
   return { morality: { ...s.morality, value: v }, darkSide: sideAt(v, !!s.darkSide) }
 })
-export const addConflict = (id: string, by: number) => change(id, (s) => ({ conflict: Math.max(0, (s.conflict ?? 0) + by) }))
+export const addConflict = (id: string, by: number) => change(id, (s) => (s.morality ? { conflict: Math.max(0, (s.conflict ?? 0) + by) } : {}))
 export const setTriggered = (id: string, triggered: boolean) => change(id, (s) => (s.morality ? { morality: { ...s.morality, triggered } } : {}))
 export const undoSession = (id: string) => change(id, unsettle)
 

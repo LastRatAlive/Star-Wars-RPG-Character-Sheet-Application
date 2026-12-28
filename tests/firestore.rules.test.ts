@@ -577,6 +577,15 @@ describe('treatments', () => {
     await assertFails(setDoc(one(MATT, 'x'), t({ state: 'rolled', roll, pick: 'wounds' })))
     await assertFails(setDoc(one(GUEST, 'x'), t({ by: GUEST, player: 'Visitor' })))
   })
+  it('can heal with the Force, within reason', async () => {
+    const f = (force: object, method = 'stimpack') => t({ method, kit: 'none', force })
+    await assertSucceeds(setDoc(one(MATT), f({ wounds: 6, strain: true })))
+    await assertFails(setDoc(one(MATT, 'x'), f({ wounds: 6, strain: true }, 'medicine')))
+    await assertFails(setDoc(one(MATT, 'x'), f({ wounds: 500, strain: true })))
+    await assertFails(setDoc(one(MATT, 'x'), f({ wounds: 6, strain: true, crits: 1 })))
+    await assertSucceeds(updateDoc(doc(as(MATT), C, 'npcs', 'squad'), { committed: [{ name: 'Sense', dice: 1 }] }))
+    await assertFails(updateDoc(doc(as(MATT), C, 'npcs', 'squad'), { powers: [{ key: 'MOVE', bought: [0] }] }))
+  })
   it('reach only people the player knows about', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), C, 'npcs', 'secret'), { name: 'Secret', player: '' }) })
     await assertFails(setDoc(one(MATT), t({ patient: { kind: 'npc', id: 'secret' } })))

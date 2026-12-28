@@ -89,6 +89,21 @@ export function giveDose(p: Patient, h: Pick<Healer, 'stim'>, method: 'stimpack'
   }
 }
 
+// Healing with the Force: it counts as a stimpack, against the same daily limit.
+export interface ForceHeal { wounds: number; strain: boolean } // strain: also heals as much strain
+export function giveForce(p: Patient, f: ForceHeal, clock: Clock): Treated | string {
+  if (p.droid) return "The Force can't heal a droid."
+  if (p.wounds <= 0) return 'No wounds to heal.'
+  const used = dosesToday(p.care, clock, 'stims')
+  if (used >= DOSES) return `They have already had ${DOSES} stimpacks or uses of Heal today, so it does nothing.`
+  const wounds = Math.min(p.wounds, f.wounds), strain = f.strain ? Math.min(p.strain, wounds) : 0
+  const today: Care = p.care.day === clock.day ? p.care : { ...p.care, day: clock.day, stims: 0, patches: 0 }
+  return {
+    body: { ...p, wounds: p.wounds - wounds, strain: p.strain - strain, care: { ...today, stims: used + 1 } },
+    change: { wounds, strain, dose: 'stims' }, text: `heals ${plural(wounds, 'wound')}${strain ? ` and ${strain} strain` : ''} (counts as a stimpack, ${used + 1} of ${DOSES} today)`,
+  }
+}
+
 export interface CheckRoll { success: number; advantage: number; triumph: number; despair: number }
 export function giveCheck(p: Patient, h: Healer, pick: string, r: CheckRoll, clock: Clock): Treated | string {
   const o = options(p, h, clock).find((x) => x.id === pick)

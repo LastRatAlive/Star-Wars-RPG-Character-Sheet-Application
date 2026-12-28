@@ -5,6 +5,7 @@ import type { Care } from './medicine'
 import type { Die } from './roller'
 import type { Stance } from './stance'
 import type { Effects } from './effects'
+import type { Committed, OwnedPower } from './forcePower'
 import type { Spent } from './turn'
 
 // NPC statblocks, at the game's three levels of detail:
@@ -35,6 +36,8 @@ export interface Npc extends NpcTemplate {
   stance?: Stance
   spent?: Spent
   effects?: Effects
+  powers?: OwnedPower[] // Force powers with their upgrades, set by the GM
+  committed?: Committed[]
   player: string // email of the player running it for now, or ''
   temp: boolean // a copy handed out for one scene; deleted when the GM takes it back
   shared: boolean // players see a bio card with the name, role and blurb, and nothing else

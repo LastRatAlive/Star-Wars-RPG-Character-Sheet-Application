@@ -7,7 +7,8 @@ import { encounterOver } from './careActions'
 import { at } from './campaign'
 import { db } from './firebase'
 import { derive, type Sheet, type SpecInfo, talentRanks } from './rules/character'
-import type { CritRow, Injury } from './rules/crits'
+import { charsNow, type CritRow, type Injury } from './rules/crits'
+import { resistance } from './rules/forceFight'
 import { type Change, type Encounter, foeFrom, type Foe, type Hit, hitNpc, hitPc, newEncounter, nextEncounterRound, type Score, takeBack } from './rules/encounter'
 import { hurt, type Npc } from './rules/npc'
 import { addEffect, type EffectKind, effectsNow, setEffect } from './rules/effects'
@@ -58,8 +59,8 @@ export async function placeFoe(id: string, n: Npc, where: 'shown' | 'hidden' | '
 export const setFoe = (id: string, f: Foe) => runTransaction(db, async (tx) => {
   const now = ((await tx.get(stateRef())).data() as Encounter | undefined)?.foes[id]
   if (!now) return
-  const { prone: _, ...rest } = now
-  tx.update(stateRef(), new FieldPath('foes', id), { ...rest, state: f.state, down: f.down, melee: f.melee, ranged: f.ranged, adversary: f.adversary, ...(f.prone && { prone: true }) })
+  const { prone: _, resist: __, ...rest } = now
+  tx.update(stateRef(), new FieldPath('foes', id), { ...rest, state: f.state, down: f.down, melee: f.melee, ranged: f.ranged, adversary: f.adversary, ...(f.prone && { prone: true }), ...(f.resist && { resist: f.resist }) })
 })
 export const dropFoe = (id: string) => updateDoc(stateRef(), new FieldPath('foes', id), deleteField())
 export const renameFoe = (id: string, name: string) => updateDoc(stateRef(), new FieldPath('foes', id, 'name'), name)
@@ -106,7 +107,7 @@ export async function pcStats(sheet: Sheet) {
   const keys = sheet.specs.map((s) => s.key)
   const specs: Record<string, SpecInfo> = Object.fromEntries(await Promise.all(keys.map(async (k) => [k, await loadSpec(k)])))
   const d = derive(sheet, specs)
-  return { soak: d.soak.value, melee: d.meleeDefense.value, ranged: d.rangedDefense.value, held: heldDefense(sheet.weapons).ranged, stance: sheet.stance, effects: sheet.effects, adversary: 0, durable: durable(sheet, specs) }
+  return { soak: d.soak.value, melee: d.meleeDefense.value, ranged: d.rangedDefense.value, held: heldDefense(sheet.weapons).ranged, stance: sheet.stance, effects: sheet.effects, resist: resistance(charsNow(sheet.chars, sheet.crits).WIL, sheet.skills.DISC ?? 0), adversary: 0, durable: durable(sheet, specs) }
 }
 export const durable = (sheet: Sheet, specs: Record<string, SpecInfo>) => talentRanks(sheet, specs).find((t) => t.cell.name === 'Durable')?.ranks ?? 0
 export const pcStatsById = async (id: string) => pcStats((await getDoc(doc(db, at(`sheets/${id}`)))).data() as Sheet)

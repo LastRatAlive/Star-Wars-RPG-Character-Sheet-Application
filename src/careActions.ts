@@ -7,14 +7,14 @@ import type { Bio } from './model'
 import { derive, type Gear, type Sheet, type SpecInfo, talentRanks } from './rules/character'
 import type { Encounter } from './rules/encounter'
 import {
-  type Body, type CareChange, type CheckRoll, CLOCK, type Clock, giveCheck, giveDose, type Healer, isDroid, type Kit, type Method, METHODS, npcIsDroid, options, type Option, canRecover, slept,
+  type Body, type CareChange, type CheckRoll, CLOCK, type Clock, type ForceHeal, giveCheck, giveDose, giveForce, type Healer, isDroid, type Kit, type Method, METHODS, npcIsDroid, options, type Option, canRecover, slept,
   type Patient, putBack, ranksIn, takeBackCare, TALENTS, useOne, wrongMethod,
 } from './rules/medicine'
 import { hurt, isHidden, maxWounds, type Npc } from './rules/npc'
 import { loadSpec } from './useCharacters'
 
 export interface Who { kind: 'pc' | 'npc'; id: string }
-export interface Ask { by: string; player: string; healer: Who; patient: Who; method: Method; kit: Kit; steady: boolean }
+export interface Ask { by: string; player: string; healer: Who; patient: Who; method: Method; kit: Kit; steady: boolean; force?: ForceHeal }
 // asked: waiting for the GM's app. ready: the player can roll. rolled: waiting again. done: finished or refused.
 export interface Treatment extends Ask {
   at: Timestamp | null; state: 'asked' | 'ready' | 'rolled' | 'done'
@@ -131,16 +131,16 @@ export async function attend(id: string) {
     const now = await look(tx, t, specs)
     if (!now) return refuse('They could not be found.')
     const { patient, healer, clock } = now, method = METHODS[t.method]
-    const wrong = wrongMethod(t.method, patient.droid)
+    const wrong = t.force ? '' : wrongMethod(t.method, patient.droid)
     if (wrong) return refuse(wrong)
 
     if (t.state === 'asked' && method.skill) { tx.update(ref(id), { state: 'ready', options: options(patient, healer, clock) }); return }
 
-    const treated = t.method === 'stimpack' || t.method === 'patch' ? giveDose(patient, healer, t.method, clock) : giveCheck(patient, healer, t.pick ?? '', t.roll!, clock)
+    const treated = t.force ? giveForce(patient, t.force, clock) : t.method === 'stimpack' || t.method === 'patch' ? giveDose(patient, healer, t.method, clock) : giveCheck(patient, healer, t.pick ?? '', t.roll!, clock)
     if (typeof treated === 'string') return refuse(treated)
     // NPC gear is free text, so only characters use up what they carry.
     let used: Gear | undefined
-    if (method.item && now.gear) {
+    if (method.item && now.gear && !t.force) {
       const left = useOne(now.gear, method.item)
       if (!left) return refuse(`No ${method.noun} left to use.`)
       used = now.gear.find((g) => method.item!.test(g.name) && g.quantity > 0)
@@ -151,7 +151,7 @@ export async function attend(id: string) {
     if (cost && !now.self) tx.update(recordOf(t.healer), tired(t.healer, now.healerData, cost))
 
     const whom = now.self ? 'themself' : now.patientName
-    const what = `${t.method === 'stimpack' ? `uses a stimpack on ${whom}` : t.method === 'patch' ? `uses a repair patch on ${whom}` : `treats ${whom}`}: ${treated.text}.`
+    const what = `${t.force ? `uses the Force on ${whom}` : t.method === 'stimpack' ? `uses a stimpack on ${whom}` : t.method === 'patch' ? `uses a repair patch on ${whom}` : `treats ${whom}`}: ${treated.text}.`
     if (!now.quiet) tx.set(doc(db, at(now.hidden ? `gm/rolls/list/${id}` : `rolls/${id}`)), { at: serverTimestamp(), player: t.player, who: now.healerName, what, faces: [], damage: null })
     tx.set(logRef(id), {
       at: serverTimestamp(), text: `${now.healerName} ${what}`, patient: t.patient, healer: t.healer, change: treated.change, cost, shown: !now.quiet && !now.hidden,

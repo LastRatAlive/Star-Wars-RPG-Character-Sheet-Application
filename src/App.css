@@ -352,3 +352,5 @@ canvas.art-full { touch-action: none; cursor: grab; } canvas.art-full:active { c
 .morality-panel input[type=number] { width: 4.5em; }
 .morality-end { margin-top: 8px; }
 .morality-end > .row { margin: 6px 0; }
+.force-land { margin: 10px 0; padding: 10px; border: 1px solid #4fb3ff; border-radius: 6px; }
+.force-land h3 { margin-top: 0; }
