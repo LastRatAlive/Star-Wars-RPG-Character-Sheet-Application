@@ -28,7 +28,7 @@ describe('building an attack', () => {
   it('sets difficulty by range and weapon', () => {
     const none = { melee: 1, ranged: 2, adversary: 0 }
     const dice = (skill: string, band: 'Engaged' | 'Short' | 'Long', q = '') => against({ skill, qualities: q }, band, none).join('')
-    expect([dice('RANGLT', 'Short'), dice('RANGLT', 'Engaged'), dice('RANGHVY', 'Engaged'), dice('RANGHVY', 'Long'), dice('MELEE', 'Engaged')]).toEqual(['pss', 'pppss', 'pppppss', 'pppss', 'pps'])
+    expect([dice('RANGLT', 'Short'), dice('RANGLT', 'Engaged'), dice('RANGHVY', 'Engaged'), dice('RANGHVY', 'Short'), dice('GUNN', 'Short'), dice('GUNN', 'Long'), dice('MELEE', 'Engaged')]).toEqual(['pss', 'ppss', 'pppss', 'pss', 'pss', 'pppss', 'pps'])
     expect(dice('RANGLT', 'Short', 'Accurate 1, Pierce 2')).toBe('pssb')
     expect(dice('RANGLT', 'Short', 'Inaccurate 1')).toBe('psss')
   })

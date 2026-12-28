@@ -61,8 +61,8 @@ export type Band = (typeof BANDS)[number]
 const CLOSE = ['BRAWL', 'MELEE', 'LTSABER']
 export const isClose = (skill: string) => CLOSE.includes(skill)
 
-// Difficulty dice at each range, from the GM's range notes. Shooting past a weapon's range is allowed.
-const RANGED: Record<string, number[]> = { RANGLT: [3, 1, 2, 3, 4], RANGHVY: [5, 2, 2, 3, 4], GUNN: [0, 2, 2, 2, 4] }
+// Difficulty dice at each range, engaged first. Only engaged shots depend on the weapon. Shooting past a weapon's range is allowed.
+const RANGED: Record<string, number[]> = { RANGLT: [2, 1, 2, 3, 4], RANGHVY: [3, 1, 2, 3, 4], GUNN: [0, 1, 2, 3, 4] }
 const reach = (range: string) => BANDS.findIndex((b) => b.toLowerCase() === range.trim().toLowerCase())
 export const pastRange = (w: Pick<Weapon, 'range'>, band: Band) => reach(w.range) >= 0 && BANDS.indexOf(band) > reach(w.range)
 
