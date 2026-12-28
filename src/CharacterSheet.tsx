@@ -82,7 +82,7 @@ export function CharacterSheet({ id, bio, sheet, members, isGM, who, obligation,
         <Portrait name={bio.name} art={bio.art} onChange={(art) => act.updateBio(id, { art })} note={id === SAMPLE ? undefined : 'Everyone in the campaign can see it.'} />
         <div className="bio-main">
           <h1>{bio.name}</h1>
-          <div className="muted">{[bio.rank, bio.species, bio.career, bio.specs.join(', ')].filter(Boolean).join(' · ')}</div>
+          <div className="muted">{[bio.rank, sheet.trueSpecies ? `${sheet.trueSpecies} (others see ${bio.species})` : bio.species, bio.career, bio.specs.join(', ')].filter(Boolean).join(' · ')}</div>
         </div>
         <div className="xp"><b>{sheet.xpAvailable}</b> XP to spend<small className="muted">{sheet.xpTotal} earned</small></div>
         <div className="row wrap">

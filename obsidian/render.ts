@@ -97,7 +97,7 @@ async function party(c: Source) {
   const { bios, sheets, load } = await people(c)
   const rows = await Promise.all(Object.entries(bios).filter(([id]) => sheets[id]).sort(([, a], [, b]) => a.order - b.order).map(async ([id, b]) => {
     const s = sheets[id], d = derive(s, (await load(s)).specs)
-    return [plain(b.name), plain(b.species), plain(b.specs.join(', ')), `${s.wounds} / ${d.wounds.value}`, `${s.strain} / ${d.strain.value}`, d.soak.value,
+    return [plain(b.name), plain(s.trueSpecies ?? b.species), plain(b.specs.join(', ')), `${s.wounds} / ${d.wounds.value}`, `${s.strain} / ${d.strain.value}`, d.soak.value,
       s.crits.filter((x) => !x.healed).map((x) => plain(x.name)).join(', ') || 'None', `${s.xpAvailable} / ${s.xpTotal}`]
   }))
   return table(['Character', 'Species', 'Specializations', 'Wounds', 'Strain', 'Soak', 'Critical injuries', 'XP available'], rows) || '*No characters yet.*'
@@ -117,7 +117,7 @@ async function character(c: Source, id: string) {
   }
   const known = Object.entries(s.skills).filter(([, n]) => n > 0).map(([k, n]) => ({ name: data.skills[k]?.name ?? k, k, n })).sort((x, y) => x.name.localeCompare(y.name))
   return join(
-    `**${plain(b.name)}**: ${plain(b.species)} ${plain(career)}, ${plain(s.specs.map((x) => data.specs[x.key]?.name ?? x.key).join(' and '))}`,
+    `**${plain(b.name)}**: ${plain(s.trueSpecies ?? b.species)} ${plain(career)}, ${plain(s.specs.map((x) => data.specs[x.key]?.name ?? x.key).join(' and '))}`,
     table(Object.values(CHARACTERISTICS), [(Object.keys(CHARACTERISTICS) as CharKey[]).map((k) => now[k])]),
     table(['Wounds', 'Strain', 'Soak', 'Defense (melee / ranged)', 'Encumbrance', 'XP available', 'Credits'],
       [[`${s.wounds} / ${d.wounds.value}`, `${s.strain} / ${d.strain.value}`, d.soak.value, `${d.meleeDefense.value} / ${d.rangedDefense.value}`, `${carried(s)} / ${d.encumbrance.value}`, `${s.xpAvailable} of ${s.xpTotal}`, s.credits]]),

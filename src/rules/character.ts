@@ -46,6 +46,7 @@ export interface Sheet {
   startBrawn: number // thresholds use the values from character creation
   startWillpower: number
   species: { wounds: number; strain: number }
+  trueSpecies?: string // when the public bio shows something else: only the player and the GM see this
   forceRating: number
   xpTotal: number
   xpAvailable: number
