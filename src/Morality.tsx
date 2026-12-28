@@ -3,7 +3,7 @@ import * as act from './actions'
 import * as moral from './moralityActions'
 import type { Bio } from './model'
 import type { Sheet } from './rules/character'
-import { closest, DARK, LIGHT, NO_STORY, summary } from './rules/morality'
+import { closest, DARK, LIGHT, type MoralityStory, NO_STORY, summary } from './rules/morality'
 import { loadMorality, type MoralityInfo } from './useCharacters'
 
 type Run = (p: Promise<unknown>) => void
@@ -20,6 +20,23 @@ function Scale({ value }: { value: number }) {
   return <div className="morality-scale" role="img" aria-label={`Morality ${value} of 100`}><i style={{ left: `${DARK}%` }} /><i style={{ left: `${LIGHT}%` }} /><b style={{ left: `${value}%` }} /></div>
 }
 
+// A strength, a weakness and a few words about both. The book pairs them, so picking a strength
+// suggests its weakness.
+export function StoryFields({ story, explain, onChange }: { story: MoralityStory; explain?: boolean; onChange: (s: MoralityStory) => void }) {
+  const info = useInfo()
+  const text = (list: { name: string; text: string }[] | undefined, name: string) => explain && list?.find((x) => x.name === name)?.text
+  const strength = (name: string) => onChange({ ...story, strength: name, weakness: story.weakness || (info?.strengths.find((x) => x.name === name)?.weakness ?? '') })
+  return <>
+    <label>Strength <input value={story.strength} list="morality-strengths" onChange={(e) => strength(e.target.value)} /></label>
+    {text(info?.strengths, story.strength) && <p className="muted small full">{text(info?.strengths, story.strength)}</p>}
+    <label>Weakness <input value={story.weakness} list="morality-weaknesses" onChange={(e) => onChange({ ...story, weakness: e.target.value })} /></label>
+    {text(info?.weaknesses, story.weakness) && <p className="muted small full">{text(info?.weaknesses, story.weakness)}</p>}
+    <datalist id="morality-strengths">{info?.strengths.map((x) => <option key={x.name} value={x.name} />)}</datalist>
+    <datalist id="morality-weaknesses">{info?.weaknesses.map((x) => <option key={x.name} value={x.name} />)}</datalist>
+    <label className="full">In your words <textarea rows={3} value={story.note} onChange={(e) => onChange({ ...story, note: e.target.value })} /></label>
+  </>
+}
+
 // On the character sheet, for the player and the GM.
 export function SheetMorality({ id, sheet, run }: { id: string; sheet: Sheet; run: Run }) {
   const info = useInfo()
@@ -28,10 +45,6 @@ export function SheetMorality({ id, sheet, run }: { id: string; sheet: Sheet; ru
   if (!sheet.morality) return null
   const { value, triggered, log } = sheet.morality, conflict = sheet.conflict ?? 0
   const about = (list: MoralityInfo['weaknesses'] | undefined, name: string) => list?.find((x) => x.name === name)?.text
-  const strength = (name: string) => {
-    const pair = info?.strengths.find((x) => x.name === name)
-    setEdit({ ...edit!, strength: name, weakness: pair && !edit!.weakness ? pair.weakness : edit!.weakness })
-  }
   return (
     <div className="morality">
       <h3>Morality · {value}</h3>
@@ -41,11 +54,7 @@ export function SheetMorality({ id, sheet, run }: { id: string; sheet: Sheet; ru
       {triggered && <small className="warn-text">Make a choice that matters out of your strength or weakness, and this session's change is doubled.</small>}
       {edit ? (
         <div className="form">
-          <label>Strength <input value={edit.strength} list="morality-strengths" onChange={(e) => strength(e.target.value)} /></label>
-          <label>Weakness <input value={edit.weakness} list="morality-weaknesses" onChange={(e) => setEdit({ ...edit, weakness: e.target.value })} /></label>
-          <datalist id="morality-strengths">{info?.strengths.map((x) => <option key={x.name} value={x.name} />)}</datalist>
-          <datalist id="morality-weaknesses">{info?.weaknesses.map((x) => <option key={x.name} value={x.name} />)}</datalist>
-          <label className="full">In your words <textarea rows={3} value={edit.note} onChange={(e) => setEdit({ ...edit, note: e.target.value })} /></label>
+          <StoryFields story={edit} onChange={setEdit} />
           <span className="row"><button className="primary" onClick={() => { run(act.updateSheet(id, { moralityStory: { strength: edit.strength.trim(), weakness: edit.weakness.trim(), note: edit.note.trim() } })); setEdit(null) }}>Save</button><button onClick={() => setEdit(null)}>Cancel</button></span>
         </div>
       ) : <>

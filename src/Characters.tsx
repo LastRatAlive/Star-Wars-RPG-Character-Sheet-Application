@@ -15,10 +15,10 @@ import { useDrafts, useNotes, useSheets } from './useCharacters'
 
 // The party: a public card for each character. A player can open only their own full sheet.
 // `start` opens one sheet straight away, when someone arrives from the crew roster.
-export function Characters({ bios, npcCards, members, email, isGM, who, obligation, start, onStarted, guest, sample }: {
+export function Characters({ bios, npcCards, members, email, isGM, who, obligation, morality, start, onStarted, guest, sample }: {
   guest: boolean; sample: Sample | null
   start: string | null; onStarted: () => void
-  bios: Record<string, Bio> | undefined; npcCards: Record<string, NpcCard>; members: Record<string, Member> | undefined; email: string; isGM: boolean; who: string; obligation: { on: boolean; locked: boolean }
+  bios: Record<string, Bio> | undefined; npcCards: Record<string, NpcCard>; members: Record<string, Member> | undefined; email: string; isGM: boolean; who: string; obligation: { on: boolean; locked: boolean }; morality: boolean
 }) {
   const sheets = useSheets(isGM, email)
   const drafts = useDrafts(isGM, email)
@@ -33,7 +33,7 @@ export function Characters({ bios, npcCards, members, email, isGM, who, obligati
   const current = open === undefined ? (!isGM && mine.length === 1 ? mine[0] : null) : open
 
   if (making && drafts?.[making]) return (
-    <Builder key={making} id={making} record={drafts[making]} obligation={obligation.on} isGM={isGM} email={email} who={who} members={members} bios={bios} onClose={() => setMaking(null)} onAdded={(id) => { setMaking(null); setOpen(id) }} />
+    <Builder key={making} id={making} record={drafts[making]} obligation={obligation.on} morality={morality} isGM={isGM} email={email} who={who} members={members} bios={bios} onClose={() => setMaking(null)} onAdded={(id) => { setMaking(null); setOpen(id) }} />
   )
   if (current && sheets[current] && bios[current]) return (
     <CharacterSheet key={current} id={current} bio={bios[current]} sheet={sheets[current]} members={members} isGM={isGM} who={who} obligation={obligation} onBack={() => setOpen(null)} />

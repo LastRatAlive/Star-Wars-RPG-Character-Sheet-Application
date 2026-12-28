@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as act from './actions'
+import { PowerTree } from './ForcePowers'
+import { StoryFields } from './Morality'
+import { powerPrice } from './rules/forcePower'
+import { NO_STORY, START } from './rules/morality'
 import { GearCatalog, WeaponCatalog } from './Catalog'
 import { DriveEditor } from './Drives'
 import type { Bio, Member } from './model'
 import { type CharKey, CHARACTERISTICS, DEDICATION, type Derived, derive, type GameData, type Sheet, skillPrice, specPrice, talentPrice } from './rules/character'
 import {
   baseObligation, BONUSES, type BonusKey, build, type Built, chooseCareer, chooseSpec, chooseSpecies, chooseSub, type Draft, dropSpec, emptyDraft, maxRank,
-  newCharacterId, obligationNeeded, type Rules, setPick, skillPicks, type SpeciesInfo, speciesChoices, STEPS, withoutTalent,
+  newCharacterId, obligationNeeded, type Rules, setPick, skillPicks, type SpeciesInfo, speciesChoices, STEPS, choosesStart, MORAL_STARTS, type MoralStart, stepName, usesForce, withoutPower, withoutTalent,
 } from './rules/creation'
 import { total } from './rules/drives'
 import { TalentTree } from './TalentTree'
@@ -36,8 +40,8 @@ export function DraftList({ drafts, isGM, email, who, party, onOpen }: {
   )
 }
 
-export function Builder({ id, record, obligation, isGM, email, who, members, bios, onClose, onAdded }: {
-  id: string; record: DraftRecord; obligation: boolean; isGM: boolean; email: string; who: string; members: Record<string, Member> | undefined; bios: Record<string, Bio>
+export function Builder({ id, record, obligation, morality, isGM, email, who, members, bios, onClose, onAdded }: {
+  id: string; record: DraftRecord; obligation: boolean; morality: boolean; isGM: boolean; email: string; who: string; members: Record<string, Member> | undefined; bios: Record<string, Bio>
   onClose: () => void; onAdded: (characterId: string) => void
 }) {
   const mine = record.owner === email
@@ -88,7 +92,7 @@ export function Builder({ id, record, obligation, isGM, email, who, members, bio
   const keys = [d.spec, ...d.specs].filter(Boolean).join(' ')
   const forTrees = useMemo(() => ({ specs: keys.split(' ').filter(Boolean).map((key) => ({ key, bought: [] })), requests: [] }) as unknown as Sheet, [keys])
   const { data, index, error: dataError } = useGameData(forTrees)
-  const rules = useMemo<Rules | null>(() => (species && creation && careers && data ? { species, creation, data: { ...data, careers }, obligation } : null), [species, creation, careers, data, obligation])
+  const rules = useMemo<Rules | null>(() => (species && creation && careers && data ? { species, creation, data: { ...data, careers }, obligation, morality } : null), [species, creation, careers, data, obligation, morality])
   const built = useMemo(() => rules && build(d, rules), [d, rules])
 
   const wrong = creationError || dataError
@@ -118,7 +122,7 @@ export function Builder({ id, record, obligation, isGM, email, who, members, bio
     onAdded(characterId)
   }
 
-  const beside = (by: 1 | -1) => (step + by === 1 && !obligation ? step + 2 * by : step + by)
+  const beside = (by: 1 | -1) => (step + by === 1 && !obligation && !morality ? step + 2 * by : step + by)
   const props: StepProps = { d, change, rules, built, index }
   const left = (i: number) => built.problems.filter((p) => p.step === i)
   // Nothing to spend or work out until there's a species and a specialization.
@@ -136,16 +140,16 @@ export function Builder({ id, record, obligation, isGM, email, who, members, bio
           <span>Credits left <b className={built.credits.left < 0 ? 'bad-text' : ''}>{n(built.credits.left)}</b></span>
           {obligation && <span>Obligation <b className={total(d.drives, 'obligation') === obligationNeeded(d) ? '' : 'warn-text'}>{total(d.drives, 'obligation')}</b> of {obligationNeeded(d)}</span>}
         </div>
-        <nav className="steps" aria-label="Steps" ref={steps}>{STEPS.map((s, i) => (i === 1 && !obligation) ? <i key={s} hidden /> : (
-          <button key={s} aria-current={i === step ? 'step' : undefined} onClick={() => go(i)}>{i < STEPS.length - 1 && <span className={ready(i) ? 'ok-text' : 'muted'}>{ready(i) ? '✓' : i + 1}</span>} {s}</button>
+        <nav className="steps" aria-label="Steps" ref={steps}>{STEPS.map((s, i) => (i === 1 && !obligation && !morality) ? <i key={s} hidden /> : (
+          <button key={s} aria-current={i === step ? 'step' : undefined} onClick={() => go(i)}>{i < STEPS.length - 1 && <span className={ready(i) ? 'ok-text' : 'muted'}>{ready(i) ? '✓' : i + 1}</span>} {stepName(i, rules)}</button>
         ))}</nav>
       </div>
       {error && <div className="panel error-bar">{error} {state === 'failed' && <button onClick={() => { setError(''); void flush.current() }}>Try saving again</button>}</div>}
       {locked && <p className="muted">{record.submitted ? (isGM ? `${record.player} finished this character. Check it, then add it to the party or send it back.` : 'The GM is looking at this. Take it back if you want to change something.') : `${record.player} is still working on this. You can look, but not change it.`}</p>}
       <fieldset className="panel builder-step" disabled={locked && step < STEPS.length - 1}>
-        <h2>{STEPS[step]}</h2>
+        <h2>{stepName(step, rules)}</h2>
         {step === 0 && <Concept {...props} />}
-        {step === 1 && <Obligation {...props} />}
+        {step === 1 && <>{obligation && <Obligation {...props} />}{morality && <MoralStep {...props} />}</>}
         {step === 2 && <SpeciesStep {...props} />}
         {step === 3 && <Career {...props} />}
         {step === 4 && (treesReady ? <SpendXp {...props} /> : <p className="muted">Loading the talent tree…</p>)}
@@ -164,7 +168,7 @@ export function Builder({ id, record, obligation, isGM, email, who, members, bio
         </>}
         {step < STEPS.length - 1 && left(step).length > 0 && <ul className="todo">{left(step).map((p) => <li key={p.text}>{p.text}</li>)}</ul>}
       </fieldset>
-      <div className="row builder-nav">{step > 0 && <button onClick={() => go(beside(-1))}>Previous</button>}{step < STEPS.length - 1 && <button className="primary" onClick={() => go(beside(1))}>Next: {STEPS[beside(1)]}</button>}</div>
+      <div className="row builder-nav">{step > 0 && <button onClick={() => go(beside(-1))}>Previous</button>}{step < STEPS.length - 1 && <button className="primary" onClick={() => go(beside(1))}>Next: {stepName(beside(1), rules)}</button>}</div>
     </div>
   )
 }
@@ -196,6 +200,24 @@ function Obligation({ d, change }: StepProps) {
       <div className="chips">{(Object.keys(BONUSES) as BonusKey[]).map((b) => <button key={b} aria-pressed={d.bonuses.includes(b)} onClick={() => flip(b)}>{BONUSES[b].label}<small>+{BONUSES[b].cost} obligation</small></button>)}</div>
       <p>Your obligations should add up to <b>{obligationNeeded(d)}</b>. Use one, or split it across several.</p>
       <DriveEditor drives={d.drives} kinds={['obligation']} onSave={(drives) => change((x) => ({ ...x, drives }))} />
+    </>
+  )
+}
+
+// Morality comes before the career, as in the book, but only counts for a Force user.
+function MoralStep({ d, change, rules, built }: StepProps) {
+  const moral = d.moral ?? { start: null, story: NO_STORY }, picks = choosesStart(rules)
+  const set = (more: Partial<typeof moral>) => change((x) => ({ ...x, moral: { ...(x.moral ?? { start: null, story: NO_STORY }), ...more } }))
+  return (
+    <>
+      {rules.obligation !== false && <h3>Morality</h3>}
+      <p className="muted">Only Force users have a Morality. {built.sheet.morality ? '' : d.spec ? "This character isn't one, so you can skip this." : "Skip this if the character won't be one."}</p>
+      {picks ? <><p>They start at {START}. Choose one extra:</p>
+        <div className="chips">{(Object.keys(MORAL_STARTS) as MoralStart[]).map((k) => <button key={k} aria-pressed={moral.start === k} onClick={() => set({ start: k })}>{MORAL_STARTS[k].label}</button>)}</div></>
+        : <p>They start at {START}. For more XP or credits, take extra obligation above.</p>}
+      <h3>Emotional strength and weakness</h3>
+      <p className="muted small">Two sides of who they are. Pick suggestions or use your own words.</p>
+      <div className="form"><StoryFields explain story={moral.story} onChange={(story) => set({ story })} /></div>
     </>
   )
 }
@@ -300,11 +322,37 @@ function SpendXp({ d, change, rules, built, index }: StepProps) {
             return { look: can ? 'open' : '', can, title: later ? 'Ask for this one after creation' : !p.ok ? p.why : can ? `Buy for ${p.cost} XP` : 'Not enough XP' }
           }} onPick={(i) => change((x) => (bought.includes(i) ? withoutTalent(x, key, i, rules) ?? x : { ...x, talents: [...x.talents, { spec: key, cell: i }] }))} /></div>
       })}
+      <PowerShop d={d} change={change} rules={rules} built={built} />
       <h3>Browse other specializations</h3>
       <TreeBrowser key={has.join()} index={more} data={data} career={d.career} summary={(k) => `${price(k)} XP`}
         action={(k) => { const cost = price(k); return cost !== null && <button className="primary" disabled={cost > left} onClick={() => change((x) => ({ ...x, specs: [...x.specs, k] }))}>{cost > left ? `Costs ${cost} XP, ${left} left` : `Add for ${cost} XP`}</button> }} />
     </>
   )
+}
+
+// Force powers, for characters who can use them.
+function PowerShop({ d, change, rules, built }: Omit<StepProps, 'index'>) {
+  const [look, setLook] = useState('')
+  const { data } = rules, all = data.powers ?? {}, left = built.xp.left
+  const mine = [...new Set((d.powers ?? []).map((p) => p.power))].filter((k) => all[k])
+  if (!Object.keys(all).length || (!usesForce(built, rules) && !mine.length)) return null
+  const buy = (power: string, cell: number) => change((x) => ({ ...x, powers: [...(x.powers ?? []), { power, cell }] }))
+  const others = Object.entries(all).filter(([k]) => !mine.includes(k)).sort(([, a], [, b]) => a.name.localeCompare(b.name))
+  const price = all[look] && !mine.includes(look) ? powerPrice(built.sheet, look, 0, data) : null
+  return <>
+    <h3>Force powers</h3>
+    {mine.map((key) => { const bought = (d.powers ?? []).filter((p) => p.power === key).map((p) => p.cell); return <div key={key}>
+      <h4>{all[key].name} <button onClick={() => change((x) => withoutPower(x, key, 0, rules) ?? x)}>Give back {all[key].name}</button></h4>
+      <PowerTree info={all[key]} onPick={(i) => { if (bought.includes(i)) change((x) => withoutPower(x, key, i, rules) ?? x); else buy(key, i) }} cell={(i) => {
+        if (bought.includes(i)) return { look: 'bought', can: !!withoutPower(d, key, i, rules), title: 'Bought. Pick it again to take it back, unless another upgrade depends on it' }
+        const p = powerPrice(built.sheet, key, i, data), can = p.ok && p.cost <= left
+        return { look: can ? 'open' : '', can, title: !p.ok ? p.why : can ? `Buy for ${p.cost} XP` : 'Not enough XP' }
+      }} /></div> })}
+    <label>{mine.length ? 'Look at another power' : 'Look at a power'} <select value={mine.includes(look) ? '' : look} onChange={(e) => setLook(e.target.value)}><option value="">Choose one</option>{others.map(([k, p]) => <option key={k} value={k}>{p.name} ({p.cells[0].cost} XP{p.rating > 1 ? `, Force rating ${p.rating}` : ''})</option>)}</select></label>
+    {price && <><p>{all[look].text}</p>
+      <button className="primary" disabled={!price.ok || price.cost > left} onClick={() => { buy(look, 0); setLook('') }}>{!price.ok ? price.why : price.cost > left ? `Costs ${price.cost} XP, ${left} left` : `Buy ${all[look].name} for ${price.cost} XP`}</button>
+      <PowerTree info={all[look]} /></>}
+  </>
 }
 
 function SkillShop({ d, rules, built, data, left, onStep }: { d: Draft; rules: Rules; built: Built; data: GameData; left: number; onStep: (k: string, by: number) => void }) {
@@ -359,7 +407,7 @@ function Review({ d, rules, built, go }: StepProps & { go: (i: number) => void }
   const line = (label: string, text: React.ReactNode) => <div className="row item"><span>{label}</span><span className="review-value">{text || '—'}</span></div>
   return (
     <>
-      {problems.length > 0 ? <><p>Still to do:</p>{problems.map((p) => <div key={p.step + p.text} className="row item"><span>{p.text}</span><button onClick={() => go(p.step)}>{STEPS[p.step]}</button></div>)}<h3>So far</h3></> : <p className="ok-text">Everything checks out.</p>}
+      {problems.length > 0 ? <><p>Still to do:</p>{problems.map((p) => <div key={p.step + p.text} className="row item"><span>{p.text}</span><button onClick={() => go(p.step)}>{stepName(p.step, rules)}</button></div>)}<h3>So far</h3></> : <p className="ok-text">Everything checks out.</p>}
       {line('Name', [d.rank, d.name].filter(Boolean).join(' '))}
       {line('Species', s && [s.name, s.subs.find((x) => x.key === d.sub)?.name].filter(Boolean).join(', '))}
       {line('Career', [rules.data.careers[d.career]?.name, ...sheet.specs.map((x) => rules.data.specs[x.key]?.name)].filter(Boolean).join(' · '))}
@@ -370,7 +418,9 @@ function Review({ d, rules, built, go }: StepProps & { go: (i: number) => void }
       {rules.obligation !== false && line('Obligation', d.drives.filter((x) => x.kind === 'obligation').map((x) => `${x.name} ${x.value}`).join(', '))}
       {line('Motivation', d.drives.filter((x) => x.kind === 'motivation').map((x) => x.name).join(', '))}
       {rules.obligation !== false && line('Bonuses taken', d.bonuses.map((b) => BONUSES[b].label).join(', '))}
-      {line('XP spent', `${xp.chars} characteristics, ${xp.skills} skills, ${xp.talents} talents, ${xp.specs} specializations. ${xp.left} left of ${xp.total}`)}
+      {sheet.morality && line('Morality', `${sheet.morality.value}${sheet.darkSide ? ', dark side' : ''}: ${[sheet.moralityStory?.strength, sheet.moralityStory?.weakness].filter(Boolean).join(' / ') || 'no strength or weakness yet'}${choosesStart(rules) && d.moral?.start ? `. ${MORAL_STARTS[d.moral.start].label}` : ''}`)}
+      {(sheet.powers ?? []).length > 0 && line('Force powers', sheet.powers!.map((p) => `${rules.data.powers?.[p.key]?.name}${p.bought.length > 1 ? ` (${p.bought.length - 1} ${p.bought.length === 2 ? 'upgrade' : 'upgrades'})` : ''}`).join(', '))}
+      {line('XP spent', `${xp.chars} characteristics, ${xp.skills} skills, ${xp.talents} talents, ${xp.powers ? `${xp.powers} Force powers, ` : ''}${xp.specs} specializations. ${xp.left} left of ${xp.total}`)}
       {line('Gear', d.items.map((x) => `${x.item.name}${x.paid ? '' : ' (free)'}`).join(', '))}
       {line('Credits', n(sheet.credits))}
     </>

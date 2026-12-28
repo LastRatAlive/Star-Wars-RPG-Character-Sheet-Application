@@ -1,5 +1,5 @@
-import { doc, runTransaction } from 'firebase/firestore'
-import { at } from './campaign'
+import { doc, runTransaction, updateDoc } from 'firebase/firestore'
+import { at, campaignPath } from './campaign'
 import { db } from './firebase'
 import type { Sheet } from './rules/character'
 import { limit, settle, sideAt, START, unsettle } from './rules/morality'
@@ -11,6 +11,9 @@ const change = (id: string, fn: (s: Sheet) => Partial<Sheet>) => runTransaction(
   if (!s) throw new Error('That character is gone')
   tx.update(ref, fn(s))
 })
+
+// Whether new Force users are made with Morality. Characters who already have one keep it.
+export const switchMorality = (on: boolean) => updateDoc(doc(db, campaignPath), { 'modules.morality': on })
 
 export const startMorality = (id: string) => change(id, (s) => (s.morality ? {} : { morality: { value: START, log: [] }, conflict: 0 }))
 export const setMorality = (id: string, value: number) => change(id, (s) => {

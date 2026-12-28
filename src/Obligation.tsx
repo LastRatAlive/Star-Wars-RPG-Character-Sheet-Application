@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import * as act from './actions'
+import { switchMorality } from './moralityActions'
 import { at } from './campaign'
 import { useDoc } from './data'
 import type { Bio } from './model'
@@ -11,7 +12,7 @@ type Run = (p: Promise<unknown>) => void
 const newId = () => Math.random().toString(36).slice(2, 10)
 
 // The GM's page: the d100 table, this session's roll, and every obligation.
-export function ObligationPage({ bios, on, email, who }: { bios: Record<string, Bio>; on: boolean; email: string; who: string }) {
+export function ObligationPage({ bios, on, email, who, morality }: { bios: Record<string, Bio>; on: boolean; email: string; who: string; morality: boolean }) {
   const sheets = useSheets(true, email)
   const saved = useDoc<GmObligation>(at('gm/obligation'))
   const [error, setError] = useState('')
@@ -25,7 +26,7 @@ export function ObligationPage({ bios, on, email, who }: { bios: Record<string, 
   const asking = people.filter((id) => (sheets[id].obligationRequests ?? []).length > 0)
   if (!on) return (
     <div className="obligation-page"><section className="panel"><h2>Obligation</h2><p>Obligation is switched off in this campaign. Nothing was deleted, and players don't see it.</p>
-      <button className="primary" onClick={() => run(act.switchObligation(who, true))}>Switch it on</button>{error && <p className="bad-text">{error}</p>}</section></div>
+      <button className="primary" onClick={() => run(act.switchObligation(who, true))}>Switch it on</button>{error && <p className="bad-text">{error}</p>}<MoralitySwitch on={morality} run={run} /></section></div>
   )
   return (
     <div className="obligation-page">
@@ -48,10 +49,18 @@ export function ObligationPage({ bios, on, email, who }: { bios: Record<string, 
         <p className="muted">Switching obligation off hides it from sheets and character creation and unlocks XP. Values are kept.</p>
         {off ? <div className="row wrap"><span>Switch obligation off for everyone?</span><button onClick={() => { setOff(false); run(act.switchObligation(who, false)) }}>Yes, switch it off</button><button onClick={() => setOff(false)}>Keep it on</button></div>
           : <button onClick={() => setOff(true)}>Switch obligation off</button>}
+        <MoralitySwitch on={morality} run={run} />
       </section>
     </div>
   )
 }
+
+// Kept beside obligation, since the two decide together how characters start.
+const MoralitySwitch = ({ on, run }: { on: boolean; run: Run }) => <>
+  <h3>Morality</h3>
+  <p className="muted">{on ? 'New Force users choose a strength and weakness and start with a Morality.' : 'New characters are made without Morality.'} Characters already in the party don't change. You can start one's Morality from their Actions tab.</p>
+  <button onClick={() => run(switchMorality(!on))}>Switch Morality {on ? 'off' : 'on'} for new characters</button>
+</>
 
 function SessionRoll({ roll: r, total, name, run, who }: { roll: ObligationRoll | null; total: number; name: (id: string) => string; run: Run; who: string }) {
   const [typed, setTyped] = useState('')

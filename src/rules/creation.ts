@@ -5,6 +5,8 @@ import {
   applyRequest, type CharKey, CHARACTERISTICS, DEDICATION, type GameData, type Sheet, specPrice, skillPrice, talentPrice,
 } from './character'
 import { type Drive, type DriveKind, total } from './drives'
+import { addPower, forceRating, powerPrice } from './forcePower'
+import { type MoralityStory, NO_STORY, sideAt, START } from './morality'
 
 export interface Training { count: number; from: 'career' | 'spec' | 'noncareer' | 'any' | 'General' | 'Combat' | 'Knowledge' }
 export interface SpeciesTalent { key: string; name: string; text: string; effects: Partial<Record<'wounds' | 'strain' | 'soak' | 'meleeDefense' | 'rangedDefense' | 'encumbrance' | 'forceRating', number>>; ranks: number }
@@ -21,7 +23,7 @@ export interface CreationInfo {
   careers: Record<string, { ranks: number; specRanks: number; force: number }>
   specs: Record<string, { skills: string[]; force: number; minForce: number }>
 }
-export interface Rules { species: Record<string, SpeciesInfo>; creation: CreationInfo; data: GameData; obligation?: boolean } // obligation: on unless false
+export interface Rules { species: Record<string, SpeciesInfo>; creation: CreationInfo; data: GameData; obligation?: boolean; morality?: boolean } // obligation: on unless false; morality: only when true, and only for Force users
 
 export const STARTING_CREDITS = 500
 export const MAX_CHAR = 5
@@ -35,6 +37,18 @@ export const BONUSES = {
   cr2500: { label: '+2,500 credits', cost: 10, xp: 0, credits: 2500 },
 } as const
 export type BonusKey = keyof typeof BONUSES
+
+// What a Force user gets with their Morality. In a campaign that also uses obligation they start
+// at the usual 50 and take extra obligation for bonuses instead.
+export const MORAL_STARTS = {
+  xp: { label: '+10 XP', xp: 10, credits: 0, value: START },
+  credits: { label: '+2,500 credits', xp: 0, credits: 2500, value: START },
+  both: { label: '+5 XP and +1,000 credits', xp: 5, credits: 1000, value: START },
+  light: { label: 'Start at 71, a light side paragon', xp: 0, credits: 0, value: START + 21 },
+  dark: { label: 'Start at 29, on the dark side', xp: 0, credits: 0, value: START - 21 },
+} as const
+export type MoralStart = keyof typeof MORAL_STARTS
+export const choosesStart = (r: Rules) => !!r.morality && r.obligation === false
 
 export type Purchase = { kind: 'weapon'; item: CatalogWeapon; paid: number } | { kind: 'gear'; item: CatalogGear; paid: number }
 
@@ -52,6 +66,8 @@ export interface Draft {
   ranks: Record<string, number> // skill ranks bought with XP
   specs: string[] // extra specializations
   talents: { spec: string; cell: number }[] // in the order bought
+  powers?: { power: string; cell: number }[] // Force powers and upgrades, in the order bought
+  moral?: { start: MoralStart | null; story: MoralityStory }
   items: Purchase[]
   pocket: number | null // the d100 roll for pocket money
   appearance: string; background: string; story: string
@@ -69,7 +85,7 @@ export const obligationNeeded = (d: Draft) => baseObligation(d.party) + d.bonuse
 // Changing a big choice clears what depended on it.
 export const chooseSpecies = (d: Draft, species: string): Draft => (d.species === species ? d : { ...d, species, sub: '', options: {}, training: {} })
 export const chooseSub = (d: Draft, sub: string): Draft => ({ ...d, sub, options: {}, training: {} })
-export const chooseCareer = (d: Draft, career: string): Draft => (d.career === career ? d : { ...d, career, spec: '', careerRanks: [], specRanks: [], training: {}, specs: [], talents: [] })
+export const chooseCareer = (d: Draft, career: string): Draft => (d.career === career ? d : { ...d, career, spec: '', careerRanks: [], specRanks: [], training: {}, specs: [], talents: [], powers: [] })
 export const chooseSpec = (d: Draft, spec: string): Draft => (d.spec === spec ? d : { ...d, spec, specRanks: [], training: {}, specs: d.specs.filter((s) => s !== spec), talents: d.talents.filter((t) => t.spec !== d.spec && t.spec !== spec) })
 export const dropSpec = (d: Draft, spec: string): Draft => ({ ...d, specs: d.specs.filter((s) => s !== spec), talents: d.talents.filter((t) => t.spec !== spec) })
 
@@ -128,9 +144,11 @@ export function freeRanks(d: Draft, r: Rules) {
 export const maxRank = (d: Draft, r: Rules, skill: string) => r.species[d.species]?.limits?.[skill] ?? MAX_RANK
 
 export const STEPS = ['Concept', 'Obligation', 'Species', 'Career', 'Spend XP', 'Attributes', 'Motivation', 'Gear and looks', 'Review'] as const
+// Obligation and Morality share a step, since the book settles both before the species.
+export const stepName = (i: number, r: Pick<Rules, 'obligation' | 'morality'>) => (i !== 1 ? STEPS[i] : r.obligation === false ? 'Morality' : r.morality ? 'Obligation and Morality' : STEPS[1])
 export interface Problem { step: number; text: string }
 export interface Built {
-  sheet: Sheet; free: Record<string, number>; xp: { total: number; chars: number; skills: number; talents: number; specs: number; left: number }
+  sheet: Sheet; free: Record<string, number>; xp: { total: number; chars: number; skills: number; talents: number; specs: number; powers: number; left: number }
   credits: { budget: number; spent: number; left: number }; problems: Problem[]
 }
 
@@ -163,8 +181,12 @@ export function build(d: Draft, r: Rules): Built {
   for (const k of has) if ((r.creation.specs[k]?.minForce ?? 0) > force) bad(k === d.spec ? 3 : 4, `${r.data.specs[k]?.name ?? k} needs Force rating ${r.creation.specs[k].minForce}`)
 
   const bonuses = r.obligation === false ? [] : d.bonuses
-  const xpTotal = grants.reduce((sum, g) => sum + g.grant.xp, 0) + bonuses.reduce((sum, b) => sum + BONUSES[b].xp, 0)
-  const spent = { chars: 0, skills: 0, talents: 0, specs: 0 }
+  const story = d.moral?.story ?? NO_STORY, moral = !!r.morality && force > 0
+  const start = moral && choosesStart(r) && d.moral?.start ? MORAL_STARTS[d.moral.start] : null
+  if (moral && choosesStart(r) && !start) bad(1, 'Choose what their Morality gives them')
+  if (moral && !(story.strength.trim() && story.weakness.trim())) bad(1, 'Choose an emotional strength and weakness')
+  const xpTotal = grants.reduce((sum, g) => sum + g.grant.xp, 0) + bonuses.reduce((sum, b) => sum + BONUSES[b].xp, 0) + (start?.xp ?? 0)
+  const spent = { chars: 0, skills: 0, talents: 0, specs: 0, powers: 0 }
 
   // Characteristics first, one step at a time.
   const chars = s ? { ...s.chars } : { BR: 1, AG: 1, INT: 1, CUN: 1, WIL: 1, PR: 1 }
@@ -189,6 +211,7 @@ export function build(d: Draft, r: Rules): Built {
     extraCareerSkills: [...new Set(grants.flatMap((g) => g.grant.career))], skills: { ...free }, wounds: 0, strain: 0, crits: [], weapons: [], gear: [],
     adjustments: plus, abilities, background: d.story, drives: d.drives.filter((x) => x.kind !== 'obligation'), requests: [],
     ...obligationsFrom(r.obligation === false ? [] : d.drives),
+    ...(moral && { morality: { value: start?.value ?? START, log: [] }, conflict: 0, darkSide: sideAt(start?.value ?? START, false), moralityStory: { strength: story.strength.trim(), weakness: story.weakness.trim(), note: story.note.trim() } }),
   }
   for (const k of d.specs) {
     const price = specPrice(sheet, k, !!r.data.specs[k]?.universal, r.data)
@@ -211,13 +234,20 @@ export function build(d: Draft, r: Rules): Built {
     spent.talents += done.cost
     sheet = done.sheet
   }
-  const left = xpTotal - spent.chars - spent.skills - spent.talents - spent.specs
+  // Talents can raise the Force rating, so powers come after them.
+  for (const p of d.powers ?? []) {
+    const price = powerPrice(sheet, p.power, p.cell, r.data)
+    if (!price.ok) { bad(4, `${r.data.powers?.[p.power]?.name ?? 'A Force power'}: ${price.why}`); continue }
+    spent.powers += price.cost
+    sheet = { ...sheet, powers: addPower(sheet.powers, p.power, p.cell) }
+  }
+  const left = xpTotal - spent.chars - spent.skills - spent.talents - spent.specs - spent.powers
   if (left < 0) bad(4, `Spent ${-left} XP too many`)
 
   if (!(d.drives.some((x) => x.kind === 'motivation'))) bad(6, 'Add at least one motivation')
 
   for (const i of d.items) sheet = i.kind === 'weapon' ? { ...sheet, weapons: [...sheet.weapons, toWeapon(i.item)] } : { ...sheet, gear: addGear(sheet.gear, i.item) }
-  const budget = STARTING_CREDITS + bonuses.reduce((sum, b) => sum + BONUSES[b].credits, 0)
+  const budget = STARTING_CREDITS + bonuses.reduce((sum, b) => sum + BONUSES[b].credits, 0) + (start?.credits ?? 0)
   const paid = d.items.reduce((sum, i) => sum + i.paid, 0)
   if (paid > budget) bad(7, `Spent ${(paid - budget).toLocaleString('en-US')} credits too many`)
   if (d.pocket === null) bad(7, 'Roll for pocket money')
@@ -259,6 +289,18 @@ function order(list: Draft['talents'], r: Rules) {
   }
   return out
 }
+
+// Takes back one Force power upgrade, or null while another is only reachable through it. Taking
+// back the basic power takes back its upgrades too.
+export function withoutPower(d: Draft, power: string, cell: number, r: Rules): Draft | null {
+  const own = (d.powers ?? []).filter((p) => p.power === power), others = (d.powers ?? []).filter((p) => p.power !== power)
+  if (cell === 0) return { ...d, powers: others }
+  const cells = r.data.powers?.[power]?.cells ?? [], keep = own.map((p) => p.cell).filter((c) => c !== cell && c !== 0), out = [0]
+  // The rest may still connect if bought in another order.
+  for (let next: number | undefined; (next = keep.find((c) => !out.includes(c) && cells[c]?.joins.some((j) => out.includes(j)))) !== undefined;) out.push(next)
+  return out.length === keep.length + 1 ? { ...d, powers: [...others, ...out.map((c) => ({ power, cell: c }))] } : null
+}
+export const usesForce = (b: Built, r: Rules) => forceRating(b.sheet, r.data) > 0
 
 export const drivesOf = (d: Draft, kinds: DriveKind[]) => d.drives.filter((x) => kinds.includes(x.kind))
 

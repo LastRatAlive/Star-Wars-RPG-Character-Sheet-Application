@@ -1,3 +1,4 @@
+import { withoutPower } from './creation'
 import { describe, expect, it } from 'vitest'
 import type { TalentCell } from './character'
 import { derive } from './character'
@@ -180,4 +181,41 @@ it('catches numbers that no roll or price could give', () => {
 it('names each new record without reusing one', () => {
   expect(newCharacterId('Ké L-7', ['ke-l-7'])).toBe('ke-l-7-2')
   expect(newCharacterId('???', [])).toBe('character')
+})
+
+describe('Force users', () => {
+  const cell = (row: number, cost: number, joins: number[]) => ({ key: `${row}`, name: `U${row}`, text: '', cost, row, col: 0, span: 4, joins })
+  const force: Rules = { ...rules, morality: true, data: { ...rules.data, powers: { P: { name: 'Push', text: '', rating: 1, books: [], cells: [cell(0, 10, [1]), cell(1, 5, [0, 2]), cell(2, 15, [1])] }, Q: { name: 'Quake', text: '', rating: 2, books: [], cells: [cell(0, 10, [])] } } } }
+  const alone: Rules = { ...force, obligation: false }
+  const story = { strength: 'Mercy', weakness: 'Doubt', note: '' }
+  const mystic: Draft = { ...done, career: 'MYS', careerRanks: ['A1', 'A2', 'A3'], moral: { start: null, story } }
+  const p = (...cells: number[]) => cells.map((c) => ({ power: 'P', cell: c }))
+  it('start at 50 beside obligation, with no other choice', () => {
+    const b = build({ ...mystic, moral: { start: 'xp', story } }, force)
+    expect(b.problems).toEqual([])
+    expect([b.sheet.morality, b.sheet.darkSide, b.sheet.moralityStory, b.xp.total]).toEqual([{ value: 50, log: [] }, false, story, build(mystic, rules).xp.total])
+  })
+  it('choose one extra when Morality is used alone', () => {
+    const start = (k: 'xp' | 'credits' | 'both' | 'light' | 'dark') => { const b = build({ ...mystic, moral: { start: k, story } }, alone); return [b.xp.total, b.credits.budget, b.sheet.morality!.value, b.sheet.darkSide, b.problems.length] }
+    expect((['xp', 'credits', 'both', 'light', 'dark'] as const).map(start)).toEqual([[120, 500, 50, false, 0], [110, 3000, 50, false, 0], [115, 1500, 50, false, 0], [110, 500, 71, false, 0], [110, 500, 29, true, 0]])
+    expect(build({ ...mystic, moral: undefined }, alone).problems.map((x) => x.text)).toEqual(['Choose what their Morality gives them', 'Choose an emotional strength and weakness'])
+  })
+  it('are the only ones with Morality, and only where the campaign uses it', () => {
+    const plain = build({ ...done, moral: { start: 'xp', story } }, alone)
+    expect([plain.problems, plain.sheet.morality, plain.xp.total]).toEqual([[], undefined, 110])
+    expect(build(mystic, rules).sheet.morality).toBeUndefined()
+  })
+  it('buy powers and connected upgrades', () => {
+    const b = build({ ...mystic, powers: p(0, 1, 2) }, force)
+    expect([b.problems, b.xp.powers, b.sheet.powers]).toEqual([[], 30, [{ key: 'P', bought: [0, 1, 2] }]])
+    expect(build({ ...mystic, powers: p(0, 2) }, force).problems[0].text).toBe('Push: Buy a connected upgrade first')
+    expect(build({ ...mystic, powers: [{ power: 'Q', cell: 0 }] }, force).problems[0].text).toBe('Quake: Needs Force rating 2')
+    expect(build({ ...done, powers: p(0) }, force).problems[0].text).toBe('Push: Needs Force rating 1')
+  })
+  it('can take them back, unless something depends on them', () => {
+    const d = { ...mystic, powers: p(0, 1, 2) }
+    expect(withoutPower(d, 'P', 1, force)).toBeNull()
+    expect(withoutPower(d, 'P', 2, force)!.powers).toEqual(p(0, 1))
+    expect(withoutPower(d, 'P', 0, force)!.powers).toEqual([])
+  })
 })
