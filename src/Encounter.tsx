@@ -3,6 +3,7 @@ import { spend } from './rules/shipFire'
 import { Hints, Net } from './Symbols'
 import { collection, onSnapshot } from 'firebase/firestore'
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from 'react'
+import { type Actor, actorsOf, npcId, useBench } from './actors'
 import { BottomSheet } from './BottomSheet'
 import { at } from './campaign'
 import { useDoc } from './data'
@@ -13,8 +14,8 @@ import { Portrait } from './Portrait'
 import { DicePool, useRoll } from './Rolls'
 import { type Sheet, skillDice, type Weapon } from './rules/character'
 import { d100 } from './rules/crits'
-import { against, type Band, bandsFor, EXTRA_COST, MISSED_BLAST_COST, oneHanded, pairAgainst, pairBands, pay, critTriggers, currentSlot, type Encounter, foeFrom, type Foe, type Hit, isClose, pastRange, type Person, personFor, slots, turnKey } from './rules/encounter'
-import { type Npc, npcDice } from './rules/npc'
+import { against, type Band, bandsFor, EXTRA_COST, MISSED_BLAST_COST, oneHanded, pairAgainst, pairBands, pay, critTriggers, currentSlot, type Encounter, foeFrom, type Foe, type Hit, isClose, pastRange, fromKey, type Person, personFor, slots, stillToAct, turnKey } from './rules/encounter'
+import { type Npc, npcDice, standing } from './rules/npc'
 import { type Die, type RollResult } from './rules/roller'
 import { aimDice, aimNow, coverNow, defenseNow, guardedNow, type Stance } from './rules/stance'
 import { type Active, EFFECTS, type EffectKind, effectsNow, type Effects, turnsLeft } from './rules/effects'
@@ -52,11 +53,13 @@ export function EncounterProvider({ enc, isGM, player, email, npcs, bios, cards,
   const used = (a: AttackSpec, moves: number) => { if (enc) { setError(''); act.takeTurn(a.me.kind, a.me.id, enc, { actions: 1, moves }).catch((e) => setError(e.message ?? String(e))) } }
   // Attacking uses the action, and any aiming not already counted.
   const plain = (a: AttackSpec, aim: Die[] = aimDice(aimNow(a.stance, enc), false), moves = 0) => { rollIt(a.who, a.weapon.name + edgeText(edge(a.weapon.qualities)), [...a.dice, ...aim], a.damage, weaponSound(a.weapon), a.hidden); used(a, moves) }
-  const targets = (a: AttackSpec) => (!enc ? [] : a.at === 'pc' ? Object.entries(bios).map(([id, b]) => ({ id, name: b.name, state: '' })) : Object.entries(enc.foes).filter(([, f]) => !f.down).map(([id, f]) => ({ id, name: f.name, state: f.state })))
+  // NPCs lent to players are on their side. Only the GM's app attacks that side, and it knows them all.
+  const lent = !isGM || !enc ? [] : Object.entries(npcs ?? {}).filter(([id, n]) => n.player && !enc.foes[id] && standing(n)).map(([id, n]) => ({ id, name: n.name, state: foeFrom(n, undefined, enc, id).state, kind: 'ally' as const }))
+  const targets = (a: AttackSpec): Target[] => (!enc ? [] : a.at === 'pc' ? [...Object.entries(bios).map(([id, b]) => ({ id, name: b.name, state: '', kind: 'pc' as const })), ...lent] : Object.entries(enc.foes).filter(([, f]) => !f.down).map(([id, f]) => ({ id, name: f.name, state: f.state, kind: 'foe' as const })))
     .sort((a, b) => a.name.localeCompare(b.name))
   // Everyone a blast could catch. Players can only land hits on enemies; the GM can on anyone.
   const near: Caught[] = !enc ? [] : [...Object.entries(enc.foes).filter(([, f]) => !f.down).map(([id, f]): Caught => ({ kind: 'foe', id, name: f.name })),
-    ...(isGM ? Object.entries(bios).map(([id, b]): Caught => ({ kind: 'pc', id, name: b.name })) : [])].sort((a, b) => a.name.localeCompare(b.name))
+    ...(isGM ? Object.entries(bios).map(([id, b]): Caught => ({ kind: 'pc', id, name: b.name })) : []), ...lent].sort((a, b) => a.name.localeCompare(b.name))
   const attack = (a: AttackSpec) => (targets(a).length ? setSpec(a) : plain(a))
   return (
     <EncounterContext.Provider value={{ enc, attack }}>
@@ -64,7 +67,7 @@ export function EncounterProvider({ enc, isGM, player, email, npcs, bios, cards,
       {peek && <Peek bio={peek.kind === 'character' ? bios[peek.id] : undefined} card={peek.kind === 'npc' ? cards[peek.id] : undefined} onClose={() => setPeek(null)} />}
       {error && <div className="gm-message" role="alert"><span className="bad-text">Their turn couldn't be updated: {error}</span></div>}
       {isGM && enc && npcs && <HitEngine enc={enc} npcs={npcs} bios={bios} email={email} player={player} />}
-      {enc && spec && <AttackDialog enc={enc} spec={spec} targets={targets(spec)} near={near} isGM={isGM} player={player} email={email} onRolled={(moves) => used(spec, moves)} onPlain={(aim, moves) => { plain(spec, aim, moves); setSpec(null) }} onClose={() => setSpec(null)} />}
+      {enc && spec && <AttackDialog enc={enc} spec={spec} targets={targets(spec)} near={near} npcs={npcs ?? {}} isGM={isGM} player={player} email={email} onRolled={(moves) => used(spec, moves)} onPlain={(aim, moves) => { plain(spec, aim, moves); setSpec(null) }} onClose={() => setSpec(null)} />}
     </EncounterContext.Provider>
   )
 }
@@ -125,19 +128,30 @@ function HitEngine({ enc, npcs, bios, email, player }: { enc: Encounter; npcs: R
       if ((['state', 'down', 'melee', 'ranged', 'adversary', 'prone'] as (keyof Foe)[]).some((k) => now[k] !== was[k])) act.setFoe(id, now).catch(() => {})
     }
   }, [enc, npcs])
+  // The same for NPCs fighting beside the players. One that's been taken back loses its slot.
+  useEffect(() => {
+    for (const k of Object.keys(enc.init)) {
+      const p = fromKey(k)
+      if (p?.kind !== 'npc') continue
+      if (!npcs[p.id]) { act.dropInitiative(k).catch(() => {}); continue }
+      const was = enc.allies?.[p.id], now = foeFrom(npcs[p.id], undefined, enc, p.id)
+      if (!was || (Object.keys({ ...was, ...now }) as (keyof Foe)[]).some((x) => now[x] !== was[x])) act.setAlly(p.id, now).catch(() => {})
+    }
+  }, [enc, npcs])
   // Burn damage, as each turn starts.
   const key = turnKey(enc)
   useEffect(() => {
-    const s = currentSlot(enc), p: Person | null = !s ? null : s.side === 'foe' ? { kind: 'npc', id: s.id } : s.who ? personFor(s.who, bios, npcs) : null
+    const s = currentSlot(enc), p: Person | null = !s ? null : s.side === 'foe' ? { kind: 'npc', id: s.id } : s.who ? fromKey(s.key) ?? personFor(s.who, bios, npcs) : null
     if (s && p) act.burn(p.kind, p.id, s.who, enc, email, player).catch((e) => setError(e.message ?? String(e)))
   }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
   return error ? <div className="gm-message" role="alert"><span className="bad-text">A hit couldn't be applied: {error}</span></div> : null
 }
 
+interface Target { id: string; name: string; state: string; kind: Hit['kind'] }
 const NO_STATS = { melee: 0, ranged: 0, adversary: 0 }
 
-function AttackDialog({ enc, spec, targets, near, isGM, player, email, onRolled, onPlain, onClose }: {
-  enc: Encounter; spec: AttackSpec; targets: { id: string; name: string; state: string }[]; near: Caught[]; isGM: boolean; player: string; email: string; onRolled: (moves: number) => void; onPlain: (aim: Die[], moves: number) => void; onClose: () => void
+function AttackDialog({ enc, spec, targets, near, npcs, isGM, player, email, onRolled, onPlain, onClose }: {
+  enc: Encounter; spec: AttackSpec; targets: Target[]; near: Caught[]; npcs: Record<string, Npc>; isGM: boolean; player: string; email: string; onRolled: (moves: number) => void; onPlain: (aim: Die[], moves: number) => void; onClose: () => void
 }) {
   const w = spec.weapon
   const [other, setOther] = useState('') // the weapon in their other hand
@@ -169,15 +183,17 @@ function AttackDialog({ enc, spec, targets, near, isGM, player, email, onRolled,
   const [sent, setSent] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [pc, setPc] = useState<{ id: string; melee: number; ranged: number; adversary: number; prone: boolean } | null>(null)
+  const kindOf = (id: string) => targets.find((t) => t.id === id)?.kind ?? (spec.at === 'pc' && npcs[id] ? 'ally' : spec.at) // someone just taken down is no longer listed
+  const side = kindOf(target)
   useEffect(() => {
-    if (spec.at !== 'pc' || !target) return
+    if (side !== 'pc' || !target) return
     let live = true
     act.pcStatsById(target).then((s) => live && setPc({ id: target, ...defenseNow(s, s.stance, enc, targets.find((t) => t.id === target)?.name ?? ''), adversary: 0, prone: !!effectsNow(s.effects, enc, targets.find((t) => t.id === target)?.name ?? '').prone }), (e) => live && setError(e.message))
     return () => { live = false }
-  }, [spec.at, target, enc.round, enc.turns]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [side, target, enc.round, enc.turns]) // eslint-disable-line react-hooks/exhaustive-deps
   // Keep the target's name on screen even if this hit takes it down.
   const [name, setName] = useState('')
-  const stats = spec.at === 'pc' ? (pc?.id === target ? pc : null) : enc.foes[target] ?? NO_STATS
+  const stats = side === 'pc' ? (pc?.id === target ? pc : null) : side === 'ally' && npcs[target] ? foeFrom(npcs[target], undefined, enc, target) : enc.foes[target] ?? NO_STATS
   const loads = [spec.burden(w), second ? spec.burden(second.weapon) : 0]
   const luck = edge(w.qualities) + (second ? edge(second.weapon.qualities) : 0) // advantage or threat that comes with the weapon
   const dice = second ? spec.pair!.dice(w.skill, second.weapon.skill) : spec.dice
@@ -194,7 +210,7 @@ function AttackDialog({ enc, spec, targets, near, isGM, player, email, onRolled,
   const send = (crit: boolean) => {
     setError('')
     const hit: Hit = {
-      encounter: enc.id, by: email, player, attacker: spec.hidden ? 'Someone' : spec.who, weapon: spec.hidden ? '' : inHand.weapon.name, kind: spec.at, target: mark,
+      encounter: enc.id, by: email, player, attacker: spec.hidden ? 'Someone' : spec.who, weapon: spec.hidden ? '' : inHand.weapon.name, kind: kindOf(mark), target: mark,
       damage: Math.max(0, Math.round(damage)), pierce: q.pierce, stun, crit: crit ? { roll: d100(), bonus } : null,
     }
     setSent('')
@@ -248,12 +264,12 @@ function AttackDialog({ enc, spec, targets, near, isGM, player, email, onRolled,
           </div></>}
         {sent !== null && <Reply id={sent} />}
         {result.succeeded && sent && <Triggers key={sent} list={triggersOf(inHand.weapon.qualities)} name={name} purse={purse} onPay={setPurse}
-          make={(t) => ({ encounter: enc.id, by: email, player, attacker: spec.hidden ? 'Someone' : spec.who, weapon: spec.hidden ? '' : inHand.weapon.name, kind: spec.at, target: mark, damage: t.kind === 'burning' ? Math.max(0, inHand.damage ?? 0) : 0, pierce: q.pierce, stun: false, crit: null, effect: { kind: t.kind, n: t.n } })} />}
+          make={(t) => ({ encounter: enc.id, by: email, player, attacker: spec.hidden ? 'Someone' : spec.who, weapon: spec.hidden ? '' : inHand.weapon.name, kind: kindOf(mark), target: mark, damage: t.kind === 'burning' ? Math.max(0, inHand.damage ?? 0) : 0, pierce: q.pierce, stun: false, crit: null, effect: { kind: t.kind, n: t.n } })} />}
         {result.succeeded && sent && links < q.linked && !(spray && q.auto) && <p><button disabled={!canPay} onClick={() => more(inHand)}>Hit again, Linked ({COST_TEXT})</button></p>}
         {result.succeeded && sent && spray && q.auto && <><h3>Auto-fire</h3><p className="muted small">Each extra hit takes {COST_TEXT}. Who does the next one hit?</p>
           <div className="targets">{targets.map((t) => <button key={t.id} disabled={!canPay} onClick={() => more(inHand, t.id)}>{t.name}{t.state && <small>{t.state}</small>}</button>)}</div></>}
         {result.succeeded && sent && second && !switched && <p><button className="primary" disabled={!canPay} onClick={() => more(second)}>Also hit with {second.weapon.name} ({COST_TEXT})</button></p>}
-        {q.blast > 0 && (!result.succeeded || sent) && <Blast key={String(switched)} rating={q.blast} hit={result.succeeded} success={result.success} purse={purse} onPay={setPurse} near={near} target={{ kind: spec.at, id: mark }} isGM={isGM}
+        {q.blast > 0 && (!result.succeeded || sent) && <Blast key={String(switched)} rating={q.blast} hit={result.succeeded} success={result.success} purse={purse} onPay={setPurse} near={near} target={{ kind: kindOf(mark), id: mark }} isGM={isGM}
           make={(c, damage) => ({ encounter: enc.id, by: email, player, attacker: spec.hidden ? 'Someone' : spec.who, weapon: spec.hidden ? '' : `${inHand.weapon.name} (blast)`, kind: c.kind, target: c.id, damage, pierce: q.pierce, stun, crit: null })} />}
         <Hints r={{ ...result, ...purse }} where={['fight']} noCrit />
       </div>}
@@ -380,27 +396,33 @@ function Reply({ id }: { id: string }) {
   return <p className="muted">{slow ? "Sent. It lands as soon as the GM's app is open." : 'Applying…'}</p>
 }
 
-// Rolls Cool or Vigilance for one player's slot, as any character or lent NPC they have.
-export function Initiative({ player, sheets, bios, lent, run, save = act.playerInitiative }: { save?: typeof act.playerInitiative; player: string; sheets: Record<string, Sheet>; bios: Record<string, Bio>; lent: Record<string, Npc>; run: Run }) {
+export function LeftOut({ actors, bench, setBench }: { actors: Actor[]; bench: string[]; setBench: (key: string, out: boolean) => void }) {
+  const list = actors.filter((a) => bench.includes(a.key))
+  return list.length === 0 ? null : <div className="row wrap"><span className="muted small">Left out:</span>{list.map((a) => <button key={a.key} onClick={() => setBench(a.key, false)}>Bring in {a.name}</button>)}</div>
+}
+
+// Rolls Cool or Vigilance for each of these in turn. Everyone who rolls gets a slot of their own.
+export function Initiative({ actors, sheets, lent, run, save = act.playerInitiative, onLeaveOut }: { save?: typeof act.playerInitiative; actors: Actor[]; sheets: Record<string, Sheet>; lent: Record<string, Npc>; run: Run; onLeaveOut?: (key: string) => void }) {
   const rollIt = useRoll()
-  const actors = [...Object.keys(sheets).map((id) => ({ id, npc: false, name: bios[id]?.name ?? 'Character' })), ...Object.entries(lent).map(([id, n]) => ({ id, npc: true, name: n.name }))]
   const [picked, setPicked] = useState('')
-  const [busy, setBusy] = useState(false)
-  const a = actors.find((x) => x.id === picked) ?? actors[0]
+  const [busy, setBusy] = useState('')
+  const a = actors.find((x) => x.key === picked) ?? actors[0]
   const sheet = a && !a.npc ? sheets[a.id] : undefined
   const { data } = useGameData(sheet)
   const { skills } = useSkills()
   if (!a) return <span className="muted">No character to roll for.</span>
   const ready = a.npc ? !!skills : !!data && !!sheet && sheet.specs.every((s) => data.specs[s.key])
   const go = (skill: 'COOL' | 'VIGIL', label: string) => {
-    setBusy(true); setTimeout(() => setBusy(false), 3000)
+    setBusy(a.key); setTimeout(() => setBusy((b) => (b === a.key ? '' : b)), 3000)
     rollIt(a.name, `Initiative (${label})`, a.npc ? npcDice(lent[a.id], skill, skills!) : skillDice(sheet!, skill, data!), undefined, undefined, undefined,
-      (r) => run(save(player, a.name, { s: Math.max(0, r.success), a: r.advantage })))
+      (r) => run(save(a.key, a.name, { s: Math.max(0, r.success), a: r.advantage })))
   }
   return <span className="row wrap tight">
-    {actors.length > 1 && <select aria-label="Roll as" value={a.id} onChange={(e) => setPicked(e.target.value)}>{actors.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
-    <button className="primary" title="You were ready for this fight" disabled={!ready || busy} onClick={() => go('COOL', 'Cool')}>Cool</button>
-    <button className="primary" title="It took you by surprise" disabled={!ready || busy} onClick={() => go('VIGIL', 'Vigilance')}>Vigilance</button>
+    {actors.length === 1 && onLeaveOut && <b>{a.name}</b>}
+    {actors.length > 1 && <select aria-label="Roll as" value={a.key} onChange={(e) => setPicked(e.target.value)}>{actors.map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}</select>}
+    <button className="primary" title="You were ready for this fight" disabled={!ready || busy === a.key} onClick={() => go('COOL', 'Cool')}>Cool</button>
+    <button className="primary" title="It took you by surprise" disabled={!ready || busy === a.key} onClick={() => go('VIGIL', 'Vigilance')}>Vigilance</button>
+    {onLeaveOut && <button title={`${a.name} isn't in this fight`} onClick={() => onLeaveOut(a.key)}>Not here</button>}
   </span>
 }
 
@@ -410,18 +432,19 @@ export function CombatStrip({ enc, isGM, player, email, bios, lent, onOpen }: { 
   const run: Run = (p) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }
   const sheets = useSheets(isGM, email)
   const now = currentSlot(enc)
-  const me = enc.init[player]
+  const all = isGM || !sheets ? [] : actorsOf(sheets, bios, lent), [bench, setBench] = useBench(enc.id)
+  const toRoll = all.filter((a) => !enc.init[a.key] && !enc.init[player] && !bench.includes(a.key)) // a slot under the player's name is from before each had their own
+  const ready = stillToAct(enc).filter((x) => x.key === player || all.some((a) => a.key === x.key)), rolled = all.some((a) => enc.init[a.key]) || !!enc.init[player]
   const guest = useGuest()
-  const mine = !isGM && !!now && now.side === 'pc' && now.who === (me?.who ?? player)
-  // Once you've acted this round, the next player slot is someone else's.
-  const acted = Object.values(enc.turns).some((t) => t.done && t.who === (me?.who ?? player))
+  const mine = !isGM && !!now && now.side === 'pc' && all.some((a) => (now.key && now.key !== player ? a.key === now.key : !!now.who && a.name === now.who))
+  const several = all.filter((a) => enc.init[a.key]).length > 1
   return (
     <div className={`gm-message combat-strip ${onOpen ? '' : 'stuck'} ${mine || (isGM && now?.side === 'foe') ? 'your-turn' : ''}`} role="status">
       <b>Round {enc.round}</b>
-      {!isGM && !guest && !me && sheets && <><span>Roll initiative. Cool if you were ready, Vigilance if surprised.</span><Initiative player={player} sheets={sheets} bios={bios} lent={lent} run={run} /></>}
+      {!isGM && !guest && sheets && toRoll.length > 0 && <><span>Roll initiative{toRoll.length > 1 && ' for each of yours in this fight'}. Cool if you were ready, Vigilance if surprised.</span><Initiative actors={toRoll} sheets={sheets} lent={lent} run={run} onLeaveOut={(k) => setBench(k, true)} /></>}
       {now ? now.side === 'foe' ? <><span><PersonLink who={now.name} foe={now.id} />'s turn</span>{isGM && <button className="primary" onClick={() => run(act.foeDone(now.id, true))}>End turn</button>}</>
-        : now.who ? <><span>{mine ? <PersonLink who={now.who}>Your turn</PersonLink> : <><PersonLink who={now.who} />'s turn</>}</span>{(mine || isGM) && <button className="primary" onClick={() => run(act.endSlot(now.id, now.who))}>End turn</button>}{(mine || isGM) && <button onClick={() => run(act.reopenSlot(now.id))}>Give back</button>}</>
-        : <><span>A player's turn{acted && !isGM && '. You have already gone'}</span>{!isGM && me && !acted && <button className="primary" onClick={() => run(act.takeSlot(now.id, me.who))}>I'll go</button>}{isGM && <button onClick={() => run(act.endSlot(now.id, 'Skipped'))}>Skip</button>}</>
+        : now.who ? <><span>{mine ? <PersonLink who={now.who} foe={npcId(now.key)}>{several ? `Your turn: ${now.who}` : 'Your turn'}</PersonLink> : <><PersonLink who={now.who} foe={npcId(now.key)} />'s turn</>}</span>{(mine || isGM) && <button className="primary" onClick={() => run(act.endSlot(now.id, now.who, now.key))}>End turn</button>}{(mine || isGM) && <button onClick={() => run(act.reopenSlot(now.id))}>Give back</button>}</>
+        : <><span>A player's turn{rolled && !ready.length && !isGM && '. You have already gone'}</span>{ready.map((x) => <button key={x.key} className="primary" onClick={() => run(act.takeSlot(now.id, x))}>{several ? `${x.who} goes` : "I'll go"}</button>)}{isGM && <button onClick={() => run(act.endSlot(now.id, 'Skipped'))}>Skip</button>}</>
         : slots(enc).length > 0 ? <><span>Everyone has gone.</span>{isGM && <button className="primary" onClick={() => run(act.nextRound(enc.round))}>Next round</button>}</> : isGM && <span>Waiting for initiative.</span>}
       {onOpen && <button onClick={onOpen}>Combat</button>}
       {error && <span className="bad-text">{error}</span>}

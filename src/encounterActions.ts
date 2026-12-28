@@ -66,15 +66,20 @@ export const renameFoe = (id: string, name: string) => updateDoc(stateRef(), new
 export const foeInitiative = (id: string, score: Score) => updateDoc(stateRef(), new FieldPath('foes', id, 'init'), score)
 export const foeDone = (id: string, done: boolean) => updateDoc(stateRef(), new FieldPath('foeTurns', id), done)
 
-export const playerInitiative = (player: string, who: string, score: Score) => updateDoc(stateRef(), new FieldPath('init', player), { who, ...score })
-export const dropInitiative = (player: string) => updateDoc(stateRef(), new FieldPath('init', player), deleteField(), new FieldPath('turns', player), deleteField())
-// Two players may tap at once; the first one gets the slot.
-export const takeSlot = (slot: string, who: string) => runTransaction(db, async (tx) => {
-  const taken = ((await tx.get(stateRef())).data() as Encounter).turns[slot]
-  if (taken && taken.who !== who) throw new Error(`${taken.who} already has this turn`)
-  tx.update(stateRef(), new FieldPath('turns', slot), { who, done: false })
+// `added` tells the access rules which slot this is, so they can check it's the player's to add.
+export const playerInitiative = (key: string, who: string, score: Score) => updateDoc(stateRef(), new FieldPath('init', key), { who, ...score }, 'added', key)
+export const dropInitiative = (key: string) => updateDoc(stateRef(), new FieldPath('init', key), deleteField(), new FieldPath('turns', key), deleteField(), new FieldPath('allies', key.replace(/^npc:/, '')), deleteField())
+// How a lent NPC looks to everyone, while it has a slot.
+export const setAlly = (id: string, ally: Foe) => runTransaction(db, async (tx) => {
+  if (((await tx.get(stateRef())).data() as Encounter | undefined)?.init[`npc:${id}`]) tx.update(stateRef(), new FieldPath('allies', id), ally)
 })
-export const endSlot = (slot: string, who: string) => updateDoc(stateRef(), new FieldPath('turns', slot), { who, done: true })
+// Two players may tap at once; the first one gets the slot.
+export const takeSlot = (slot: string, { who, key }: { who: string; key: string }) => runTransaction(db, async (tx) => {
+  const taken = ((await tx.get(stateRef())).data() as Encounter).turns[slot]
+  if (taken && (taken.key ?? key) !== key) throw new Error(`${taken.who} already has this turn`)
+  tx.update(stateRef(), new FieldPath('turns', slot), { who, key, done: false })
+})
+export const endSlot = (slot: string, who: string, key?: string) => updateDoc(stateRef(), new FieldPath('turns', slot), { who, done: true, ...(key && { key }) })
 export const reopenSlot = (slot: string) => updateDoc(stateRef(), new FieldPath('turns', slot), deleteField())
 export const nextRound = (from: number) => runTransaction(db, async (tx) => {
   const e = (await tx.get(stateRef())).data() as Encounter
@@ -120,7 +125,7 @@ export async function applyHit(id: string, rows: CritRow[] | null) {
     if (!h) return
     const e = (await tx.get(stateRef())).data() as Encounter | undefined
     const foe = h.kind === 'foe' ? e?.foes[h.target] : undefined
-    const ref = doc(db, at(`${h.kind === 'foe' ? 'npcs' : 'sheets'}/${h.target}`))
+    const ref = doc(db, at(`${h.kind === 'pc' ? 'sheets' : 'npcs'}/${h.target}`))
     const target = await tx.get(ref)
     const bio = h.kind === 'pc' ? await tx.get(doc(db, at(`characters/${h.target}`))) : null
     const report = (what: string) => tx.set(doc(db, at(`rolls/${id}`)), { at: serverTimestamp(), by: h.by, player: h.player, who: h.attacker, what, faces: [], damage: null })
@@ -130,9 +135,10 @@ export async function applyHit(id: string, rows: CritRow[] | null) {
       report(what)
       tx.set(doc(db, at(`gm/hits/list/${id}`)), { at: serverTimestamp(), kind: h.kind, target: h.target, text: `${h.attacker} ${what}`, change })
     }
+    const who = foe?.name ?? (bio ?? target).get('name')
     if (h.effect) {
-      const { kind, n } = h.effect, npc = h.kind === 'foe' ? target.data() as Npc : null, sheet = npc ? null : target.data() as Sheet
-      const who = foe?.name ?? bio?.get('name'), using = h.weapon && ` with ${h.weapon}`, none: Change = { wounds: 0, strain: 0, injury: null }
+      const { kind, n } = h.effect, npc = h.kind === 'pc' ? null : target.data() as Npc, sheet = npc ? null : target.data() as Sheet
+      const using = h.weapon && ` with ${h.weapon}`, none: Change = { wounds: 0, strain: 0, injury: null }
       if (kind === 'sunder') { landed(`sunders an item ${who} is holding${using}. It's damaged one step.`, none); return }
       if (kind === 'stun') {
         const now = npc && hurt(npc, 0, n)
@@ -146,7 +152,7 @@ export async function applyHit(id: string, rows: CritRow[] | null) {
       return
     }
     let text: string, change: Change
-    if (h.kind === 'foe') {
+    if (h.kind !== 'pc') {
       const o = hitNpc(target.data() as Npc, h, rows)
       tx.update(ref, { taken: o.npc.taken, strainTaken: o.npc.strainTaken, crits: o.npc.crits ?? [], ...shaken(o.npc.stance, o.dealt) });
       ({ text, change } = o)
@@ -155,7 +161,7 @@ export async function applyHit(id: string, rows: CritRow[] | null) {
       tx.update(ref, { ...o.body, ...shaken(s.stance, o.dealt) });
       ({ text, change } = o)
     }
-    landed(`hits ${foe?.name ?? bio?.get('name')}${h.weapon && ` with ${h.weapon}`}.${text}`, change)
+    landed(`hits ${who}${h.weapon && ` with ${h.weapon}`}.${text}`, change)
   })
 }
 
@@ -166,7 +172,7 @@ export const burn = (kind: 'character' | 'npc', id: string, name: string, e: Enc
   const on = effectsNow(data?.effects, e, kind === 'npc' ? (data as Npc).name : name, kind === 'npc' ? id : undefined).burning
   if (!on || on.burnt === e.round) return
   tx.update(ref, { effects: setEffect(data!.effects!, 'burning', { ...on, burnt: e.round }) })
-  const h: Hit = { encounter: e.id, by, player, attacker: 'Burn damage', weapon: '', kind: kind === 'npc' ? 'foe' : 'pc', target: id, damage: on.damage ?? 0, pierce: on.pierce ?? 0, stun: false, crit: null }
+  const h: Hit = { encounter: e.id, by, player, attacker: 'Burn damage', weapon: '', kind: kind !== 'npc' ? 'pc' : e.foes[id] ? 'foe' : 'ally', target: id, damage: on.damage ?? 0, pierce: on.pierce ?? 0, stun: false, crit: null }
   tx.set(doc(collection(db, at('combatHits'))), { ...h, at: serverTimestamp() })
 })
 
@@ -175,11 +181,11 @@ export const undoHit = (id: string) => runTransaction(db, async (tx) => {
   const done = doc(db, at(`gm/hits/list/${id}`)), feed = doc(db, at(`rolls/${id}`))
   const h = (await tx.get(done)).data() as Applied | undefined
   if (!h) return
-  const ref = doc(db, at(`${h.kind === 'foe' ? 'npcs' : 'sheets'}/${h.target}`))
+  const ref = doc(db, at(`${h.kind === 'pc' ? 'sheets' : 'npcs'}/${h.target}`))
   const target = await tx.get(ref), said = await tx.get(feed)
   if (target.exists()) {
     const had = (target.data() as Npc | Sheet).effects, fx = h.change.effect && had ? { effects: setEffect(had, h.change.effect.kind, h.change.effect.was) } : {}
-    if (h.kind === 'foe') {
+    if (h.kind !== 'pc') {
       const n = target.data() as Npc, b = takeBack({ wounds: n.taken, strain: n.strainTaken, crits: (n.crits ?? []) as Injury[] }, h.change)
       tx.update(ref, { taken: b.wounds, strainTaken: b.strain, crits: b.crits, ...fx })
     } else {

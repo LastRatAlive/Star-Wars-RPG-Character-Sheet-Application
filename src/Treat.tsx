@@ -46,7 +46,7 @@ function usePatients(as: TreatAs): [string, Pick[]][] {
   const { enc, people: { isGM, npcs, bios, cards } } = useEncounter()
   const pick = (kind: 'pc' | 'npc', id: string, name: string, droid: boolean, hidden = false): Pick => ({ key: `${kind}:${id}`, who: { kind, id }, name, droid, hidden })
   const byName = (l: Pick[]) => l.filter((p) => p.key !== `${as.who.kind}:${as.who.id}`).sort((a, b) => a.name.localeCompare(b.name))
-  const foes = enc?.foes ?? {}
+  const foes = { ...enc?.foes, ...enc?.allies }
   // Someone revealed under another name is listed only by that name, as everywhere else.
   const others = Object.entries(isGM ? npcs : { ...cards, ...npcs }).filter(([id]) => !foes[id])
   return ([

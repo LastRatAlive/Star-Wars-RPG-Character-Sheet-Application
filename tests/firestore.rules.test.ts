@@ -2,7 +2,7 @@
 //   npm run test:rules
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing'
 import { readFileSync } from 'node:fs'
-import { collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore'
+import { collection, collectionGroup, deleteDoc, FieldPath, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore'
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest'
 
 let env: RulesTestEnvironment
@@ -502,6 +502,22 @@ describe('a fight', () => {
     await assertSucceeds(updateDoc(state(as(MATT)), { 'init.H4-M3R': mine }))
     await assertFails(updateDoc(state(as(MATT)), { 'init.H4-M3R': { ...mine, s: 9 } }))
   })
+  it('gives a player a slot for each character and NPC they run, and no others', async () => {
+    const add = (key: string, over = {}) => updateDoc(state(as(MATT)), new FieldPath('init', key), { who: 'X', s: 2, a: 1, ...over }, 'added', key)
+    await assertFails(add('npc:officer'))
+    await assertFails(add('character:unclaimed'))
+    await assertFails(add('character:missing'))
+    await assertFails(add('Someone'))
+    await assertFails(add('npc:squad', { s: 'lots' }))
+    await assertFails(updateDoc(state(as(MATT)), new FieldPath('init', 'npc:squad'), { who: 'X', s: 2, a: 1 }, 'added', 'character:gunner'))
+    await assertSucceeds(add('npc:squad'))
+    await assertSucceeds(add('character:gunner'))
+    await assertFails(add('npc:squad', { s: 9 }))
+    await assertSucceeds(updateDoc(state(as(MATT)), { 'turns.Other': { who: 'X', key: 'npc:squad', done: false } }))
+    await assertFails(updateDoc(state(as(MATT)), { allies: { squad: enemy } }))
+    await assertFails(send(MATT, hit({ kind: 'ally', target: 'squad' })))
+    await assertSucceeds(send(GM, hit({ by: GM, player: 'GM', kind: 'ally', target: 'squad' })))
+  })
   it('lets any player use a player slot, and leaves the rest to the GM', async () => {
     await assertSucceeds(updateDoc(state(as(MATT)), { 'turns.Other': { who: 'H4-M3R', done: false } }))
     await assertFails(updateDoc(state(as(MATT)), { 'turns.officer': { who: 'H4-M3R', done: true } }))
@@ -555,6 +571,8 @@ describe('treatments', () => {
     await assertSucceeds(setDoc(one(GM), t({ by: GM, player: 'GM', patient: { kind: 'npc', id: 'secret' } })))
     await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), C, 'combat', 'state'), { foes: { secret: {} } }) })
     await assertSucceeds(setDoc(one(MATT, 'two'), t({ patient: { kind: 'npc', id: 'secret' } })))
+    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), C, 'combat', 'state'), { foes: {}, allies: { secret: {} } }) })
+    await assertSucceeds(setDoc(one(MATT, 'three'), t({ patient: { kind: 'npc', id: 'secret' } })))
   })
   it('take one roll from the player, only once the GM has answered', async () => {
     await put('one', t({ at: new Date() }))

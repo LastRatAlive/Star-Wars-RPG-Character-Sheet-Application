@@ -27,6 +27,10 @@ describe('lasting effects', () => {
     expect(setEffect(down, 'prone', null).on).toEqual(hot.on)
     expect(setEffect(down, 'burning', { last: 1 }).on.burning).toEqual({ last: 1 })
   })
+  it('count the turns of a lent group by who took them, not by name', () => {
+    const x = addEffect(undefined, at(1), 'X', 'x', 'disoriented', 1), took = (key: string) => ({ ...at(1), turns: { a: { who: 'X', done: true, key } } })
+    expect([kinds(x, took('npc:y')), kinds(x, took('npc:x'))]).toEqual([['disoriented'], []])
+  })
   it('change the dice', () => {
     expect([hinder({ disoriented: {}, prone: {} }), hinder({ disoriented: {}, prone: {} }, true), hinder({ staggered: {} }, true)]).toEqual([['s'], ['s', 's'], []])
     const t = { melee: 0, ranged: 0, adversary: 0, prone: true }

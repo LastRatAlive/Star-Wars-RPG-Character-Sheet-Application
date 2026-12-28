@@ -238,6 +238,22 @@ service cloud.firestore {
           && request.resource.data.init[me().name].keys().hasOnly(['who', 's', 'a'])
           && request.resource.data.init[me().name].who is string && request.resource.data.init[me().name].who.size() <= 200
           && request.resource.data.init[me().name].s is int && request.resource.data.init[me().name].a is int;
+        // In a fight between people, each character they own and each NPC lent to them gets a slot.
+        // `added` names it, since a rule can't pick a key out of a set.
+        function runsSlot(key) {
+          let who = key.split(':');
+          return who.size() == 2
+            && ((who[0] == 'character' && get(/databases/$(database)/documents/campaigns/$(campaign)/sheets/$(who[1])).data.owner == email())
+              || (who[0] == 'npc' && get(/databases/$(database)/documents/campaigns/$(campaign)/npcs/$(who[1])).data.player == email()));
+        }
+        allow update: if id == 'state' && isPlayer() && changesOnly(['init', 'added'])
+          && request.resource.data.added is string && request.resource.data.added.size() <= 200
+          && request.resource.data.init.diff(resource.data.init).affectedKeys().hasOnly([request.resource.data.added])
+          && !(request.resource.data.added in resource.data.init)
+          && runsSlot(request.resource.data.added)
+          && request.resource.data.init[request.resource.data.added].keys().hasOnly(['who', 's', 'a'])
+          && request.resource.data.init[request.resource.data.added].who is string && request.resource.data.init[request.resource.data.added].who.size() <= 200
+          && request.resource.data.init[request.resource.data.added].s is int && request.resource.data.init[request.resource.data.added].a is int;
         allow update: if isPlayer() && changesOnly(['turns'])
           && request.resource.data.turns is map
           && resource.data.init.keys().toSet().hasAll(request.resource.data.turns.keys());
@@ -263,7 +279,7 @@ service cloud.firestore {
             && request.resource.data.effect.n is int && request.resource.data.effect.n > 0 && request.resource.data.effect.n <= 20))
           && request.resource.data.at == request.time
           && request.resource.data.by == email() && request.resource.data.player == me().name
-          && (request.resource.data.kind == 'foe' || (isGM() && request.resource.data.kind == 'pc'))
+          && (request.resource.data.kind == 'foe' || (isGM() && request.resource.data.kind in ['pc', 'ally']))
           && request.resource.data.target is string && request.resource.data.target.size() <= 200
           && request.resource.data.attacker is string && request.resource.data.attacker.size() <= 200
           && request.resource.data.weapon is string && request.resource.data.weapon.size() <= 200
@@ -287,7 +303,7 @@ service cloud.firestore {
           return isGM()
             || (who.kind == 'pc' && exists(/databases/$(database)/documents/campaigns/$(campaign)/characters/$(who.id)))
             || (who.kind == 'npc' && (exists(/databases/$(database)/documents/campaigns/$(campaign)/npcBios/$(who.id))
-              || (exists(fight) && who.id in get(fight).data.foes) || lentTo(who.id)));
+              || (exists(fight) && (who.id in get(fight).data.foes || who.id in get(fight).data.get('allies', {}))) || lentTo(who.id)));
         }
         allow read: if isGM() || (isPlayer() && resource.data.by == email());
         allow create: if isPlayer()

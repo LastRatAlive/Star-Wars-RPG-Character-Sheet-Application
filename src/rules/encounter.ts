@@ -11,25 +11,45 @@ import { defenseNow } from './stance'
 // the GM reveals them, and only by name, rough condition and the dice they add to attacks.
 export interface Score { s: number; a: number } // net successes and advantage on the initiative roll
 export interface Foe { name: string; state: string; down: boolean; melee: number; ranged: number; adversary: number; prone?: boolean; init?: Score }
+export interface Turn { who: string; done: boolean; key?: string } // key: who took it
 export interface Encounter {
   id: string
   round: number
-  init: Record<string, Score & { who: string }> // one player slot each, under the player's name
-  turns: Record<string, { who: string; done: boolean }> // player slots used this round, by slot
+  init: Record<string, Score & { who: string }> // one player slot for each character or lent NPC, under its key
+  turns: Record<string, Turn> // player slots used this round, by slot
+  allies?: Record<string, Foe> // lent NPCs with a slot, by NPC id
   foes: Record<string, Foe> // by NPC id
   foeTurns: Record<string, boolean>
 }
 export const newEncounter = (id: string, foes: Record<string, Foe>): Encounter => ({ id, round: 1, init: {}, turns: {}, foes, foeTurns: {} })
 
-export interface Slot { id: string; side: 'pc' | 'foe'; name: string; score: Score; who: string; done: boolean; skip: boolean }
+export interface Slot { id: string; side: 'pc' | 'foe'; name: string; score: Score; who: string; key?: string; done: boolean; skip: boolean }
 
 // Highest successes first, then advantage; players win ties. A player slot can be used by any
-// player, so it belongs to whoever takes it. A downed enemy's slot is passed over.
+// player, so it belongs to whoever takes it. A downed enemy's slot is passed over, and so is one
+// player slot for each lent NPC that goes down before its turn.
 export function slots(e: Encounter): Slot[] {
-  const pcs = Object.entries(e.init).map(([id, i]): Slot => ({ id, side: 'pc', name: i.who, score: { s: i.s, a: i.a }, who: e.turns[id]?.who ?? '', done: !!e.turns[id]?.done, skip: false }))
+  const pcs = Object.entries(e.init).map(([id, i]): Slot => ({ id, side: 'pc', name: i.who, score: { s: i.s, a: i.a }, who: e.turns[id]?.who ?? '', key: e.turns[id]?.key, done: !!e.turns[id]?.done, skip: false }))
   const foes = Object.entries(e.foes).filter(([, f]) => f.init).map(([id, f]): Slot => ({ id, side: 'foe', name: f.name, score: f.init!, who: f.name, done: !!e.foeTurns[id], skip: f.down }))
-  return [...pcs, ...foes].sort((x, y) => y.score.s - x.score.s || y.score.a - x.score.a || (x.side === y.side ? x.id.localeCompare(y.id) : x.side === 'pc' ? -1 : 1))
+  const all = [...pcs, ...foes].sort((x, y) => y.score.s - x.score.s || y.score.a - x.score.a || (x.side === y.side ? x.id.localeCompare(y.id) : x.side === 'pc' ? -1 : 1))
+  // Their own slot goes if it's still free, or else the last free one.
+  const free = all.filter((s) => s.side === 'pc' && !s.who)
+  const fallen = Object.keys(e.init).filter((k) => isDown(e, k) && !hasActed(e, k, e.init[k].who))
+  const spare = free.length - Object.keys(e.init).filter((k) => !isDown(e, k) && !hasActed(e, k, e.init[k].who)).length
+  const order = [...free.filter((s) => fallen.includes(s.id)), ...free.filter((s) => !fallen.includes(s.id)).reverse()]
+  for (const s of order.slice(0, Math.max(0, Math.min(fallen.length, spare)))) s.skip = true
+  return all
 }
+export const keyOf = (p: Person) => `${p.kind}:${p.id}`
+export function fromKey(key: string | undefined): Person | null {
+  const m = /^(character|npc):(.+)$/.exec(key ?? '')
+  return m ? { kind: m[1] as Person['kind'], id: m[2] } : null
+}
+const isDown = (e: Pick<Encounter, 'allies'>, key: string) => { const p = fromKey(key); return p?.kind === 'npc' && !!e.allies?.[p.id]?.down }
+// Whether someone has taken a turn this round, finished or not.
+export const hasActed = (e: Pick<Encounter, 'turns'>, key: string, who: string) => Object.values(e.turns).some((t) => (t.key ? t.key === key : t.who === who))
+// Those with a slot who can still take a turn this round.
+export const stillToAct = (e: Encounter) => Object.entries(e.init).filter(([k, i]) => !isDown(e, k) && !hasActed(e, k, i.who)).map(([key, i]) => ({ key, who: i.who }))
 export const currentSlot = (e: Encounter) => slots(e).find((s) => !s.done && !s.skip)
 // Whose sheet or statblock a turn belongs to. Player slots record a name, which is either a
 // character or an NPC the GM has lent out.
@@ -42,7 +62,7 @@ export function personFor(who: string, bios: Record<string, { name: string }>, n
   return npc ? { kind: 'npc', id: npc } : null
 }
 // Changes whenever the turn passes to someone else.
-export const turnKey = (e: Encounter) => { const s = currentSlot(e); return `${e.id} ${e.round} ${s ? `${s.side} ${s.id} ${s.who}` : ''}` }
+export const turnKey = (e: Encounter) => { const s = currentSlot(e); return `${e.id} ${e.round} ${s ? `${s.side} ${s.id} ${s.key ?? s.who}` : ''}` }
 export const nextEncounterRound = (e: Encounter): Pick<Encounter, 'round' | 'turns' | 'foeTurns'> => ({ round: e.round + 1, turns: {}, foeTurns: {} })
 
 // How an enemy looks from across the room.
@@ -127,7 +147,7 @@ export const critTriggers = (r: RollResult, crit: number | null) => (!r.succeede
 // A hit waiting for the GM's app, the only one that knows the target's soak and wounds.
 export interface Hit {
   encounter: string; by: string; player: string; attacker: string; weapon: string
-  kind: 'foe' | 'pc'; target: string
+  kind: 'foe' | 'pc' | 'ally'; target: string // ally: an NPC lent to a player
   damage: number; pierce: number; stun: boolean
   crit: { roll: number; bonus: number } | null
   effect?: { kind: Triggered; n: number } // a triggered quality instead of a hit. For Burn, damage is what each turn deals

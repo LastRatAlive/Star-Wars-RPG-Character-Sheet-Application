@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CritRow } from './crits'
-import { against, oneHanded, pairAgainst, pairBands, pairDice, pay, bandsFor, condition, critTriggers, currentSlot, type Encounter, foeFrom, type Hit, hitNpc, hitPc, newEncounter, nextEncounterRound, pastRange, slots, takeBack, upgradeDifficulty, personFor, turnKey } from './encounter'
+import { against, oneHanded, pairAgainst, pairBands, pairDice, pay, bandsFor, condition, critTriggers, currentSlot, type Encounter, foeFrom, fromKey, stillToAct, type Hit, hitNpc, hitPc, newEncounter, nextEncounterRound, pastRange, slots, takeBack, upgradeDifficulty, personFor, turnKey } from './encounter'
 import { burden, edge, edgeText, heldDefense, qualities } from './qualities'
 import { newNpc, type Npc, type NpcKind, standing } from './npc'
 import { tally } from './roller'
@@ -151,4 +151,23 @@ describe('what players see', () => {
     const e = newEncounter('f', {}), n = npc('rival', { stance: { fight: 'f', cover: 2, guard: 1 } })
     expect([foeFrom(n, undefined, e, 'x'), foeFrom(n)].map((f) => [f.melee, f.ranged])).toEqual([[1, 2], [0, 0]])
   })
+})
+
+describe('a player running several', () => {
+  const s = (n: number, who: string) => ({ s: n, a: 0, who }), down = { name: '', state: '', down: true, melee: 0, ranged: 0, adversary: 0 }
+  const e = (over: Partial<Encounter> = {}): Encounter => ({ ...newEncounter('f', {}), init: { 'character:ada': s(3, 'Ada'), 'npc:t1': s(2, 'Troopers'), 'npc:t2': s(1, 'Troopers') }, ...over })
+  const open = (x: Encounter) => slots(x).filter((y) => !y.done && !y.skip).map((y) => y.id)
+  it('gives each a turn, even under the same name', () => {
+    expect(open(e())).toHaveLength(3)
+    expect(stillToAct(e({ turns: { 'character:ada': { who: 'Troopers', key: 'npc:t1', done: true } } })).map((x) => x.key)).toEqual(['character:ada', 'npc:t2'])
+  })
+  it('passes over one slot when a group goes down before its turn', () => {
+    const allies = { t1: down }
+    expect(open(e({ allies }))).toEqual(['character:ada', 'npc:t2'])
+    // Ada used the group's slot, so the last free one goes instead.
+    expect(open(e({ allies, turns: { 'npc:t1': { who: 'Ada', key: 'character:ada', done: true } } }))).toEqual(['character:ada'])
+    // It had already gone, so nothing is spare.
+    expect(open(e({ allies, turns: { 'npc:t1': { who: 'Troopers', key: 'npc:t1', done: true } } }))).toEqual(['character:ada', 'npc:t2'])
+  })
+  it('reads who a slot belongs to', () => expect([fromKey('npc:t1'), fromKey('Ada'), fromKey(undefined)]).toEqual([{ kind: 'npc', id: 't1' }, null, null]))
 })

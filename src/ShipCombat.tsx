@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { bump, setTeamZone } from './actions'
 import { at } from './campaign'
 import { useCollection, useDoc } from './data'
+import { actorsOf } from './actors'
 import { Initiative, type Run } from './Encounter'
 import { db } from './firebase'
 import type { Bio, CrewMember, Department, Member, Ship, StationId, StationInfo, ZoneId } from './model'
@@ -48,7 +49,7 @@ export function ShipStrip({ round, me, bios, onOpen }: { round: ShipRound; me: M
   return (
     <div className={`gm-message combat-strip ${onOpen ? '' : 'stuck'} ${mine || (me.isGM && now?.side === 'foe') ? 'your-turn' : ''}`} role="status">
       <b>Ship round {round.round}</b>
-      {!me.isGM && !guest && !rolled && sheets && <><span>Roll initiative. Cool if you were ready, Vigilance if surprised.</span><Initiative player={me.name} sheets={sheets} bios={bios} lent={BLANK} run={run} save={act.shipInitiative} /></>}
+      {!me.isGM && !guest && !rolled && sheets && <><span>Roll initiative. Cool if you were ready, Vigilance if surprised.</span><Initiative actors={actorsOf(sheets, bios, BLANK)} sheets={sheets} lent={BLANK} run={run} save={(_, who, score) => act.shipInitiative(me.name, who, score)} /></>}
       {now ? now.side === 'foe' ? <><span>{now.name}'s turn</span>{me.isGM && <button className="primary" onClick={() => run(act.enemyShipDone(now.id, true))}>End turn</button>}</>
         : turn ? <><span>{mine ? 'Your turn' : `${turn.who}'s turn`} <span className="muted">· {Math.max(0, ORDERS - turn.orders.length)} of {ORDERS} orders left</span></span>
             {(mine || me.isGM) && <button className={turn.orders.length >= ORDERS ? 'primary' : ''} onClick={() => run(act.endShipTurn(now.id))}>End turn</button>}
@@ -136,7 +137,7 @@ function Muster({ round, members, bios, email, run }: { round: ShipRound; member
   const missing = Object.entries(members).filter(([, m]) => m.role === 'player' && !round.init[m.name])
   return (
     <section className="panel"><h2>Add to the order</h2>
-      {missing.map(([e, m]) => <div key={e} className="row wrap item"><b>{m.name}</b><Initiative player={m.name} sheets={Object.fromEntries(Object.entries(sheets).filter(([, x]) => x.owner === e))} bios={bios} lent={BLANK} run={run} save={act.shipInitiative} /></div>)}
+      {missing.map(([e, m]) => <div key={e} className="row wrap item"><b>{m.name}</b><Initiative actors={actorsOf(Object.fromEntries(Object.entries(sheets).filter(([, x]) => x.owner === e)), bios, BLANK)} sheets={sheets} lent={BLANK} run={run} save={(_, who, score) => act.shipInitiative(m.name, who, score)} /></div>)}
       <AddEnemy run={run} /></section>
   )
 }

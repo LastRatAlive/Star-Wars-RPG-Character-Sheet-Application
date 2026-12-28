@@ -372,8 +372,15 @@ export const hurtNpc = (id: string, wounds: number, strain: number) =>
 // Lending: one player runs the NPC until the GM takes it back.
 export const lendNpc = (id: string, email: string) => updateDoc(doc(db, at(`npcs/${id}`)), { player: email })
 export async function handOut(copies: NpcT[]) {
+  // A second group for the same player gets a number, so the two can be told apart.
+  const names = new Set((await getDocs(collection(db, at('npcs')))).docs.map((d) => d.get('name')))
   const batch = writeBatch(db)
-  for (const n of copies) batch.set(doc(collection(db, at('npcs'))), n)
+  for (const n of copies) {
+    let name = n.name
+    for (let i = 2; names.has(name); i++) name = `${n.name} ${i}`
+    names.add(name)
+    batch.set(doc(collection(db, at('npcs'))), { ...n, name })
+  }
   await batch.commit()
 }
 // Handed-out copies are deleted; lent originals come back as they are, wounds and all.

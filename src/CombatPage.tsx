@@ -4,13 +4,14 @@ import { at } from './campaign'
 import { CharacterTurn } from './CharacterSheet'
 import { useDoc } from './data'
 import * as act from './encounterActions'
-import { Face, type Go, Initiative, PersonLink, type Run } from './Encounter'
+import { actorsOf, npcId, useBench } from './actors'
+import { Face, type Go, Initiative, LeftOut, PersonLink, type Run } from './Encounter'
 import { db } from './firebase'
 import type { Bio, Member } from './model'
 import { Statblock } from './Npcs'
 import { useRoll } from './Rolls'
 import { CarePanel } from './Treat'
-import { condition, currentSlot, type Encounter, type Person, personFor, slots, turnKey } from './rules/encounter'
+import { condition, currentSlot, type Encounter, fromKey, keyOf, type Person, personFor, slots, stillToAct, turnKey } from './rules/encounter'
 import { isHidden, type Npc, npcDice } from './rules/npc'
 import { useSheets, useSkills } from './useCharacters'
 
@@ -32,7 +33,7 @@ export function CombatPage({ enc, isGM, who, email, npcs, bios, members, focus, 
       {!enc ? isGM && <Setup npcs={npcs} onStart={(shown, hidden) => run(act.startEncounter(who, npcs, shown, hidden))} />
         : <div className="sheet-cols">
             <div className="combat-side"><Order enc={enc} isGM={isGM} run={run} />
-              {isGM ? <Waiting enc={enc} members={members} email={email} bios={bios} npcs={npcs} run={run} /> : <Sighted enc={enc} />}</div>
+              {isGM ? <Waiting enc={enc} members={members} email={email} bios={bios} npcs={npcs} run={run} /> : <><Sighted enc={enc} /><Bench enc={enc} email={email} bios={bios} npcs={npcs} /></>}</div>
             <div className="sheet-right">{panel}
               {isGM && <><Foes enc={enc} npcs={npcs} run={run} onShow={(id) => onShow({ kind: 'npc', id })} /><Hits run={run} /><CarePanel />
                 <section className="panel"><EndButton onEnd={() => run(act.endEncounter(who))} /></section></>}</div>
@@ -56,14 +57,13 @@ function Acting({ enc, isGM, who, email, npcs, bios, focus, onShow, onFull, run 
   useEffect(() => { if (picked && top.current && (top.current.getBoundingClientRect().top < 0 || top.current.getBoundingClientRect().top > innerHeight * 0.6)) top.current.scrollIntoView({ block: 'start' }) }, [focus]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!sheets || !skills) return <section className="panel"><p className="muted">Loading…</p></section>
 
-  const acting = now && has(now.side === 'foe' ? { kind: 'npc', id: now.id } : now.who ? personFor(now.who, bios, npcs) : null)
+  const acting = now && has(now.side === 'foe' ? { kind: 'npc', id: now.id } : now.who ? fromKey(now.key) ?? personFor(now.who, bios, npcs) : null)
   const mine: Person[] = isGM ? [] : [...Object.keys(sheets).filter((id) => bios[id]).map((id): Person => ({ kind: 'character', id })), ...Object.keys(npcs).map((id): Person => ({ kind: 'npc', id }))]
-  const rolled = enc.init[who]?.who
-  const usual = isGM ? null : has(rolled ? personFor(rolled, bios, npcs) : null) ?? mine[0] ?? null
+  const next = stillToAct(enc), rolled = mine.find((p) => next.some((x) => x.key === keyOf(p))) ?? mine.find((p) => enc.init[keyOf(p)]) ?? (enc.init[who] ? personFor(enc.init[who].who, bios, npcs) : null)
+  const usual = isGM ? null : has(rolled) ?? mine[0] ?? null
   const p = picked ?? acting ?? usual
   const nameOf = (x: Person) => (x.kind === 'npc' ? npcs[x.id].name : bios[x.id].name)
   const same = (a: Person | null | undefined, b: Person | null | undefined) => !!a && !!b && a.kind === b.kind && a.id === b.id
-  const waiting = Object.values(enc.init).map((i) => i.who).filter((w) => !Object.values(enc.turns).some((t) => t.who === w))
   return (
     <div ref={top} className={`acting ${!isGM && now?.side === 'pc' && acting ? 'mine' : ''}`}>
       {mine.length > 1 && <div className="row wrap subtabs">{mine.map((x) => <button key={x.kind + x.id} className={same(x, p) ? 'active' : ''} onClick={() => onShow(x)}>{nameOf(x)}</button>)}</div>}
@@ -73,7 +73,7 @@ function Acting({ enc, isGM, who, email, npcs, bios, focus, onShow, onFull, run 
         : isGM && <section className="panel">
             {!now ? <p className="muted">{slots(enc).length ? 'Everyone has gone. Start the next round when you are ready.' : 'Roll initiative to begin. Whoever is up first opens here.'}</p>
               : <><h2>A player's turn</h2><p className="muted">Waiting for one of them to take it. You can also give it to someone:</p>
-                <div className="row wrap">{waiting.map((w) => <button key={w} onClick={() => run(act.takeSlot(now.id, w))}>{w}</button>)}</div></>}
+                <div className="row wrap">{next.map((x) => <button key={x.key} onClick={() => run(act.takeSlot(now.id, x))}>{x.who}</button>)}</div></>}
           </section>}
     </div>
   )
@@ -87,9 +87,9 @@ function Order({ enc, isGM, run }: { enc: Encounter; isGM: boolean; run: Run }) 
       {list.length === 0 && <p className="muted">Nobody has rolled initiative yet.</p>}
       <ol className="order">{list.map((s) => (
         <li key={s.side + s.id} className={`${s.side} ${s === now || (now?.id === s.id && now.side === s.side) ? 'now' : ''} ${s.done || s.skip ? 'done' : ''}`}>
-          {(s.side === 'foe' || s.who) && <Face who={s.side === 'foe' ? s.name : s.who} foe={s.side === 'foe' ? s.id : undefined} />}
-          <b>{s.side === 'foe' ? <PersonLink who={s.name} foe={s.id} /> : s.who ? <PersonLink who={s.who} /> : 'Any player'}</b>
-          <small className="muted">{s.side === 'pc' && <><PersonLink who={s.name} />'s roll · </>}{s.score.s} success, {s.score.a} advantage{s.skip ? ' · down' : s.done ? ' · done' : ''}</small>
+          {(s.side === 'foe' || s.who) && <Face who={s.side === 'foe' ? s.name : s.who} foe={s.side === 'foe' ? s.id : npcId(s.key)} />}
+          <b>{s.side === 'foe' ? <PersonLink who={s.name} foe={s.id} /> : s.who ? <PersonLink who={s.who} foe={npcId(s.key)} /> : 'Any player'}</b>
+          <small className="muted">{s.side === 'pc' && <><PersonLink who={s.name} foe={npcId(s.id)} />'s roll · </>}{s.score.s} success, {s.score.a} advantage{s.skip ? ' · down' : s.done ? ' · done' : ''}</small>
           {isGM && s.done && <button onClick={() => run(s.side === 'pc' ? act.reopenSlot(s.id) : act.foeDone(s.id, false))}>Reopen</button>}
           {isGM && s.side === 'pc' && !s.done && <button title="Removes this player slot" onClick={() => run(act.dropInitiative(s.id))}>Remove</button>}
         </li>
@@ -98,10 +98,18 @@ function Order({ enc, isGM, run }: { enc: Encounter; isGM: boolean; run: Run }) 
   )
 }
 
-// What players know about the other side.
+// Those this player left out, in case they join later.
+function Bench({ enc, email, bios, npcs }: { enc: Encounter; email: string; bios: Record<string, Bio>; npcs: Record<string, Npc> }) {
+  const sheets = useSheets(false, email), [bench, setBench] = useBench(enc.id)
+  return <LeftOut actors={actorsOf(sheets ?? {}, bios, npcs)} bench={bench} setBench={setBench} />
+}
+
+// What players know about both sides.
 function Sighted({ enc }: { enc: Encounter }) {
+  const allies = Object.entries(enc.allies ?? {}).sort(([, a], [, b]) => a.name.localeCompare(b.name))
   return (
-    <section className="panel"><h2>Enemies</h2>{Object.keys(enc.foes).length === 0 && <p className="muted">None in sight.</p>}
+    <section className="panel">{allies.length > 0 && <><h2>On your side</h2>{allies.map(([id, f]) => <div key={id} className="row item"><b>{f.name}</b><span className={f.down ? 'bad-text' : ''}>{f.state}</span></div>)}</>}
+      <h2>Enemies</h2>{Object.keys(enc.foes).length === 0 && <p className="muted">None in sight.</p>}
       {Object.entries(enc.foes).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, f]) => <div key={id} className="row item"><b>{f.name}</b><span className={f.down ? 'bad-text' : ''}>{f.state}</span></div>)}</section>
   )
 }
@@ -162,23 +170,27 @@ function NameBox({ label, name, button, always, onSave }: { label: string; name:
   return <span className="row tight"><label><span className="muted small">{label}</span> <input maxLength={100} value={text} onChange={(e) => setText(e.target.value)} /></label>{(always || ready) && <button className="primary" disabled={!ready} onClick={() => onSave(text.trim())}>{button}</button>}</span>
 }
 
-// Everyone without a place in the order yet: enemies in view, and players the GM can roll for.
+// Everyone without a place in the order yet: enemies in view, and whoever the players run.
 function Waiting({ enc, members, email, bios, npcs, run }: { enc: Encounter; members: Record<string, Member>; email: string; bios: Record<string, Bio>; npcs: Record<string, Npc>; run: Run }) {
   const sheets = useSheets(true, email) ?? {}
   const rollIt = useRoll()
   const { skills } = useSkills()
   const foes = Object.entries(enc.foes).filter(([id, f]) => npcs[id] && !f.init)
-  const missing = Object.entries(members).filter(([, m]) => m.role === 'player' && !enc.init[m.name])
-  if (!missing.length && !foes.length) return null
+  const [bench, setBench] = useBench(enc.id)
+  const players = Object.entries(members).filter(([, m]) => m.role === 'player' && !enc.init[m.name]).map(([e, m]) => ({ e, m, all: actorsOf(Object.fromEntries(Object.entries(sheets).filter(([, s]) => s.owner === e)), bios, Object.fromEntries(Object.entries(npcs).filter(([, n]) => n.player === e))) }))
+  const missing = players.map((p) => ({ ...p, toRoll: p.all.filter((a) => !enc.init[a.key] && !bench.includes(a.key)) })).filter((p) => p.toRoll.length || !p.all.length)
+  const out = players.flatMap((p) => p.all)
+  if (!missing.length && !foes.length && !out.some((a) => bench.includes(a.key))) return null
   const roll = (skill: 'COOL' | 'VIGIL', label: string) => foes.forEach(([id, f]) =>
     rollIt(f.name, `Initiative (${label})`, npcDice(npcs[id], skill, skills!), undefined, undefined, undefined, (r) => run(act.foeInitiative(id, { s: Math.max(0, r.success), a: r.advantage }))))
   return (
     <section className="panel"><h2>Still to roll</h2>
       {foes.length > 0 && <div className="row wrap item"><b>{foes.length === 1 ? foes[0][1].name : `${foes.length} enemies`}</b>
         <span className="row tight"><button className="primary" disabled={!skills} onClick={() => roll('COOL', 'Cool')}>Cool</button><button className="primary" disabled={!skills} onClick={() => roll('VIGIL', 'Vigilance')}>Vigilance</button></span></div>}
-      {missing.map(([e, m]) => <div key={e} className="row wrap item"><b>{m.name}</b>
-        <Initiative player={m.name} sheets={Object.fromEntries(Object.entries(sheets).filter(([, s]) => s.owner === e))} bios={bios} lent={Object.fromEntries(Object.entries(npcs).filter(([, n]) => n.player === e))} run={run} /></div>)}
-      {missing.length > 0 && <p className="muted small">Each player has these buttons too. Leave out anyone who isn't in the scene.</p>}</section>
+      {missing.map(({ e, m, toRoll }) => <div key={e} className="row wrap item"><b>{m.name}</b>
+        <Initiative actors={toRoll} sheets={sheets} lent={npcs} run={run} onLeaveOut={(k) => setBench(k, true)} /></div>)}
+      <LeftOut actors={out} bench={bench} setBench={setBench} />
+      {missing.length > 0 && <p className="muted small">Each player has these buttons too. Not here only clears them from your own list.</p>}</section>
   )
 }
 
