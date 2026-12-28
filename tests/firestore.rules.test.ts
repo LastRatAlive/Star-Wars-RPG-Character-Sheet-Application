@@ -190,6 +190,8 @@ describe('character sheets', () => {
     await assertFails(updateDoc(mine, { 'skills.GUNN': 5 }))
     await assertFails(updateDoc(mine, { owner: ENGINEER }))
     await assertFails(updateDoc(doc(as(ENGINEER), C, 'sheets', 'gunner'), { wounds: 9 }))
+    await assertSucceeds(updateDoc(mine, { stance: { fight: 'f', cover: 1 }, recovered: 2, strain: 0 }))
+    await assertFails(updateDoc(doc(as(ENGINEER), C, 'sheets', 'gunner'), { stance: { fight: 'f', cover: 1 } }))
     await assertSucceeds(updateDoc(doc(as(GM), C, 'sheets', 'gunner'), { xpAvailable: 5 }))
   })
   it('lets a player write their own obligation, duty and motivation, and nobody else\'s', async () => {
@@ -353,6 +355,9 @@ describe('NPCs', () => {
     await assertSucceeds(getDoc(squad))
     await assertSucceeds(getDocs(query(collection(as(MATT), C, 'npcs'), where('player', '==', MATT))))
     await assertSucceeds(updateDoc(squad, { taken: 6, strainTaken: 0 }))
+    await assertSucceeds(updateDoc(squad, { stance: { fight: 'f', cover: 1 } }))
+    await assertFails(updateDoc(squad, { stance: { fight: 'f', soak: 9 } }))
+    await assertFails(updateDoc(squad, { stance: 'hidden' }))
     await assertSucceeds(updateDoc(squad, { crits: [{ name: 'Stunned', effect: '' }] }))
     await assertFails(updateDoc(squad, { crits: 'none' }))
     await assertFails(updateDoc(squad, { taken: -1 }))

@@ -3,12 +3,14 @@ import {
   addDoc, collection, deleteDoc, deleteField, doc, FieldPath, getDoc, getDocs, increment, runTransaction, serverTimestamp, updateDoc, writeBatch, type Timestamp,
 } from 'firebase/firestore'
 import { log } from './actions'
+import { encounterOver } from './careActions'
 import { at } from './campaign'
 import { db } from './firebase'
 import { derive, type Sheet, type SpecInfo, talentRanks } from './rules/character'
 import type { CritRow, Injury } from './rules/crits'
 import { type Change, type Encounter, foeFrom, type Foe, type Hit, hitNpc, hitPc, newEncounter, nextEncounterRound, type Score, takeBack } from './rules/encounter'
 import type { Npc } from './rules/npc'
+import type { Stance } from './rules/stance'
 import { loadSpec } from './useCharacters'
 
 const stateRef = () => doc(db, at('combat/state'))
@@ -35,6 +37,7 @@ export async function startEncounter(who: string, npcs: Record<string, Npc>, sho
 }
 export async function endEncounter(who: string) {
   await Promise.all([deleteDoc(stateRef()), deleteDoc(hiddenRef())])
+  await encounterOver(false)
   await log(who, 'Encounter ended')
 }
 
@@ -68,6 +71,8 @@ export const nextRound = (from: number) => runTransaction(db, async (tx) => {
   if (e.round === from) tx.update(stateRef(), nextEncounterRound(e))
 })
 
+export const setStance = (kind: 'character' | 'npc', id: string, stance: Stance) => updateDoc(doc(db, at(`${kind === 'npc' ? 'npcs' : 'sheets'}/${id}`)), { stance })
+
 export const sendHit = (h: Hit) => addDoc(collection(db, at('combatHits')), { ...h, at: serverTimestamp() }).then((r) => r.id)
 
 // A player character's numbers, for the GM's side only.
@@ -75,7 +80,7 @@ export async function pcStats(sheet: Sheet) {
   const keys = sheet.specs.map((s) => s.key)
   const specs: Record<string, SpecInfo> = Object.fromEntries(await Promise.all(keys.map(async (k) => [k, await loadSpec(k)])))
   const d = derive(sheet, specs)
-  return { soak: d.soak.value, melee: d.meleeDefense.value, ranged: d.rangedDefense.value, adversary: 0, durable: durable(sheet, specs) }
+  return { soak: d.soak.value, melee: d.meleeDefense.value, ranged: d.rangedDefense.value, stance: sheet.stance, adversary: 0, durable: durable(sheet, specs) }
 }
 export const durable = (sheet: Sheet, specs: Record<string, SpecInfo>) => talentRanks(sheet, specs).find((t) => t.cell.name === 'Durable')?.ranks ?? 0
 export const pcStatsById = async (id: string) => pcStats((await getDoc(doc(db, at(`sheets/${id}`)))).data() as Sheet)

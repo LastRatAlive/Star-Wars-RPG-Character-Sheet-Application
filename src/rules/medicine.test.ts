@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Injury } from './crits'
-import { type CheckRoll, CLOCK, giveCheck, giveDose, type Healer, isDroid, kitFrom, npcIsDroid, options, type Patient, putBack, ranksIn, takeBackCare, TALENTS, type Treated, useOne } from './medicine'
+import { type CheckRoll, CLOCK, giveCheck, giveDose, type Healer, isDroid, kitFrom, npcIsDroid, options, type Patient, putBack, ranksIn, takeBackCare, TALENTS, type Treated, useOne, canRecover, slept } from './medicine'
 
 const clock = { day: 10, scene: 4 }
 const patient = (over: Partial<Patient> = {}): Patient => ({ droid: false, wounds: 6, limit: 12, strain: 5, crits: [], care: {}, ...over })
@@ -102,4 +102,12 @@ describe('who and what', () => {
     expect(putBack([], g)).toEqual([g])
     expect(putBack([g], g)[0].quantity).toBe(2)
   })
+})
+
+describe('resting', () => {
+  it('lets each character recover once after an encounter, until the next scene', () => {
+    const clock = { day: 1, scene: 4, rest: 4 }
+    expect([canRecover(clock, undefined), canRecover(clock, 3), canRecover(clock, 4), canRecover({ ...clock, scene: 5 }, 3), canRecover({ day: 1, scene: 0 }, undefined)]).toEqual([true, true, false, false, false])
+  })
+  it('heals a wound a night and clears strain', () => expect([slept({ wounds: 5 }, 1), slept({ wounds: 5 }, 7)]).toEqual([{ wounds: 4, strain: 0 }, { wounds: 0, strain: 0 }]))
 })

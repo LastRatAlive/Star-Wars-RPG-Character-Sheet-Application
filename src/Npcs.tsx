@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import * as act from './actions'
 import { DicePool, type RollIt, useRoll } from './Rolls'
 import type { Die } from './rules/roller'
-import { useEncounter } from './Encounter'
+import { Stances, useEncounter } from './Encounter'
+import { defenseNow, guardedNow } from './rules/stance'
 import { CHARACTERISTICS, type CharKey, type SkillInfo, type Weapon } from './rules/character'
 import { npcIsDroid, ranksIn, TALENTS } from './rules/medicine'
 import { Treat } from './Treat'
@@ -177,6 +178,8 @@ export function Statblock({ id, n, skills, rollIt, run, gm, brief }: {
   const seen = isGM ? enc?.foes[id] : undefined
   const secret = isGM && isHidden(n) && !seen
   const name = seen?.name ?? n.name
+  const base = { melee: n.meleeDefense, ranged: n.rangedDefense }, defense = defenseNow(base, n.stance, enc, n.name, id)
+  const guard: Die[] = guardedNow(n.stance, enc, n.name, id) ? ['s'] : []
   const rollFor = (what: string, dice: Die[]) => rollIt(name, what, dice, undefined, undefined, secret)
   const now = charsNow(n.chars, n.crits)
   const damage = (w: Weapon) => (w.damage === null ? undefined : w.damage + (w.addBrawn ? now.BR : 0))
@@ -205,7 +208,7 @@ export function Statblock({ id, n, skills, rollIt, run, gm, brief }: {
       {!brief && <div className="chars">{(Object.keys(CHARACTERISTICS) as CharKey[]).map((k) => <div key={k} className="char"><b className={now[k] < n.chars[k] ? 'bad-text' : ''}>{now[k]}</b><span>{CHARACTERISTICS[k]}</span></div>)}</div>}
       <div className="trackers">
         <div className="tracker"><span>Soak</span><b>{n.soak}</b></div>
-        <div className="tracker"><span>Defense M / R</span><b>{n.meleeDefense} / {n.rangedDefense}</b></div>
+        <div className="tracker"><span>Defense M / R</span><b>{defense.melee} / {defense.ranged}</b></div>
         <div className="tracker"><span>{n.kind === 'minion' ? `Group wounds (${n.wounds} each)` : 'Wounds'}</span><b>{n.taken} / {max}</b></div>
         {n.kind === 'nemesis' && <div className="tracker"><span>Strain</span><b>{n.strainTaken} / {n.strain}</b></div>}
         <div className="tracker"><span>{n.kind === 'minion' ? 'Standing' : 'Status'}</span><b className={up ? '' : 'bad-text'}>{n.kind === 'minion' ? `${up} of ${n.count}` : up ? 'Up' : 'Down'}</b></div>
@@ -216,8 +219,9 @@ export function Statblock({ id, n, skills, rollIt, run, gm, brief }: {
       <table className="cards"><tbody>{n.weapons.map((w, i) => (
         <tr key={i}><td><b>{w.name}</b><small className="muted">{[skills[w.skill]?.name ?? 'No skill set', w.range, w.qualities].filter(Boolean).join(' · ')}</small></td>
           <td>{damage(w) ?? '–'} dmg</td><td>crit {w.crit ?? '–'}</td><td><DicePool dice={npcDice(n, w.skill, skills)} /></td>
-          <td className="act-cell"><button className="primary" disabled={!skills[w.skill]} onClick={() => attack({ who: name, weapon: w, dice: npcDice(n, w.skill, skills), damage: damage(w), at: isGM && !n.player ? 'pc' : 'foe', hidden: secret })}>Attack</button></td></tr>
+          <td className="act-cell"><button className="primary" disabled={!skills[w.skill]} onClick={() => attack({ who: name, weapon: w, dice: [...npcDice(n, w.skill, skills), ...guard], damage: damage(w), at: isGM && !n.player ? 'pc' : 'foe', hidden: secret })}>Attack</button></td></tr>
       ))}</tbody></table>
+      {brief && <Stances kind="npc" id={id} name={n.name} stance={n.stance} base={base} run={run} />}
       <h3>Skills</h3>
       {known.length === 0 && <p className="muted">None listed.</p>}
       <div className="npc-skills">{known.map((k) => (

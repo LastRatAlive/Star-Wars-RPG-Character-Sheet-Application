@@ -2,6 +2,7 @@ import type { Weapon } from './character'
 import { critRow, critTotal, type CritRow, type Injury, toInjury, untreated } from './crits'
 import { dropMinion, hurt, type Npc, standing } from './npc'
 import type { Die, RollResult } from './roller'
+import { defenseNow } from './stance'
 
 // A fight between people. This record is what the whole table sees; enemies appear only once
 // the GM reveals them, and only by name, rough condition and the dice they add to attacks.
@@ -51,8 +52,10 @@ export function condition(n: Npc): string {
   return `${n.taken * 2 <= n.wounds ? 'hurt' : 'badly hurt'}${hurtBadly}`
 }
 export const adversaryRank = (n: Pick<Npc, 'talents'>) => Math.max(0, ...n.talents.map((t) => +(/^adversary\s+(\d+)/i.exec(t.name)?.[1] ?? 0)))
-export function foeFrom(n: Npc, was?: Foe): Foe {
-  return { name: was?.name || n.name, state: condition(n), down: !standing(n), melee: n.meleeDefense, ranged: n.rangedDefense, adversary: adversaryRank(n), ...(was?.init && { init: was.init }) }
+// Cover and guarded stance show once the fight they're in is given.
+export function foeFrom(n: Npc, was?: Foe, e: Encounter | null = null, id?: string): Foe {
+  const d = defenseNow({ melee: n.meleeDefense, ranged: n.rangedDefense }, n.stance, e, n.name, id)
+  return { name: was?.name || n.name, state: condition(n), down: !standing(n), melee: d.melee, ranged: d.ranged, adversary: adversaryRank(n), ...(was?.init && { init: was.init }) }
 }
 
 // Attacks.

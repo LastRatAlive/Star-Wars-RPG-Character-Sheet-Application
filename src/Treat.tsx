@@ -9,9 +9,11 @@ import { db } from './firebase'
 import { useGuest } from './guest'
 import { DicePool, useRoll } from './Rolls'
 import { SAMPLE } from './sample'
-import { type Care, CLOCK, type Clock, dosesToday, isDroid, type Kit, type Method, METHODS, npcIsDroid, type Option } from './rules/medicine'
+import { type Care, canRecover, CLOCK, type Clock, dosesToday, isDroid, type Kit, type Method, METHODS, npcIsDroid, type Option } from './rules/medicine'
 import { isHidden } from './rules/npc'
 import type { Die } from './rules/roller'
+import { type GameData, type Sheet, skillDice } from './rules/character'
+import { useGameData, useSheets } from './useCharacters'
 
 export interface TreatAs {
   who: care.Who; name: string
@@ -114,6 +116,34 @@ function TreatDialog({ as, onClose }: { as: TreatAs; onClose: () => void }) {
   )
 }
 
+// Shaking off strain after an encounter: one roll each, while the chance lasts.
+type RecoverProps = { id: string; name: string; sheet: Sheet; run: (p: Promise<unknown>) => void }
+export function Recover({ id, name, sheet, data, run, strip }: RecoverProps & { data: GameData; strip?: boolean }) {
+  const rollIt = useRoll(), { enc } = useEncounter()
+  const clock = { ...CLOCK, ...useDoc<Clock>(at('settings/medical')) }
+  const [busy, setBusy] = useState(false)
+  if (enc || !sheet.strain || !canRecover(clock, sheet.recovered)) return null
+  const go = (skill: string, label: string) => { setBusy(true); rollIt(name, `Catches their breath (${label})`, skillDice(sheet, skill, data), undefined, undefined, undefined, (r) => run(care.recover(id, r.success).finally(() => setBusy(false)))) }
+  return (
+    <div className={strip ? 'gm-message' : 'row wrap'} role="status">
+      <span><b>{strip ? `${name} can catch their breath.` : 'Catch your breath.'}</b> Recover 1 strain for each success.</span>
+      <span className="row wrap recover">{([['DISC', 'Discipline'], ['COOL', 'Cool']] as const).filter(([k]) => data.skills[k]).map(([k, l]) => <button key={k} className="primary" disabled={busy} onClick={() => go(k, l)}>{l} <DicePool dice={skillDice(sheet, k, data)} /></button>)}</span>
+    </div>
+  )
+}
+// Across the top of every page for a player whose characters can recover.
+export function RecoverStrips({ email, names }: { email: string; names: Record<string, { name: string }> }) {
+  const sheets = useSheets(false, email)
+  const [error, setError] = useState('')
+  const run = (p: Promise<unknown>) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }
+  return <>{error && <div className="gm-message" role="alert"><span className="bad-text">{error}</span></div>}
+    {Object.entries(sheets ?? {}).filter(([id, s]) => names[id] && s.strain > 0).map(([id, sheet]) => <RecoverStrip key={id} id={id} name={names[id].name} sheet={sheet} run={run} />)}</>
+}
+function RecoverStrip(p: RecoverProps) {
+  const { data } = useGameData(p.sheet)
+  return data ? <Recover {...p} data={data} strip /> : null
+}
+
 // The GM's app looks after treatments whatever page is open.
 export function CareEngine() {
   const [error, setError] = useState('')
@@ -130,6 +160,11 @@ export function CareEngine() {
 
 // The GM's calendar and the latest treatments, each with an Undo.
 export function CarePanel() {
+  const { bios } = useEncounter().people
+  const [days, setDays] = useState(0) // how much time is about to pass
+  const [awake, setAwake] = useState<string[]>([]) // those who don't get their rest
+  const pass = () => { run(care.passDays(days, Object.keys(bios).filter((id) => !awake.includes(id)))); setDays(0) }
+  const wait = (n: number) => { setAwake([]); setDays(days === n ? 0 : n) }
   const clock = { ...CLOCK, ...useDoc<Clock>(at('settings/medical')) }
   const [list, setList] = useState<(care.CareLog & { id: string })[]>([])
   const [error, setError] = useState('')
@@ -140,8 +175,12 @@ export function CarePanel() {
     <section className="panel">
       <h2>Healing <span className="round">Day {clock.day}</span></h2>
       {error && <p className="bad-text">{error}</p>}
-      <div className="row wrap"><button onClick={() => run(care.newScene())}>New scene</button><button onClick={() => run(care.passDays(1))}>New day</button><button onClick={() => run(care.passDays(7))}>A week passes</button></div>
-      <p className="muted small">A new scene, or starting a fight, lets everyone have another check for wounds. A new day also resets stimpacks and repair patches. An injury can be tried again after a week.</p>
+      <div className="row wrap"><button onClick={() => run(care.newScene())}>New scene</button><button onClick={() => run(care.encounterOver(true))}>Let everyone catch their breath</button><button aria-expanded={days === 1} onClick={() => wait(1)}>New day</button><button aria-expanded={days === 7} onClick={() => wait(7)}>A week passes</button></div>
+      {days > 0 && <div className="form">
+        <p className="full">Who got a full night's rest{days > 1 && ' every night'}? Each heals {days === 1 ? '1 wound' : `${days} wounds`} and clears their strain.</p>
+        {Object.entries(bios).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, b]) => <label key={id}><input type="checkbox" checked={!awake.includes(id)} onChange={(e) => setAwake(e.target.checked ? awake.filter((x) => x !== id) : [...awake, id])} /> {b.name}</label>)}
+        <span className="row full"><button className="primary" onClick={pass}>Move to day {clock.day + days}</button><button onClick={() => setDays(0)}>Cancel</button></span></div>}
+      <p className="muted small">A new scene, or starting a fight, lets everyone have another check for wounds. A new day also resets stimpacks and repair patches. An injury can be tried again after a week. Players can catch their breath when a fight ends, or when you let them after any other tense scene.</p>
       {list.map((e) => <div key={e.id} className="row item"><span>{e.text}{e.alert && <em className="warn-text"> Only you see this: {e.alert}</em>}</span><button onClick={() => run(care.undoCare(e.id))}>Undo</button></div>)}
     </section>
   )

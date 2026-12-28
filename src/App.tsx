@@ -1,5 +1,5 @@
 import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut, type User } from 'firebase/auth'
-import { CareEngine } from './Treat'
+import { CareEngine, RecoverStrips } from './Treat'
 import { useCallback, useEffect, useState } from 'react'
 import { BridgeBoard } from './BridgeBoard'
 import { Characters } from './Characters'
@@ -147,6 +147,7 @@ function Console({ user }: { user: User }) {
       {enc && <CombatStrip enc={enc} isGM={isGM} player={member.name} email={email} bios={bios ?? {}} lent={isGM ? {} : npcs ?? {}} onOpen={current === 'combat' && !shipFight ? null : () => openFight('people')} />}
       {round && <ShipStrip round={round} me={me} bios={bios ?? {}} onOpen={current === 'combat' && shipFight ? null : () => openFight('ship')} />}
       {isGM && <CareEngine />}
+      {!isGM && !guest && !round && <RecoverStrips email={email} names={bios ?? {}} />}
       {round && isGM && <RepairEngine round={round} />}
       {current === 'combat' && shipOn && (isGM || (enc && round)) && <nav className="tabs scale" aria-label="Kind of fight"><button className={shipFight ? '' : 'active'} onClick={() => setScale('people')}>People</button><button className={shipFight ? 'active' : ''} onClick={() => setScale('ship')}>Ships</button></nav>}
       {obligationOn && obligation?.session && <div className="gm-message" role="status"><b>Obligation:</b> {obligation.session}</div>}

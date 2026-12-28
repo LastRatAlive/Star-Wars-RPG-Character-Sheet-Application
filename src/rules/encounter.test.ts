@@ -109,4 +109,8 @@ describe('what players see', () => {
     const f = foeFrom(npc('rival', { talents: [{ name: 'Adversary 2', text: '' }] }), { ...foe(1, 1), name: 'Masked man' })
     expect(f).toEqual({ name: 'Masked man', state: 'unhurt', down: false, melee: 0, ranged: 0, adversary: 2, init: { s: 1, a: 1 } })
   })
+  it('adds the dice for cover and guarded stance', () => {
+    const e = newEncounter('f', {}), n = npc('rival', { stance: { fight: 'f', cover: 2, guard: 1 } })
+    expect([foeFrom(n, undefined, e, 'x'), foeFrom(n)].map((f) => [f.melee, f.ranged])).toEqual([[1, 2], [0, 0]])
+  })
 })

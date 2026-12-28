@@ -7,7 +7,7 @@ import type { Bio } from './model'
 import { derive, type Gear, type Sheet, type SpecInfo, talentRanks } from './rules/character'
 import type { Encounter } from './rules/encounter'
 import {
-  type Body, type CareChange, type CheckRoll, CLOCK, type Clock, giveCheck, giveDose, type Healer, isDroid, type Kit, type Method, METHODS, npcIsDroid, options, type Option,
+  type Body, type CareChange, type CheckRoll, CLOCK, type Clock, giveCheck, giveDose, type Healer, isDroid, type Kit, type Method, METHODS, npcIsDroid, options, type Option, canRecover, slept,
   type Patient, putBack, ranksIn, takeBackCare, TALENTS, useOne, wrongMethod,
 } from './rules/medicine'
 import { hurt, isHidden, maxWounds, type Npc } from './rules/npc'
@@ -38,9 +38,24 @@ export const drop = (id: string) => deleteDoc(ref(id))
 
 // The GM's calendar. A new day is also a new scene.
 export const newScene = () => setDoc(clockRef(), { scene: increment(1) }, { merge: true })
-export const passDays = (n: number) => runTransaction(db, async (tx) => {
+export const passDays = (n: number, rested: string[]) => runTransaction(db, async (tx) => {
   const c = { ...CLOCK, ...(await tx.get(clockRef())).data() }
+  const sheets = await Promise.all(rested.map((id) => tx.get(doc(db, at(`sheets/${id}`)))))
   tx.set(clockRef(), { day: c.day + n, scene: c.scene + 1 })
+  for (const s of sheets) if (s.exists()) tx.update(s.ref, slept(s.data() as Sheet, n))
+})
+// Everyone can catch their breath. `fresh` starts a new scene first, for an encounter that the
+// Combat page didn't run.
+export const encounterOver = (fresh: boolean) => runTransaction(db, async (tx) => {
+  const c = { ...CLOCK, ...(await tx.get(clockRef())).data() }, scene = c.scene + (fresh ? 1 : 0)
+  tx.set(clockRef(), { ...c, scene, rest: scene })
+})
+// One strain back for each success, once per encounter.
+export const recover = (id: string, successes: number) => runTransaction(db, async (tx) => {
+  const sheet = doc(db, at(`sheets/${id}`))
+  const c = { ...CLOCK, ...(await tx.get(clockRef())).data() }, s = (await tx.get(sheet)).data() as Sheet
+  if (!canRecover(c, s.recovered)) throw new Error('They have already caught their breath')
+  tx.update(sheet, { strain: Math.max(0, s.strain - Math.max(0, successes)), recovered: c.scene })
 })
 
 type Specs = Record<string, SpecInfo>

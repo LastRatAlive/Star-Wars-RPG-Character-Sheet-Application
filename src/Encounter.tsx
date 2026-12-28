@@ -16,6 +16,7 @@ import { d100 } from './rules/crits'
 import { against, type Band, bandsFor, critTriggers, currentSlot, type Encounter, foeFrom, type Foe, type Hit, isClose, pastRange, type Person, personFor, qualities, slots } from './rules/encounter'
 import { type Npc, npcDice } from './rules/npc'
 import { type Die, type RollResult } from './rules/roller'
+import { aimDice, coverNow, defenseNow, guardedNow, type Stance } from './rules/stance'
 import { weaponSound } from './rules/sounds'
 import { loadCrits, useGameData, useSheets, useSkills } from './useCharacters'
 
@@ -102,7 +103,7 @@ function HitEngine({ enc, npcs }: { enc: Encounter; npcs: Record<string, Npc> })
   useEffect(() => {
     for (const [id, was] of Object.entries(enc.foes)) {
       if (!npcs[id]) { act.dropFoe(id).catch(() => {}); continue }
-      const now = foeFrom(npcs[id], was)
+      const now = foeFrom(npcs[id], was, enc, id)
       if ((['state', 'down', 'melee', 'ranged', 'adversary'] as (keyof Foe)[]).some((k) => now[k] !== was[k])) act.setFoe(id, now).catch(() => {})
     }
   }, [enc, npcs])
@@ -118,6 +119,8 @@ function AttackDialog({ enc, spec, targets, player, email, onPlain, onClose }: {
   const rollIt = useRoll()
   const [target, setTarget] = useState(targets.length === 1 ? targets[0].id : '')
   const [band, setBand] = useState<Band>(bands.find((b) => b === 'Short') ?? bands[0])
+  const [aim, setAim] = useState(0) // maneuvers spent aiming
+  const [spot, setSpot] = useState(false)
   const [boost, setBoost] = useState(0)
   const [setback, setSetback] = useState(0)
   const [stun, setStun] = useState(q.stunOnly)
@@ -131,13 +134,13 @@ function AttackDialog({ enc, spec, targets, player, email, onPlain, onClose }: {
   useEffect(() => {
     if (spec.at !== 'pc' || !target) return
     let live = true
-    act.pcStatsById(target).then((s) => live && setPc({ id: target, melee: s.melee, ranged: s.ranged, adversary: 0 }), (e) => live && setError(e.message))
+    act.pcStatsById(target).then((s) => live && setPc({ id: target, ...defenseNow(s, s.stance, enc, targets.find((t) => t.id === target)?.name ?? ''), adversary: 0 }), (e) => live && setError(e.message))
     return () => { live = false }
-  }, [spec.at, target])
+  }, [spec.at, target, enc.round, enc.turns]) // eslint-disable-line react-hooks/exhaustive-deps
   // Keep the target's name on screen even if this hit takes it down.
   const [name, setName] = useState('')
   const stats = spec.at === 'pc' ? (pc?.id === target ? pc : null) : enc.foes[target] ?? NO_STATS
-  const extra = [...against(w, band, stats ?? NO_STATS), ...Array<Die>(boost).fill('b'), ...Array<Die>(setback).fill('s')]
+  const extra = [...against(w, band, stats ?? NO_STATS), ...aimDice(aim, spot), ...Array<Die>(boost).fill('b'), ...Array<Die>(setback).fill('s')]
   const triggers = result ? critTriggers(result, w.crit) : 0
   const bonus = (q.vicious + (spec.lethal ?? 0) + (uses - 1)) * 10
 
@@ -164,6 +167,9 @@ function AttackDialog({ enc, spec, targets, player, email, onPlain, onClose }: {
         <div className="targets">{targets.map((t) => <button key={t.id} aria-pressed={target === t.id} onClick={() => setTarget(t.id)}>{t.name}{t.state && <small>{t.state}</small>}</button>)}</div>
         {!isClose(w.skill) && <><h3>Range</h3><div className="targets bands">{bands.map((b) => <button key={b} aria-pressed={band === b} onClick={() => setBand(b)}>{b}</button>)}</div>
           {pastRange(w, band) && <p className="warn-text">That's past this weapon's {w.range.toLowerCase()} range. Check with the GM.</p>}</>}
+        <h3>Aiming</h3>
+        <div className="targets">{['No', 'One maneuver', 'Two maneuvers'].map((l, i) => <button key={l} aria-pressed={aim === i} onClick={() => setAim(i)}>{l}</button>)}</div>
+        {aim > 0 && <label className="toggle"><input type="checkbox" checked={spot} onChange={(e) => setSpot(e.target.checked)} /> At something in particular, such as a weapon or a leg (setback instead of boost)</label>}
         <div className="row wrap">{step('Boost', boost, setBoost)}{step('Setback', setback, setSetback)}</div>
         {q.canStun && <label className="toggle"><input type="checkbox" checked={stun} onChange={(e) => setStun(e.target.checked)} /> Set to stun</label>}
         <p><DicePool dice={[...spec.dice, ...extra]} /></p>
@@ -183,6 +189,27 @@ function AttackDialog({ enc, spec, targets, player, email, onPlain, onClose }: {
         <Hints r={{ ...result, ...purse }} where={['fight']} noCrit />
       </div>}
     </BottomSheet>
+  )
+}
+
+// Cover and guarded stance for one person in the fight.
+export function Stances({ kind, id, name, stance, base, run }: { kind: Person['kind']; id: string; name: string; stance?: Stance; base: { melee: number; ranged: number }; run: Run }) {
+  const { enc } = useContext(EncounterContext)
+  if (!enc) return null
+  const foe = kind === 'npc' ? id : undefined
+  const cover = coverNow(stance, enc), guarded = guardedNow(stance, enc, name, foe)
+  const save = (c: number, g: boolean) => run(act.setStance(kind, id, { fight: enc.id, ...(c && { cover: c }), ...(g && { guard: guarded ? stance!.guard! : enc.round }) }))
+  const now = defenseNow(base, stance, enc, name, foe)
+  return (
+    <div className="stances">
+      <h3>Stance</h3>
+      <div className="row wrap">
+        <button aria-pressed={cover > 0} onClick={() => save(cover ? 0 : 1, guarded)}>{cover ? 'Leave cover' : 'Take cover'}</button>
+        {cover > 0 && <label>Cover gives <select value={cover} onChange={(e) => save(+e.target.value, guarded)}>{[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>}
+        <button aria-pressed={guarded} onClick={() => save(cover, !guarded)}>{guarded ? 'Drop guard' : 'Guarded stance'}</button>
+      </div>
+      <p className="muted small">{cover || guarded ? `Defense is now ${now.melee} melee, ${now.ranged} ranged.${guarded ? ' Guarded adds a setback to their attacks, until the end of their next turn.' : ''}` : 'Each takes a maneuver.'}</p>
+    </div>
   )
 }
 

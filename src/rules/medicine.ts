@@ -15,13 +15,17 @@ export const METHODS: Record<Method, { label: string; droid: boolean; takes: str
 
 // The campaign's calendar, kept by the GM. Limits compare against it, so nothing has to be reset
 // on every sheet when a day passes or a new scene starts.
-export interface Clock { day: number; scene: number }
+export interface Clock { day: number; scene: number; rest?: number } // rest: the scene that just ended in a chance to catch their breath
 // Before the GM first moves it on. Scenes start at 0 because the first step adds 1 to nothing.
 export const CLOCK: Clock = { day: 1, scene: 0 }
 const NEVER = -1
 // What has been done for one patient: doses on that day, and the last scene with a wound check.
 export interface Care { day?: number; stims?: number; patches?: number; scene?: number }
 const DOSES = 5, PATCH = 3, WEEK = 7
+// After an encounter, each character can shake off some strain once. A new scene ends the chance.
+export const canRecover = (clock: Clock, recovered: number | undefined) => clock.rest === clock.scene && recovered !== clock.scene
+// A full night's rest heals one wound and clears strain. Droids mend themselves the same way.
+export const slept = (b: { wounds: number }, nights: number) => ({ wounds: Math.max(0, b.wounds - nights), strain: 0 })
 export const dosesToday = (care: Care | undefined, clock: Clock, kind: 'stims' | 'patches') => (care?.day === clock.day ? care[kind] ?? 0 : 0)
 
 export const isDroid = (species: string) => /\bdroid\b/i.test(species)
