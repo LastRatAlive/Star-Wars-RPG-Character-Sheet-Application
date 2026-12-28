@@ -133,6 +133,12 @@ function AttackDialog({ enc, spec, targets, near, isGM, player, email, onRolled,
   const second = other === '' ? undefined : spare[+other]
   const [switched, setSwitched] = useState(false) // now hitting with the second weapon
   const inHand: Armed = switched && second ? second : { weapon: w, damage: spec.damage }
+  const first = qualities(w.qualities), also = second && qualities(second.weapon.qualities)
+  const canSpray = first.auto || !!also?.auto
+  const [wantSpray, setSpray] = useState(false)
+  const spray = canSpray && (wantSpray || first.autoOnly || !!also?.autoOnly) // firing on Auto-fire
+  const [mark, setMark] = useState('') // who this hit is for, once Auto-fire moves on from the target
+  const [links, setLinks] = useState(0) // extra Linked hits so far with the weapon in hand
   const q = qualities(inHand.weapon.qualities), bands = second ? pairBands(w, second.weapon) : bandsFor(w)
   const rollIt = useRoll()
   const [target, setTarget] = useState(targets.length === 1 ? targets[0].id : '')
@@ -161,30 +167,32 @@ function AttackDialog({ enc, spec, targets, near, isGM, player, email, onRolled,
   const [name, setName] = useState('')
   const stats = spec.at === 'pc' ? (pc?.id === target ? pc : null) : enc.foes[target] ?? NO_STATS
   const dice = second ? spec.pair!.dice(w.skill, second.weapon.skill) : spec.dice
-  const extra = [...(second ? pairAgainst(w, second.weapon, band, stats ?? NO_STATS) : against(w, band, stats ?? NO_STATS)), ...aimDice(aim, spot), ...Array<Die>(boost).fill('b'), ...Array<Die>(setback).fill('s')]
+  const extra = [...(second ? pairAgainst(w, second.weapon, band, stats ?? NO_STATS, spray ? 1 : 0) : against(w, band, stats ?? NO_STATS, spray ? 1 : 0)), ...aimDice(aim, spot), ...Array<Die>(boost).fill('b'), ...Array<Die>(setback).fill('s')]
   const triggers = result ? critTriggers({ ...result, ...purse }, inHand.weapon.crit) : 0
   const bonus = (q.vicious + (spec.lethal ?? 0) + (uses - 1)) * 10
 
   const go = () => {
     const targetName = targets.find((t) => t.id === target)?.name ?? ''
-    setName(targetName)
+    setName(targetName); setMark(target)
     onRolled(Math.max(0, aim - held))
     rollIt(spec.who, `${w.name}${second ? ` and ${second.weapon.name}` : ''} at ${targetName}`, [...dice, ...extra], spec.damage, weaponSound(w), spec.hidden, (r) => { setResult(r); setPurse({ advantage: r.advantage, triumph: r.triumph }); setDamage((spec.damage ?? 0) + Math.max(0, r.success)) })
   }
   const send = (crit: boolean) => {
     setError('')
     const hit: Hit = {
-      encounter: enc.id, by: email, player, attacker: spec.hidden ? 'Someone' : spec.who, weapon: spec.hidden ? '' : inHand.weapon.name, kind: spec.at, target,
+      encounter: enc.id, by: email, player, attacker: spec.hidden ? 'Someone' : spec.who, weapon: spec.hidden ? '' : inHand.weapon.name, kind: spec.at, target: mark,
       damage: Math.max(0, Math.round(damage)), pierce: q.pierce, stun, crit: crit ? { roll: d100(), bonus } : null,
     }
     setSent('')
     act.sendHit(hit).then((id) => { setSent(id); if (crit && inHand.weapon.crit) setPurse((p) => spend(p, uses, inHand.weapon.crit!, false)) }, (e) => { setSent(null); setError(e.message) })
   }
   // Another hit from the same roll, once it's paid for.
-  const more = (next: Armed) => {
+  const more = (next: Armed, who = target) => {
     const left = pay(purse, EXTRA_COST)
     if (!left || !result) return
-    setPurse(left); setSent(null); setUses(1); setSwitched(next === second)
+    setPurse(left); setSent(null); setUses(1); setSwitched(next === second); setMark(who)
+    setName(targets.find((t) => t.id === who)?.name ?? name)
+    setLinks(next === inHand ? links + 1 : 0)
     setDamage((next.damage ?? 0) + Math.max(0, result.success))
     if (next === second && !switched) setStun(qualities(next.weapon.qualities).stunOnly)
   }
@@ -200,6 +208,8 @@ function AttackDialog({ enc, spec, targets, near, isGM, player, email, onRolled,
           {pastRange(w, band) && <p className="warn-text">That's past this weapon's {w.range.toLowerCase()} range. Check with the GM.</p>}</>}
         {spare.length > 0 && <label className="row">Other hand <select value={other} onChange={(e) => setOther(e.target.value)}><option value="">Nothing, or not attacking with it</option>{spare.map((x, i) => <option key={i} value={i}>{x.weapon.name}</option>)}</select></label>}
         {second && <p className="muted small">A combined check: {w.skill === second.weapon.skill ? 'one' : 'two'} harder, with your lower skill and characteristic. Both must be one-handed.</p>}
+        {canSpray && <label className="toggle"><input type="checkbox" checked={spray} disabled={first.autoOnly || !!also?.autoOnly} onChange={(e) => setSpray(e.target.checked)} /> Auto-fire: one harder, with a chance of extra hits</label>}
+        {spray && targets.length > 1 && <p className="muted small">Spraying more than one target? Decide now, and aim at the hardest one to hit.</p>}
         <h3>Aiming</h3>
         <div className="targets">{['No', 'One maneuver', 'Two maneuvers'].map((l, i) => <button key={l} aria-pressed={aim === i} onClick={() => setAim(i)}>{l}</button>)}</div>
         {aim > held && <p className="muted small">Uses {aim - held === 1 ? 'a maneuver' : 'both maneuvers'} this turn.</p>}
@@ -220,9 +230,11 @@ function AttackDialog({ enc, spec, targets, near, isGM, player, email, onRolled,
             <button className={triggers ? '' : 'primary roll-now'} onClick={() => send(false)}>Hit {name}{second && ` with ${inHand.weapon.name}`}{triggers > 0 && ', no crit'}</button>
           </div></>}
         {sent !== null && <Reply id={sent} />}
-        {result.succeeded && sent && q.again && <p><button disabled={!canPay} onClick={() => more(inHand)}>Hit again, Linked or Auto-fire ({COST_TEXT})</button></p>}
+        {result.succeeded && sent && links < q.linked && !(spray && q.auto) && <p><button disabled={!canPay} onClick={() => more(inHand)}>Hit again, Linked ({COST_TEXT})</button></p>}
+        {result.succeeded && sent && spray && q.auto && <><h3>Auto-fire</h3><p className="muted small">Each extra hit takes {COST_TEXT}. Who does the next one hit?</p>
+          <div className="targets">{targets.map((t) => <button key={t.id} disabled={!canPay} onClick={() => more(inHand, t.id)}>{t.name}{t.state && <small>{t.state}</small>}</button>)}</div></>}
         {result.succeeded && sent && second && !switched && <p><button className="primary" disabled={!canPay} onClick={() => more(second)}>Also hit with {second.weapon.name} ({COST_TEXT})</button></p>}
-        {q.blast > 0 && (!result.succeeded || sent) && <Blast key={String(switched)} rating={q.blast} hit={result.succeeded} success={result.success} purse={purse} onPay={setPurse} near={near} target={{ kind: spec.at, id: target }} isGM={isGM}
+        {q.blast > 0 && (!result.succeeded || sent) && <Blast key={String(switched)} rating={q.blast} hit={result.succeeded} success={result.success} purse={purse} onPay={setPurse} near={near} target={{ kind: spec.at, id: mark }} isGM={isGM}
           make={(c, damage) => ({ encounter: enc.id, by: email, player, attacker: spec.hidden ? 'Someone' : spec.who, weapon: spec.hidden ? '' : `${inHand.weapon.name} (blast)`, kind: c.kind, target: c.id, damage, pierce: q.pierce, stun, crit: null })} />}
         <Hints r={{ ...result, ...purse }} where={['fight']} noCrit />
       </div>}

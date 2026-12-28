@@ -40,7 +40,8 @@ describe('building an attack', () => {
   it('upgrades difficulty for Adversary', () => expect([upgradeDifficulty(2, 1), upgradeDifficulty(1, 2), upgradeDifficulty(1, 3)].map((d) => d.join(''))).toEqual(['pr', 'pr', 'rr']))
   it('reads weapon qualities', () => {
     expect(qualities('Pierce 2, Vicious 3, Stun Setting')).toMatchObject({ pierce: 2, vicious: 3, canStun: true, stunOnly: false, accurate: 0 })
-    expect(qualities('Breach 1, Linked 1, Stun Damage')).toMatchObject({ pierce: 10, again: true, stunOnly: true })
+    expect(qualities('Breach 1, Linked 1, Stun Damage')).toMatchObject({ pierce: 10, linked: 1, auto: false, stunOnly: true })
+    expect(['Auto-fire', 'Autofire, Pierce 1', 'Auto-Fire (Only)', 'Linked 2'].map((x) => { const q = qualities(x); return [q.auto, q.autoOnly, q.linked] })).toEqual([[true, false, 0], [true, false, 0], [true, true, 0], [false, false, 2]])
   })
   it('reads Blast, and tells it from a blaster', () => {
     expect(['Blast 6, Stun Damage', 'Blast 0', 'Blast -', 'Blaster', 'Blast 10'].map((x) => qualities(x).blast)).toEqual([6, 0, 0, 0, 10])
@@ -50,6 +51,7 @@ describe('building an attack', () => {
     expect(pairAgainst(w('RANGLT'), w('RANGLT'), 'Short', none).join('')).toBe('ppss')
     expect(pairAgainst(w('RANGLT'), w('MELEE'), 'Engaged', none).join('')).toBe('ppppss')
     expect(pairAgainst(w('RANGLT', 'Accurate 1'), w('RANGLT', 'Accurate 1'), 'Medium', { ...none, adversary: 1 }).join('')).toBe('pprssbb')
+    expect([against(w('RANGHVY'), 'Medium', { ...none, adversary: 1 }, 1), pairAgainst(w('RANGLT'), w('RANGLT'), 'Short', none, 1)].map((d) => d.join(''))).toEqual(['pprss', 'pppss'])
     expect([pairBands(w('RANGLT'), w('MELEE')), pairBands(w('MELEE'), w('RANGLT')), pairBands(w('RANGLT'), w('RANGLT')).length]).toEqual([['Engaged'], ['Engaged'], 5])
     expect(['RANGLT', 'MELEE', 'RANGHVY', 'GUNN'].map(oneHanded)).toEqual([true, true, false, false])
   })
