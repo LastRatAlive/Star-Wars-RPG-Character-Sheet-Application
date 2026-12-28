@@ -1,0 +1,9 @@
+{
+  "id": "campaign-console",
+  "name": "Campaign Console",
+  "version": "1.0.0",
+  "minAppVersion": "1.11.4",
+  "description": "Pulls live campaign data from the campaign console into your notes. It only reads the console and never changes it.",
+  "author": "LastRatAlive",
+  "isDesktopOnly": false
+}

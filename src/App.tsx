@@ -2,6 +2,7 @@ import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut, 
 import { useCallback, useEffect, useState } from 'react'
 import { BridgeBoard } from './BridgeBoard'
 import { Characters } from './Characters'
+import { ConnectObsidian } from './ConnectObsidian'
 import { CombatPage, type Focus } from './CombatPage'
 import { CombatStrip, EncounterProvider } from './Encounter'
 import { RepairEngine, ShipPage, ShipStrip } from './ShipCombat'
@@ -140,6 +141,7 @@ function Console({ user }: { user: User }) {
       </nav>
       {guest && <div className="gm-message" role="note"><span>You're visiting as a guest. Look at anything you like: you can't change the campaign, and dice you roll are seen only by you.</span></div>}
       {message?.text && <div className="gm-message"><b>Message from the GM:</b> {message.text}</div>}
+      {isGM && <ConnectObsidian />}
       <DestinyCall />
       {enc && <CombatStrip enc={enc} isGM={isGM} player={member.name} email={email} bios={bios ?? {}} lent={isGM ? {} : npcs ?? {}} onOpen={current === 'combat' && !shipFight ? null : () => openFight('people')} />}
       {round && <ShipStrip round={round} me={me} bios={bios ?? {}} onOpen={current === 'combat' && shipFight ? null : () => openFight('ship')} />}
