@@ -153,7 +153,7 @@ interface GmTools { players: [string, Member][]; notes: string; onEdit: () => vo
 // One player runs this NPC, or several each get a fresh copy for the scene.
 function Lend({ id, n, players, run }: { id: string; n: Npc; players: [string, Member][]; run: (p: Promise<unknown>) => void }) {
   const [chosen, setChosen] = useState<string[] | null>(null)
-  if (players.length === 0) return <p className="muted">Once players are on the crew list, you can lend them this NPC to run.</p>
+  if (players.length === 0) return <p className="muted">Once you've added players on the GM page, you can lend them this NPC to run.</p>
   return (
     <div className="row wrap">
       <label>Played by <select value={n.player} onChange={(e) => run(act.lendNpc(id, e.target.value))}><option value="">You (GM)</option>{players.map(([e, m]) => <option key={e} value={e}>{m.name}</option>)}</select></label>

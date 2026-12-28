@@ -103,14 +103,14 @@ function Console({ user }: { user: User }) {
   }
 
   const lent = isGM ? [] : Object.values(npcs ?? {})
-  const views: View[] = [...(shipOn ? (guest ? ['bridge', 'roster', 'logistics'] : ['bridge', 'station', 'roster', 'logistics']) as View[] : []), 'characters', ...(isGM || enc || round ? ['combat'] as View[] : []), ...(isGM ? ['obligation', 'npcs'] as View[] : lent.length ? ['squad'] as View[] : []), 'notes', 'threads', ...(isGM && shipOn ? ['gm'] as View[] : [])]
+  const views: View[] = [...(shipOn ? (guest ? ['bridge', 'roster', 'logistics'] : ['bridge', 'station', 'roster', 'logistics']) as View[] : []), 'characters', ...(isGM || enc || round ? ['combat'] as View[] : []), ...(isGM ? ['obligation', 'npcs'] as View[] : lent.length ? ['squad'] as View[] : []), 'notes', 'threads', ...(isGM ? ['gm'] as View[] : [])]
   const phone = usePhone()
   // The pages each person uses most get a tab on phones; the rest go under More.
   const main = (isGM ? GM_TABS : guest ? GUEST_TABS : enc || round ? FIGHT_TABS : PLAYER_TABS).filter((v) => views.includes(v)).slice(0, 4)
   const current: View = view && views.includes(view) ? view : phone ? main[0] ?? views[0] : views[0]
 
   if (member === undefined) return <Splash>Checking clearance…</Splash>
-  if (!member) return <Splash><p>{user.email} isn't on the crew list. Ask the GM to add you.</p><button onClick={() => signOut(auth)}>Sign out</button></Splash>
+  if (!member) return <Splash><p>{user.email} isn't on this campaign's list. Ask the GM to add you.</p><button onClick={() => signOut(auth)}>Sign out</button></Splash>
 
   const me = { isGM, name: member.name, email, station: member.station ?? '' as const }
   return (
@@ -126,7 +126,7 @@ function Console({ user }: { user: User }) {
           {syncing && <span className="syncing" title="Showing the saved copy until the server answers">SYNCING…</span>}
           {ship?.redAlert && <span className="alert-badge" role="status">RED ALERT</span>}
           {ship?.combat.active && <span className="round">COMBAT · ROUND {ship.combat.round}</span>}
-          {!phone && <><span>{member.name} · {member.role === 'gm' ? 'GM' : guest ? 'Guest' : member.station}</span>
+          {!phone && <><span>{[member.name, member.role === 'gm' ? 'GM' : guest ? 'Guest' : shipOn && member.station].filter(Boolean).join(' · ')}</span>
           <button onClick={() => signOut(auth)}>Sign out</button></>}
         </div>
       </header>
@@ -162,10 +162,11 @@ function Console({ user }: { user: User }) {
         : current === 'obligation' && isGM ? (bios ? <ObligationPage bios={bios} on={obligationOn} morality={!!campaign?.modules?.morality} email={email} who={member.name} /> : <p className="loading">Loading characters…</p>)
         : current === 'npcs' && isGM ? (npcs ? <Npcs key={`${npcOpen} ${visit}`} first={npcOpen} npcs={npcs} members={members ?? {}} start={npcStart} onStarted={npcStarted} /> : <p className="loading">Loading NPCs…</p>)
         : current === 'squad' ? <Squad npcs={npcs ?? {}} />
+        : current === 'gm' && isGM && (!shipOn || ship === null || (ship && departments && crew && craft))
+          ? <GMPanel shipData={ship && departments && crew && craft ? { ship, departments, crew, craft } : null} hasShip={shipOn} campaignName={campaign?.name ?? 'Campaign'} members={members} who={member.name} />
         : !shipOn ? <p className="loading">This campaign has no ship module switched on.</p>
         : current === 'logistics' ? <Logistics logistics={logistics} cargo={cargo ?? {}} captives={captives ?? {}} isGM={isGM} who={member.name} />
         : !(ship && departments && crew && craft) ? <p className="loading">{ship === null ? 'No ship data yet.' : 'Loading ship status…'}</p>
-        : current === 'gm' && isGM ? <GMPanel ship={ship} departments={departments} crew={crew} craft={craft} who={member.name} />
         : current === 'roster' ? <RosterPage email={email} crew={crew} departments={departments} isGM={isGM} who={member.name}
             npcs={npcs ?? {}} bios={bios ?? {}} cards={npcCards ?? {}} onSheet={(id) => { setSheetStart(id); setView('characters') }} onStatblock={(c) => { setNpcStart(c); setView('npcs') }} />
         : current === 'station' ? (member.role === 'gm' || member.station

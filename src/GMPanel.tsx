@@ -15,6 +15,7 @@ import { ShipCrits } from './Crits'
 import { hullLimit, strainLimit } from './rules/crits'
 import { RedAlertSwitch } from './RedAlert'
 import { SOUNDS } from './rules/sounds'
+import { Players } from './Players'
 import { feedPath, playSound, startSounds, stopSounds, useSoundFeed } from './sound'
 
 const ZONES: ZoneId[] = ['bridge', 'fore', 'port', 'core', 'starboard', 'aft']
@@ -26,8 +27,11 @@ function useRun() {
   return { run, error }
 }
 
-export function GMPanel({ ship, departments, crew, craft, who }: {
-  ship: Ship; departments: Record<string, Department>; crew: Record<string, CrewMember>; craft: Record<string, Craft>; who: string
+export type ShipData = { ship: Ship; departments: Record<string, Department>; crew: Record<string, CrewMember>; craft: Record<string, Craft> }
+
+// The ship's controls show only in a campaign that has one.
+export function GMPanel({ shipData, hasShip, campaignName, members, who }: {
+  shipData: ShipData | null; hasShip: boolean; campaignName: string; members: Record<string, Member> | undefined; who: string
 }) {
   const { run, error } = useRun()
   const drill = useDoc<{ active: boolean }>(at('gm/drill'))
@@ -35,21 +39,30 @@ export function GMPanel({ ship, departments, crew, craft, who }: {
   return (
     <div className="board gm">
       {error && <div className="panel error-bar">{error}</div>}
-      <CombatControls ship={ship} drill={!!drill} run={run} who={who} />
+      {shipData && <ShipControls {...shipData} drill={!!drill} run={run} who={who} />}
+      <Messages members={members} run={run} />
+      <DiscordSounds run={run} />
+      <Players members={members} hasShip={hasShip} run={run} who={who} />
+      <ChangeLog campaignName={campaignName} run={run} />
+    </div>
+  )
+}
+
+type Run = (p: Promise<unknown>) => void
+
+function ShipControls({ ship, departments, crew, craft, drill, run, who }: ShipData & { drill: boolean; run: Run; who: string }) {
+  return (
+    <>
+      <CombatControls ship={ship} drill={drill} run={run} who={who} />
       <DamageEntry ship={ship} departments={departments} crew={crew} run={run} who={who} />
       <SystemsControl ship={ship} run={run} who={who} />
       <WeaponsControl ship={ship} run={run} who={who} />
       <ShipCrits ship={ship} craft={craft} run={run} who={who} />
       <CraftControl craft={craft} run={run} who={who} />
       <MobileTeams departments={departments} run={run} />
-      <Messages run={run} />
-      <DiscordSounds run={run} />
-      <ChangeLog run={run} />
-    </div>
+    </>
   )
 }
-
-type Run = (p: Promise<unknown>) => void
 
 function CombatControls({ ship, drill, run, who }: { ship: Ship; drill: boolean; run: Run; who: string }) {
   const [confirming, setConfirming] = useState(false)
@@ -201,15 +214,14 @@ function MobileTeams({ departments, run }: { departments: Record<string, Departm
   )
 }
 
-function Messages({ run }: { run: Run }) {
-  const members = useCollection<Member>(at('members'))
+function Messages({ members, run }: { members: Record<string, Member> | undefined; run: Run }) {
   const messages = useCollection<{ text: string }>(at('messages'))
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const players = Object.entries(members ?? {}).filter(([, m]) => m.role === 'player')
   return (
     <section className="panel gm-messages">
       <h2>Messages to players</h2>
-      {players.length === 0 && <p className="muted">No players on the crew list yet.</p>}
+      {players.length === 0 && <p className="muted">No players yet. Add them under Players and guests.</p>}
       {players.map(([email, m]) => (
         <div key={email} className="row wrap">
           <b>{m.name}</b>
@@ -244,13 +256,13 @@ function DiscordSounds({ run }: { run: Run }) {
 }
 
 // The last 40 changes, newest first, plus a backup download.
-function ChangeLog({ run }: { run: Run }) {
+function ChangeLog({ campaignName, run }: { campaignName: string; run: Run }) {
   const [entries, setEntries] = useState<{ id: string; who: string; what: string; at?: { toDate(): Date } }[]>([])
   useEffect(() => onSnapshot(query(collection(db, at('log')), orderBy('at', 'desc'), limit(40)), (s) =>
     setEntries(s.docs.map((d) => ({ id: d.id, ...(d.data() as { who: string; what: string; at?: { toDate(): Date } }) })))), [])
   return (
     <section className="panel gm-log">
-      <h2>Change log <button onClick={() => run(act.downloadBackup('campaign'))}>Download backup</button></h2>
+      <h2>Change log <button onClick={() => run(act.downloadBackup(campaignName))}>Download backup</button></h2>
       <ul className="log-list">
         {entries.map((e) => (
           <li key={e.id}><span className="muted">{e.at?.toDate().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) ?? '…'}</span> <b>{e.who}</b> {e.what}</li>
