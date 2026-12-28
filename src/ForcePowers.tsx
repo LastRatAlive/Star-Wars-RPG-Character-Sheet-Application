@@ -1,7 +1,7 @@
 import { type CSSProperties, useState } from 'react'
 import { BottomSheet } from './BottomSheet'
 import type { GameData, Request, Sheet } from './rules/character'
-import { forceRating, lines, type PowerInfo, powerPrice, upgrades } from './rules/forcePower'
+import { forceRating, lines, type PowerInfo, powerPrice } from './rules/forcePower'
 import type { CellState } from './TalentTree'
 
 type Ask = (r: Omit<Extract<Request, { kind: 'power' }>, 'id'>) => void
@@ -63,16 +63,5 @@ export function ForcePowers({ sheet, after, data, locked, onAsk }: { sheet: Shee
       <p className="muted">Needs Force rating {Math.max(1, info.rating)}. From {info.books.join(', ')}.</p>
       <PowerTree info={info} />
     </BottomSheet>}
-  </>
-}
-
-// The bought parts of each power, as a reminder during play.
-export function PowerNotes({ sheet, data }: { sheet: Sheet; data: GameData }) {
-  const mine = (sheet.powers ?? []).flatMap((p) => { const info = data.powers?.[p.key]; return info ? [{ ...p, info }] : [] })
-  if (mine.length === 0) return null
-  return <>
-    <h3>Force powers</h3>
-    {mine.map(({ key, bought, info }) => { const more = upgrades(info, bought); return <div key={key} className="talent-line"><p><b>{info.name}</b> {info.cells[0].text}</p>
-      {more.length > 0 && <ul>{more.map(({ cell, ranks }) => <li key={cell.key}><b>{cell.name}{ranks > 1 && ` ×${ranks}`}</b> {cell.text}</li>)}</ul>}</div> })}
   </>
 }

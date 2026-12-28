@@ -51,3 +51,38 @@ export function upgrades(info: PowerInfo, bought: number[]) {
   }
   return [...out.values()]
 }
+
+// How many Force points each way of using an ability costs, read from its text: "spend [Force
+// point] [Force point]" is 2. Statblocks write a Force point as LightDark.
+export function pointCosts(text: string): number[] {
+  const t = text.replace(/LightDark/g, '[Force point]')
+  const found = [...t.matchAll(/\bspend(?:s|ing)?\b(?: up to)?((?: ?\[Force point\])+)/gi)].map((m) => m[1].match(/\[/g)!.length)
+  return [...new Set(found)].sort((a, b) => a - b)
+}
+// Force dice an ongoing effect needs, or 0 when the text describes no such effect.
+export function commitCost(text: string): number {
+  const m = /\bcommit(?:ting)?\b(?: one or more| one additional)?((?: ?\[Force\])+)/i.exec(text)
+  return m ? m[1].match(/\[/g)!.length : 0
+}
+
+// Force dice tied up in ongoing effects. Until freed, each lowers the Force rating by one.
+export interface Committed { name: string; dice: number }
+export const committedDice = (list: Committed[] = []) => list.reduce((n, c) => n + c.dice, 0)
+// Changes the dice on one effect, never past what's free. At 0 the effect ends.
+export function commit(list: Committed[] = [], name: string, by: number, rating: number): Committed[] {
+  const has = list.find((c) => c.name === name), free = Math.max(0, rating - committedDice(list))
+  if (by > free) throw new Error(free ? `Only ${free} Force ${free === 1 ? 'die is' : 'dice are'} free` : 'All of the Force dice are committed')
+  const dice = (has?.dice ?? 0) + by
+  return has ? list.flatMap((c) => (c.name !== name ? [c] : dice > 0 ? [{ name, dice }] : [])) : dice > 0 ? [...list, { name, dice }] : list
+}
+
+// What a statblock says about the Force: its rating, and its powers with their text.
+export function statblockForce(talents: { name: string; text: string }[]) {
+  const rating = talents.reduce((m, t) => Math.max(m, Number(/^Force Rating:? (\d+)/i.exec(t.name)?.[1] ?? 0)), 0)
+  const powers = talents.filter((t) => /^Force Power/i.test(t.name)).map((t) => ({ name: t.name.replace(/^Force Power:? */i, '') || t.name, text: t.text.replace(/LightDark/g, '[Force point]') }))
+  return { rating, powers, dark: talents.some((t) => /dark ?side force user/i.test(t.name)) }
+}
+
+// Light side users make points from light results, dark side users from dark ones. The other
+// results can be used too, at a price: one strain each, a destiny point, and Conflict for the light.
+export const pointsFrom = (r: { light: number; dark: number }, dark: boolean) => (dark ? { free: r.dark, tempting: r.light } : { free: r.light, tempting: r.dark })

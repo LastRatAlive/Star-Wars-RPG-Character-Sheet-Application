@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { applyRequest, type GameData, preview, type Sheet } from './character'
-import { lines, type PowerCell, powerPrice, upgrades } from './forcePower'
+import { commit, commitCost, committedDice, lines, pointCosts, pointsFrom, type PowerCell, powerPrice, statblockForce, upgrades } from './forcePower'
 
 const c = (key: string, cost: number, row: number, col: number, span: number, joins: number[]): PowerCell => ({ key, name: key, text: '', cost, row, col, span, joins })
 // Basic over: A (1 column), B (3 columns). A leads down to another A; B only leads sideways.
@@ -44,5 +44,36 @@ describe('Force powers', () => {
   })
   it('counts repeated upgrades together', () => {
     expect(upgrades(data.powers!.P, [0, 1, 2, 3]).map((u) => [u.cell.key, u.ranks])).toEqual([['A', 2], ['B', 1]])
+  })
+})
+
+describe('using the Force', () => {
+  it('reads costs from the text', () => {
+    expect(pointCosts('Spend [Force point] [Force point] to go. May spend [Force point] to stay, or spend [Force point] to nap.')).toEqual([1, 2])
+    expect(pointCosts('The target spends LightDark LightDark LightDark to sleep.')).toEqual([3])
+    expect(pointCosts('If any [Dark] generated [Force point], nothing happens. Spend [Advantage].')).toEqual([])
+    expect(commitCost('Ongoing effect: Commit [Force] [Force]. Glow.')).toBe(2)
+    expect(commitCost('Commit one or more [Force].')).toBe(1)
+    expect(commitCost('While [Force] stays committed, glow. Uncommits all [Force].')).toBe(0)
+  })
+  it('commits dice up to the Force rating and frees them again', () => {
+    const one = commit(undefined, 'Glow', 1, 2)
+    expect(one).toEqual([{ name: 'Glow', dice: 1 }])
+    const two = commit(one, 'Hum', 1, 2)
+    expect(committedDice(two)).toBe(2)
+    expect(() => commit(two, 'Glow', 1, 2)).toThrow('All of the Force dice are committed')
+    expect(() => commit(one, 'Hum', 2, 2)).toThrow('Only 1 Force die is free')
+    expect(commit(two, 'Glow', -1, 2)).toEqual([{ name: 'Hum', dice: 1 }])
+    // A lower rating than before still lets dice be taken back.
+    expect(commit(two, 'Hum', -1, 1)).toEqual([{ name: 'Glow', dice: 1 }])
+  })
+  it('knows which results are free', () => {
+    expect(pointsFrom({ light: 2, dark: 1 }, false)).toEqual({ free: 2, tempting: 1 })
+    expect(pointsFrom({ light: 2, dark: 1 }, true)).toEqual({ free: 1, tempting: 2 })
+  })
+  it('finds the Force in a statblock', () => {
+    expect(statblockForce([{ name: 'Force Rating 3', text: '' }, { name: 'Force Power: Pull', text: 'Spend LightDark.' }, { name: 'Darkside Force User', text: '' }]))
+      .toEqual({ rating: 3, powers: [{ name: 'Pull', text: 'Spend [Force point].' }], dark: true })
+    expect(statblockForce([{ name: 'Adversary 2', text: '' }])).toEqual({ rating: 0, powers: [], dark: false })
   })
 })

@@ -3,7 +3,7 @@ import type { Effects } from './effects'
 import type { Spent } from './turn'
 import { heldDefense } from './qualities'
 import { charsNow, type Injury } from './crits'
-import { addPower, type OwnedPower, type PowerInfo, powerPrice } from './forcePower'
+import { addPower, type Committed, type OwnedPower, type PowerInfo, powerPrice } from './forcePower'
 import { type OwnedSignature, type SignatureInfo, signaturePrice, upgradePrice } from './signature'
 import type { Drive } from './drives'
 import type { Care } from './medicine'
@@ -63,6 +63,9 @@ export interface Sheet {
   specs: { key: string; bought: number[] }[]
   signatures?: OwnedSignature[]
   powers?: OwnedPower[] // Force powers
+  committed?: Committed[] // Force dice held in ongoing effects
+  conflict?: number // from using the dark side; only the GM lowers it
+  darkSide?: boolean // a dark side Force user, set by the GM
   extraCareerSkills: string[] // from talents such as Well Read
   skills: Record<string, number>
   wounds: number

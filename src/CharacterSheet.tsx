@@ -28,7 +28,9 @@ import { Fold } from './Fold'
 import { NotesPage, PlayerNotes } from './Notes'
 import { SheetObligation } from './Obligation'
 import { TalentTree } from './TalentTree'
-import { ForcePowers, PowerNotes } from './ForcePowers'
+import { committedDice } from './rules/forcePower'
+import { ForcePowers } from './ForcePowers'
+import { ForcePanel } from './ForceUse'
 import { OwnedSignature, SignatureBrowser } from './Signatures'
 import { TreeBrowser } from './TreeBrowser'
 import { BLANK_WEAPON, WeaponForm } from './WeaponForm'
@@ -73,9 +75,12 @@ export function CharacterSheet({ id, bio, sheet, members, isGM, who, obligation,
   )
   const wounds = <Tracker label="Wounds" now={sheet.wounds} max={stats.wounds} over="Incapacitated" onBump={(d) => run(act.bump(id, 'wounds', d))} />
   const strain = <Tracker label="Strain" now={sheet.strain} max={stats.strain} over="Incapacitated" onBump={(d) => run(act.bump(id, 'strain', d))} />
+  // Committed dice lower it for as long as they're held.
+  const held = committedDice(sheet.committed)
+  const rating = held ? { value: Math.max(0, stats.forceRating.value - held), parts: [...stats.forceRating.parts, { label: 'Committed', amount: -held }] } : stats.forceRating
   const defenses = <>
     <Stat label="Melee defense" stat={stats.meleeDefense} /><Stat label="Ranged defense" stat={stats.rangedDefense} />
-    {stats.forceRating.value > 0 && <Stat label="Force rating" stat={stats.forceRating} />}
+    {stats.forceRating.value > 0 && <Stat label="Force rating" stat={rating} />}
   </>
   const goTo = (t: Tab | 'skills') => {
     setTab(t)
@@ -280,6 +285,7 @@ function TreatFrom({ id, name, species, sheet, data }: { id: string; name: strin
 }
 
 function Actions({ id, name, species, sheet, data, run }: { id: string; name: string; species: string; sheet: Sheet; data: GameData; run: Run }) {
+  const { enc } = useEncounter()
   const active = talentRanks(sheet, data.specs).filter((t) => t.cell.type !== 'Passive')
   return (
     <>
@@ -291,7 +297,7 @@ function Actions({ id, name, species, sheet, data, run }: { id: string; name: st
       {(sheet.signatures ?? []).length > 0 && <h3>Signature abilities</h3>}
       {(sheet.signatures ?? []).map((s) => { const info = data.signatures?.[s.key]; return info && <div key={s.key} className="talent-line"><p><b>{info.name}</b> {info.short}</p>
         {s.bought.length > 0 && <ul>{s.bought.map((i) => <li key={i}><b>{info.cells[i].name}</b> {info.cells[i].text}</li>)}</ul>}</div> })}
-      <PowerNotes sheet={sheet} data={data} />
+      <ForcePanel id={id} name={name} sheet={sheet} data={data} dice={(k) => [...skillDice(sheet, k, data), ...hinder(effectsNow(sheet.effects, enc, name))]} run={run} />
       {active.length > 0 && <h3>Active talents</h3>}
       {active.map(({ cell, ranks }) => <p key={cell.key} className="talent-line"><b>{cell.name}{ranks > 1 && ` ${ranks}`}</b> <em className="muted">{cell.type}</em> {cell.text}</p>)}
       <Injuries who={name} list={sheet.crits} durable={talentRanks(sheet, data.specs).find((t) => t.cell.name === 'Durable')?.ranks} run={run} onChange={(fn, strain) => act.changeInjuries(id, fn, strain)} />

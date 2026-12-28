@@ -154,7 +154,9 @@ service cloud.firestore {
         allow read: if isGM() || (isMember() && resource.data.owner == email());
         allow write: if isGM();
         allow update: if isPlayer() && resource.data.owner == email()
-          && changesOnly(['wounds', 'strain', 'crits', 'credits', 'weapons', 'gear', 'background', 'drives', 'obligationNotes', 'obligationRequests', 'requests', 'stance', 'spent', 'recovered', 'effects'])
+          && changesOnly(['wounds', 'strain', 'crits', 'credits', 'weapons', 'gear', 'background', 'drives', 'obligationNotes', 'obligationRequests', 'requests', 'stance', 'spent', 'recovered', 'effects', 'committed', 'conflict'])
+          && request.resource.data.get('committed', []) is list && request.resource.data.get('committed', []).size() <= 20
+          && request.resource.data.get('conflict', 0) is int && request.resource.data.get('conflict', 0) >= resource.data.get('conflict', 0)
           && (!xpLocked() || !('requests' in request.resource.data.diff(resource.data).affectedKeys())
             || request.resource.data.requests.size() < resource.data.requests.size());
       }
