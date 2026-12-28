@@ -13,7 +13,7 @@ import { Portrait } from './Portrait'
 import { DicePool, useRoll } from './Rolls'
 import { type Sheet, skillDice, type Weapon } from './rules/character'
 import { d100 } from './rules/crits'
-import { against, type Band, bandsFor, critTriggers, currentSlot, type Encounter, foeFrom, type Foe, type Hit, isClose, pastRange, type Person, personFor, qualities, slots } from './rules/encounter'
+import { against, type Band, bandsFor, EXTRA_COST, MISSED_BLAST_COST, oneHanded, pairAgainst, pairBands, pay, critTriggers, currentSlot, type Encounter, foeFrom, type Foe, type Hit, isClose, pastRange, type Person, personFor, qualities, slots } from './rules/encounter'
 import { type Npc, npcDice } from './rules/npc'
 import { type Die, type RollResult } from './rules/roller'
 import { aimDice, aimNow, coverNow, defenseNow, guardedNow, type Stance } from './rules/stance'
@@ -28,7 +28,10 @@ export interface AttackSpec {
   at: 'foe' | 'pc'
   hidden?: boolean // the attacker is an NPC the players haven't seen
   me: Person; stance?: Stance
+  pair?: { weapons: Armed[]; dice: (a: string, b: string) => Die[] } // the other weapons they carry, and the dice for using two
 }
+interface Armed { weapon: Weapon; damage?: number }
+interface Caught { kind: Hit['kind']; id: string; name: string }
 // Shows a person on the Combat page.
 export type Go = (p: Person) => void
 export const EncounterContext = createContext<{ enc: Encounter | null; attack: (a: AttackSpec) => void }>({ enc: null, attack: () => {} })
@@ -48,6 +51,9 @@ export function EncounterProvider({ enc, isGM, player, email, npcs, bios, cards,
   const plain = (a: AttackSpec, aim: Die[] = aimDice(aimNow(a.stance, enc), false), moves = 0) => { rollIt(a.who, a.weapon.name, [...a.dice, ...aim], a.damage, weaponSound(a.weapon), a.hidden); used(a, moves) }
   const targets = (a: AttackSpec) => (!enc ? [] : a.at === 'pc' ? Object.entries(bios).map(([id, b]) => ({ id, name: b.name, state: '' })) : Object.entries(enc.foes).filter(([, f]) => !f.down).map(([id, f]) => ({ id, name: f.name, state: f.state })))
     .sort((a, b) => a.name.localeCompare(b.name))
+  // Everyone a blast could catch. Players can only land hits on enemies; the GM can on anyone.
+  const near: Caught[] = !enc ? [] : [...Object.entries(enc.foes).filter(([, f]) => !f.down).map(([id, f]): Caught => ({ kind: 'foe', id, name: f.name })),
+    ...(isGM ? Object.entries(bios).map(([id, b]): Caught => ({ kind: 'pc', id, name: b.name })) : [])].sort((a, b) => a.name.localeCompare(b.name))
   const attack = (a: AttackSpec) => (targets(a).length ? setSpec(a) : plain(a))
   return (
     <EncounterContext.Provider value={{ enc, attack }}>
@@ -55,7 +61,7 @@ export function EncounterProvider({ enc, isGM, player, email, npcs, bios, cards,
       {peek && <Peek bio={peek.kind === 'character' ? bios[peek.id] : undefined} card={peek.kind === 'npc' ? cards[peek.id] : undefined} onClose={() => setPeek(null)} />}
       {error && <div className="gm-message" role="alert"><span className="bad-text">Their turn couldn't be updated: {error}</span></div>}
       {isGM && enc && npcs && <HitEngine enc={enc} npcs={npcs} />}
-      {enc && spec && <AttackDialog enc={enc} spec={spec} targets={targets(spec)} player={player} email={email} onRolled={(moves) => used(spec, moves)} onPlain={(aim, moves) => { plain(spec, aim, moves); setSpec(null) }} onClose={() => setSpec(null)} />}
+      {enc && spec && <AttackDialog enc={enc} spec={spec} targets={targets(spec)} near={near} isGM={isGM} player={player} email={email} onRolled={(moves) => used(spec, moves)} onPlain={(aim, moves) => { plain(spec, aim, moves); setSpec(null) }} onClose={() => setSpec(null)} />}
     </EncounterContext.Provider>
   )
 }
@@ -118,13 +124,20 @@ function HitEngine({ enc, npcs }: { enc: Encounter; npcs: Record<string, Npc> })
 
 const NO_STATS = { melee: 0, ranged: 0, adversary: 0 }
 
-function AttackDialog({ enc, spec, targets, player, email, onRolled, onPlain, onClose }: {
-  enc: Encounter; spec: AttackSpec; targets: { id: string; name: string; state: string }[]; player: string; email: string; onRolled: (moves: number) => void; onPlain: (aim: Die[], moves: number) => void; onClose: () => void
+function AttackDialog({ enc, spec, targets, near, isGM, player, email, onRolled, onPlain, onClose }: {
+  enc: Encounter; spec: AttackSpec; targets: { id: string; name: string; state: string }[]; near: Caught[]; isGM: boolean; player: string; email: string; onRolled: (moves: number) => void; onPlain: (aim: Die[], moves: number) => void; onClose: () => void
 }) {
-  const w = spec.weapon, q = qualities(w.qualities), bands = bandsFor(w)
+  const w = spec.weapon
+  const [other, setOther] = useState('') // the weapon in their other hand
+  const spare = oneHanded(w.skill) ? spec.pair?.weapons.filter((x) => oneHanded(x.weapon.skill)) ?? [] : []
+  const second = other === '' ? undefined : spare[+other]
+  const [switched, setSwitched] = useState(false) // now hitting with the second weapon
+  const inHand: Armed = switched && second ? second : { weapon: w, damage: spec.damage }
+  const q = qualities(inHand.weapon.qualities), bands = second ? pairBands(w, second.weapon) : bandsFor(w)
   const rollIt = useRoll()
   const [target, setTarget] = useState(targets.length === 1 ? targets[0].id : '')
-  const [band, setBand] = useState<Band>(bands.find((b) => b === 'Short') ?? bands[0])
+  const [picked, setBand] = useState<Band>(bands.find((b) => b === 'Short') ?? bands[0])
+  const band = bands.includes(picked) ? picked : bands[0]
   const held = aimNow(spec.stance, enc) // aimed already, this turn or last
   const [aim, setAim] = useState(held) // maneuvers spent aiming
   const [spot, setSpot] = useState(false)
@@ -147,25 +160,35 @@ function AttackDialog({ enc, spec, targets, player, email, onRolled, onPlain, on
   // Keep the target's name on screen even if this hit takes it down.
   const [name, setName] = useState('')
   const stats = spec.at === 'pc' ? (pc?.id === target ? pc : null) : enc.foes[target] ?? NO_STATS
-  const extra = [...against(w, band, stats ?? NO_STATS), ...aimDice(aim, spot), ...Array<Die>(boost).fill('b'), ...Array<Die>(setback).fill('s')]
-  const triggers = result ? critTriggers(result, w.crit) : 0
+  const dice = second ? spec.pair!.dice(w.skill, second.weapon.skill) : spec.dice
+  const extra = [...(second ? pairAgainst(w, second.weapon, band, stats ?? NO_STATS) : against(w, band, stats ?? NO_STATS)), ...aimDice(aim, spot), ...Array<Die>(boost).fill('b'), ...Array<Die>(setback).fill('s')]
+  const triggers = result ? critTriggers({ ...result, ...purse }, inHand.weapon.crit) : 0
   const bonus = (q.vicious + (spec.lethal ?? 0) + (uses - 1)) * 10
 
   const go = () => {
     const targetName = targets.find((t) => t.id === target)?.name ?? ''
     setName(targetName)
     onRolled(Math.max(0, aim - held))
-    rollIt(spec.who, `${w.name} at ${targetName}`, [...spec.dice, ...extra], spec.damage, weaponSound(w), spec.hidden, (r) => { setResult(r); setPurse({ advantage: r.advantage, triumph: r.triumph }); setDamage((spec.damage ?? 0) + Math.max(0, r.success)) })
+    rollIt(spec.who, `${w.name}${second ? ` and ${second.weapon.name}` : ''} at ${targetName}`, [...dice, ...extra], spec.damage, weaponSound(w), spec.hidden, (r) => { setResult(r); setPurse({ advantage: r.advantage, triumph: r.triumph }); setDamage((spec.damage ?? 0) + Math.max(0, r.success)) })
   }
   const send = (crit: boolean) => {
     setError('')
     const hit: Hit = {
-      encounter: enc.id, by: email, player, attacker: spec.hidden ? 'Someone' : spec.who, weapon: spec.hidden ? '' : w.name, kind: spec.at, target,
+      encounter: enc.id, by: email, player, attacker: spec.hidden ? 'Someone' : spec.who, weapon: spec.hidden ? '' : inHand.weapon.name, kind: spec.at, target,
       damage: Math.max(0, Math.round(damage)), pierce: q.pierce, stun, crit: crit ? { roll: d100(), bonus } : null,
     }
     setSent('')
-    act.sendHit(hit).then((id) => { setSent(id); if (crit && w.crit) setPurse((p) => spend(p, uses, w.crit!, false)) }, (e) => { setSent(null); setError(e.message) })
+    act.sendHit(hit).then((id) => { setSent(id); if (crit && inHand.weapon.crit) setPurse((p) => spend(p, uses, inHand.weapon.crit!, false)) }, (e) => { setSent(null); setError(e.message) })
   }
+  // Another hit from the same roll, once it's paid for.
+  const more = (next: Armed) => {
+    const left = pay(purse, EXTRA_COST)
+    if (!left || !result) return
+    setPurse(left); setSent(null); setUses(1); setSwitched(next === second)
+    setDamage((next.damage ?? 0) + Math.max(0, result.success))
+    if (next === second && !switched) setStun(qualities(next.weapon.qualities).stunOnly)
+  }
+  const canPay = !!pay(purse, EXTRA_COST)
   const step = (label: string, n: number, set: (n: number) => void) => <span className="stepper"><i className={`die die-${label === 'Boost' ? 'b' : 's'}`} />{label} <button aria-label={`Less ${label}`} disabled={!n} onClick={() => set(n - 1)}>−</button><b>{n}</b><button aria-label={`More ${label}`} onClick={() => set(n + 1)}>+</button></span>
   return (
     <BottomSheet title={`${spec.who}: ${w.name}`} onClose={onClose}>
@@ -175,29 +198,71 @@ function AttackDialog({ enc, spec, targets, player, email, onRolled, onPlain, on
         <div className="targets">{targets.map((t) => <button key={t.id} aria-pressed={target === t.id} onClick={() => setTarget(t.id)}>{t.name}{t.state && <small>{t.state}</small>}</button>)}</div>
         {!isClose(w.skill) && <><h3>Range</h3><div className="targets bands">{bands.map((b) => <button key={b} aria-pressed={band === b} onClick={() => setBand(b)}>{b}</button>)}</div>
           {pastRange(w, band) && <p className="warn-text">That's past this weapon's {w.range.toLowerCase()} range. Check with the GM.</p>}</>}
+        {spare.length > 0 && <label className="row">Other hand <select value={other} onChange={(e) => setOther(e.target.value)}><option value="">Nothing, or not attacking with it</option>{spare.map((x, i) => <option key={i} value={i}>{x.weapon.name}</option>)}</select></label>}
+        {second && <p className="muted small">A combined check: {w.skill === second.weapon.skill ? 'one' : 'two'} harder, with your lower skill and characteristic. Both must be one-handed.</p>}
         <h3>Aiming</h3>
         <div className="targets">{['No', 'One maneuver', 'Two maneuvers'].map((l, i) => <button key={l} aria-pressed={aim === i} onClick={() => setAim(i)}>{l}</button>)}</div>
         {aim > held && <p className="muted small">Uses {aim - held === 1 ? 'a maneuver' : 'both maneuvers'} this turn.</p>}
         {aim > 0 && <label className="toggle"><input type="checkbox" checked={spot} onChange={(e) => setSpot(e.target.checked)} /> At something in particular, such as a weapon or a leg (setback instead of boost)</label>}
         <div className="row wrap">{step('Boost', boost, setBoost)}{step('Setback', setback, setSetback)}</div>
         {q.canStun && <label className="toggle"><input type="checkbox" checked={stun} onChange={(e) => setStun(e.target.checked)} /> Set to stun</label>}
-        <p><DicePool dice={[...spec.dice, ...extra]} /></p>
+        <p><DicePool dice={[...dice, ...extra]} /></p>
         <p className="muted small">Difficulty and the target's defenses are already in. Dice you set in the tray join too.</p>
         <div className="row wrap"><button className="primary roll-now" disabled={!target || !stats} onClick={go}>{target ? 'Roll attack' : 'Pick a target'}</button><button onClick={() => onPlain(aimDice(aim, spot), Math.max(0, aim - held))}>Roll without a target</button></div>
       </div> : <div className="attack" role="status">
         <span className="big-result"><strong className={result.succeeded ? 'ok-text' : 'bad-text'}>{result.succeeded ? 'Hit' : 'Miss'}</strong><Net r={result} /></span>
         {result.succeeded && sent === null && <>
           <label className="row">Damage <input type="number" min={0} max={500} value={damage} onChange={(e) => setDamage(+e.target.value)} /> {stun ? 'stun' : ''}{q.pierce > 0 && ` · ignores ${q.pierce} soak`}</label>
+          {switched && q.canStun && <label className="toggle"><input type="checkbox" checked={stun} onChange={(e) => setStun(e.target.checked)} /> Set to stun</label>}
           {triggers > 1 && <span className="stepper">Critical triggers to use <button aria-label="Fewer triggers" disabled={uses === 1} onClick={() => setUses(uses - 1)}>−</button><b>{uses} of {triggers}</b><button aria-label="More triggers" disabled={uses === triggers} onClick={() => setUses(uses + 1)}>+</button></span>}
           <div className="row wrap">
-            {triggers > 0 && <button className="primary roll-now" onClick={() => send(true)}>Hit {name} and roll crit{bonus > 0 && ` (+${bonus})`}</button>}
-            <button className={triggers ? '' : 'primary roll-now'} onClick={() => send(false)}>Hit {name}{triggers > 0 && ', no crit'}</button>
+            {triggers > 0 && <button className="primary roll-now" onClick={() => send(true)}>Hit {name}{second && ` with ${inHand.weapon.name}`} and roll crit{bonus > 0 && ` (+${bonus})`}</button>}
+            <button className={triggers ? '' : 'primary roll-now'} onClick={() => send(false)}>Hit {name}{second && ` with ${inHand.weapon.name}`}{triggers > 0 && ', no crit'}</button>
           </div></>}
         {sent !== null && <Reply id={sent} />}
-        {result.succeeded && sent && q.again && <p><button onClick={() => { setSent(null); setUses(1) }}>Hit again (Linked or Auto-fire)</button></p>}
+        {result.succeeded && sent && q.again && <p><button disabled={!canPay} onClick={() => more(inHand)}>Hit again, Linked or Auto-fire ({COST_TEXT})</button></p>}
+        {result.succeeded && sent && second && !switched && <p><button className="primary" disabled={!canPay} onClick={() => more(second)}>Also hit with {second.weapon.name} ({COST_TEXT})</button></p>}
+        {q.blast > 0 && (!result.succeeded || sent) && <Blast key={String(switched)} rating={q.blast} hit={result.succeeded} success={result.success} purse={purse} onPay={setPurse} near={near} target={{ kind: spec.at, id: target }} isGM={isGM}
+          make={(c, damage) => ({ encounter: enc.id, by: email, player, attacker: spec.hidden ? 'Someone' : spec.who, weapon: spec.hidden ? '' : `${inHand.weapon.name} (blast)`, kind: c.kind, target: c.id, damage, pierce: q.pierce, stun, crit: null })} />}
         <Hints r={{ ...result, ...purse }} where={['fight']} noCrit />
       </div>}
     </BottomSheet>
+  )
+}
+
+const COST_TEXT = `${EXTRA_COST} advantage or a triumph`
+
+// Everyone close to the target takes the blast. On a miss it can still go off, and then the
+// target is caught in it too.
+function Blast({ rating, hit, success, purse, onPay, near, target, isGM, make }: {
+  rating: number; hit: boolean; success: number; purse: { advantage: number; triumph: number }; onPay: (p: { advantage: number; triumph: number }) => void
+  near: Caught[]; target: { kind: Hit['kind']; id: string }; isGM: boolean; make: (c: Caught, damage: number) => Hit
+}) {
+  const keyOf = (c: { kind: string; id: string }) => `${c.kind}:${c.id}`
+  const [on, setOn] = useState<string[]>(hit ? [] : [keyOf(target)])
+  const [sent, setSent] = useState<string[] | null>(null)
+  const [error, setError] = useState('')
+  const left = pay(purse, hit ? EXTRA_COST : MISSED_BLAST_COST, hit), damage = rating + (hit ? Math.max(0, success) : 0)
+  const list = near.filter((c) => !hit || keyOf(c) !== keyOf(target)), caught = list.filter((c) => on.includes(keyOf(c)))
+  if (sent) return <div><h3>Blast</h3>{error && <p className="bad-text">{error}</p>}{sent.map((id) => <Reply key={id} id={id} />)}</div>
+  if (!left) return <p className="muted">Blast doesn't go off{hit ? ' any wider' : ''}: it takes {hit ? COST_TEXT : `${MISSED_BLAST_COST} advantage on a miss`}.</p>
+  // Each is a hit of its own, so one that fails to send doesn't hold up the rest.
+  const go = () => {
+    setError('')
+    Promise.allSettled(caught.map((c) => act.sendHit(make(c, damage)))).then((all) => {
+      const ok = all.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : [])), bad = caught.filter((_, i) => all[i].status === 'rejected')
+      if (ok.length) onPay(left)
+      if (ok.length) setSent(ok)
+      if (bad.length) setError(`Not sent for ${bad.map((c) => c.name).join(', ')}. Tell the GM: ${damage} damage each, before soak.`)
+    })
+  }
+  return (
+    <div><h3>Blast {rating}</h3>
+      {error && <p className="bad-text">{error}</p>}
+      <p className="muted small">{hit ? 'Catches everyone engaged with the target' : 'It missed, but can still go off and catch the target and everyone engaged with them'}, for {damage} damage each. Uses {hit ? COST_TEXT : `${MISSED_BLAST_COST} advantage`}.{!isGM && ' It catches friends too, so tell the GM if any are that close.'}</p>
+      <div className="targets">{list.map((c) => { const k = keyOf(c); return <button key={k} aria-pressed={on.includes(k)} onClick={() => setOn(on.includes(k) ? on.filter((x) => x !== k) : [...on, k])}>{c.name}</button> })}</div>
+      {list.length === 0 ? <p className="muted">Nobody else is in the fight.</p> : <p><button className="primary" disabled={!caught.length} onClick={go}>{caught.length ? `Set it off on ${caught.length}` : 'Pick who is close by'}</button></p>}
+    </div>
   )
 }
 

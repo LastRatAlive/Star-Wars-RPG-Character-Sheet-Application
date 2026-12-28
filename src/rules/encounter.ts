@@ -1,6 +1,7 @@
-import type { Weapon } from './character'
+import type { CharKey, SkillInfo, Weapon } from './character'
 import { critRow, critTotal, type CritRow, type Injury, toInjury, untreated } from './crits'
 import { dropMinion, hurt, type Npc, standing } from './npc'
+import { dicePool } from './dice'
 import type { Die, RollResult } from './roller'
 import { defenseNow } from './stance'
 
@@ -79,6 +80,7 @@ const rank = (qualities: string, name: string) => { const m = new RegExp(`\\b${n
 export function qualities(text: string) {
   return {
     pierce: rank(text, 'pierce') + rank(text, 'breach') * 10,
+    blast: /\bblast\s*[-–]/i.test(text) ? 0 : rank(text, 'blast'),
     vicious: rank(text, 'vicious'), accurate: rank(text, 'accurate'), inaccurate: rank(text, 'inn?acc?urate'),
     stunOnly: /\bstun damage\b/i.test(text), canStun: /\bstun setting\b/i.test(text), again: /\b(linked|auto-?fire)\b/i.test(text),
   }
@@ -90,10 +92,37 @@ export function upgradeDifficulty(purple: number, times: number): Die[] {
   for (let i = 0; i < times; i++) { if (p > 0) { p--; r++ } else p++ }
   return [...Array<Die>(p).fill('p'), ...Array<Die>(r).fill('r')]
 }
-export function against(w: Pick<Weapon, 'skill' | 'qualities'>, band: Band, target: { melee: number; ranged: number; adversary: number }): Die[] {
+export function against(w: Pick<Weapon, 'skill' | 'qualities'>, band: Band, target: { melee: number; ranged: number; adversary: number }, harder = 0): Die[] {
   const q = qualities(w.qualities)
-  return [...upgradeDifficulty(difficulty(w.skill, band), target.adversary),
+  return [...upgradeDifficulty(difficulty(w.skill, band) + harder, target.adversary),
     ...Array<Die>((isClose(w.skill) ? target.melee : target.ranged) + q.inaccurate).fill('s'), ...Array<Die>(q.accurate).fill('b')]
+}
+
+// Two weapons at once, one in each hand. The skills these use are the ones a one-handed weapon
+// can have; the GM decides the rest.
+export const oneHanded = (skill: string) => skill === 'RANGLT' || isClose(skill)
+export const pairBands = (a: Pick<Weapon, 'skill'>, b: Pick<Weapon, 'skill'>) => bandsFor(isClose(b.skill) ? b : a)
+// The lower skill and the lower characteristic of the two.
+export function pairDice(chars: Record<CharKey, number>, rankIn: (skill: string) => number, skills: Record<string, SkillInfo>, a: string, b: string): Die[] {
+  const both = [a, b].filter((k) => skills[k])
+  if (both.length < 2) return []
+  const { yellow, green } = dicePool(Math.min(...both.map((k) => chars[skills[k].char])), Math.min(...both.map(rankIn)))
+  return [...Array<Die>(yellow).fill('y'), ...Array<Die>(green).fill('g')]
+}
+// The harder of the two checks, plus one if they share a skill or two if they don't.
+export function pairAgainst(first: Pick<Weapon, 'skill' | 'qualities'>, second: Pick<Weapon, 'skill' | 'qualities'>, band: Band, target: { melee: number; ranged: number; adversary: number }): Die[] {
+  const swap = difficulty(second.skill, band) > difficulty(first.skill, band)
+  const main = swap ? second : first, other = qualities((swap ? first : second).qualities)
+  return [...against(main, band, target, first.skill === second.skill ? 1 : 2), ...Array<Die>(other.inaccurate).fill('s'), ...Array<Die>(other.accurate).fill('b')]
+}
+
+// Paying for something extra from what the roll has left: advantage first, or else one triumph.
+// Blast on a miss takes advantage only. Null means there isn't enough.
+export const EXTRA_COST = 2
+export const MISSED_BLAST_COST = 3
+export function pay<P extends { advantage: number; triumph: number }>(p: P, cost: number, triumph = true): P | null {
+  if (p.advantage >= cost) return { ...p, advantage: p.advantage - cost }
+  return triumph && p.triumph > 0 ? { ...p, triumph: p.triumph - 1 } : null
 }
 
 // How many times this roll could trigger a critical: once per crit rating in advantage, and

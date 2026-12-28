@@ -18,6 +18,7 @@ import { addGear, limitOf, overLimit, toWeapon } from './rules/catalog'
 import { Injuries } from './Crits'
 import { charsNow } from './rules/crits'
 import { isDroid, kitFrom, TALENTS } from './rules/medicine'
+import { pairDice } from './rules/encounter'
 import { defenseNow, guardedNow } from './rules/stance'
 import { Recover, Treat } from './Treat'
 import { Drives } from './Drives'
@@ -223,7 +224,7 @@ function Attacks({ id, name, sheet, data }: { id: string; name: string; sheet: S
         <tbody>{sheet.weapons.map((w, i) => (
           <tr key={i}><td>{w.name}<small className="muted">{[data.skills[w.skill]?.name, w.qualities].filter(Boolean).join(' · ')}</small></td>
             <td data-label="Damage">{damage(w) ?? '—'}</td><td data-label="Crit">{w.crit ?? '—'}</td><td data-label="Range">{w.range || '—'}</td>
-            <td className="act-cell"><button className="primary" disabled={!data.skills[w.skill]} title={data.skills[w.skill] ? '' : 'Choose its skill under Equipment first'} onClick={() => attack({ me: { kind: 'character', id }, stance: sheet.stance, who: name, weapon: w, dice: [...skillDice(sheet, w.skill, data), ...guard], damage: damage(w), at: 'foe', lethal: talentRanks(sheet, data.specs).find((t) => t.cell.name === 'Lethal Blows')?.ranks })}>Attack</button></td></tr>
+            <td className="act-cell"><button className="primary" disabled={!data.skills[w.skill]} title={data.skills[w.skill] ? '' : 'Choose its skill under Equipment first'} onClick={() => attack({ me: { kind: 'character', id }, stance: sheet.stance, who: name, weapon: w, dice: [...skillDice(sheet, w.skill, data), ...guard], damage: damage(w), pair: { weapons: sheet.weapons.filter((_, j) => j !== i).map((x) => ({ weapon: x, damage: damage(x) })), dice: (a, b) => [...pairDice(charsNow(sheet.chars, sheet.crits), (k) => sheet.skills[k] ?? 0, data.skills, a, b), ...guard] }, at: 'foe', lethal: talentRanks(sheet, data.specs).find((t) => t.cell.name === 'Lethal Blows')?.ranks })}>Attack</button></td></tr>
         ))}</tbody>
       </table>}
     </>

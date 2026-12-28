@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CritRow } from './crits'
-import { against, bandsFor, condition, critTriggers, currentSlot, type Encounter, foeFrom, type Hit, hitNpc, hitPc, newEncounter, nextEncounterRound, pastRange, qualities, slots, takeBack, upgradeDifficulty, personFor, turnKey } from './encounter'
+import { against, oneHanded, pairAgainst, pairBands, pairDice, pay, bandsFor, condition, critTriggers, currentSlot, type Encounter, foeFrom, type Hit, hitNpc, hitPc, newEncounter, nextEncounterRound, pastRange, qualities, slots, takeBack, upgradeDifficulty, personFor, turnKey } from './encounter'
 import { newNpc, type Npc, type NpcKind, standing } from './npc'
 import { tally } from './roller'
 
@@ -41,6 +41,27 @@ describe('building an attack', () => {
   it('reads weapon qualities', () => {
     expect(qualities('Pierce 2, Vicious 3, Stun Setting')).toMatchObject({ pierce: 2, vicious: 3, canStun: true, stunOnly: false, accurate: 0 })
     expect(qualities('Breach 1, Linked 1, Stun Damage')).toMatchObject({ pierce: 10, again: true, stunOnly: true })
+  })
+  it('reads Blast, and tells it from a blaster', () => {
+    expect(['Blast 6, Stun Damage', 'Blast 0', 'Blast -', 'Blaster', 'Blast 10'].map((x) => qualities(x).blast)).toEqual([6, 0, 0, 0, 10])
+  })
+  it('makes a combined check with two weapons', () => {
+    const none = { melee: 1, ranged: 2, adversary: 0 }, w = (skill: string, q = '') => ({ skill, qualities: q })
+    expect(pairAgainst(w('RANGLT'), w('RANGLT'), 'Short', none).join('')).toBe('ppss')
+    expect(pairAgainst(w('RANGLT'), w('MELEE'), 'Engaged', none).join('')).toBe('ppppss')
+    expect(pairAgainst(w('RANGLT', 'Accurate 1'), w('RANGLT', 'Accurate 1'), 'Medium', { ...none, adversary: 1 }).join('')).toBe('pprssbb')
+    expect([pairBands(w('RANGLT'), w('MELEE')), pairBands(w('MELEE'), w('RANGLT')), pairBands(w('RANGLT'), w('RANGLT')).length]).toEqual([['Engaged'], ['Engaged'], 5])
+    expect(['RANGLT', 'MELEE', 'RANGHVY', 'GUNN'].map(oneHanded)).toEqual([true, true, false, false])
+  })
+  it('uses the lower skill and the lower characteristic', () => {
+    const chars = { BR: 4, AG: 2, INT: 1, CUN: 1, WIL: 1, PR: 1 }, ranks: Record<string, number> = { MELEE: 1, RANGLT: 3 }
+    const skills = { MELEE: { name: '', char: 'BR' as const, group: 'Combat' as const }, RANGLT: { name: '', char: 'AG' as const, group: 'Combat' as const } }
+    expect(pairDice(chars, (k) => ranks[k], skills, 'MELEE', 'RANGLT').join('')).toBe('yg')
+    expect(pairDice(chars, (k) => ranks[k], skills, 'MELEE', 'NOPE')).toEqual([])
+  })
+  it('pays with advantage before a triumph', () => {
+    expect([pay({ advantage: 3, triumph: 1 }, 2), pay({ advantage: 1, triumph: 1 }, 2), pay({ advantage: 1, triumph: 0 }, 2), pay({ advantage: 2, triumph: 1 }, 3, false)])
+      .toEqual([{ advantage: 1, triumph: 1 }, { advantage: 1, triumph: 0 }, null, null])
   })
   it('counts critical triggers from advantage and triumphs, only on a hit', () => {
     const r = (...faces: string[]) => tally(faces.map((face) => ({ die: 'y' as const, face })))
