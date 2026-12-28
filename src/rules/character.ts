@@ -1,4 +1,5 @@
 import type { Stance } from './stance'
+import type { Spent } from './turn'
 import { charsNow, type Injury } from './crits'
 import { type OwnedSignature, type SignatureInfo, signaturePrice, upgradePrice } from './signature'
 import type { Drive } from './drives'
@@ -65,6 +66,7 @@ export interface Sheet {
   gear: Gear[]
   care?: Care // treatment so far; only the GM's app writes it
   stance?: Stance // cover and guarded stance in the current fight
+  spent?: Spent // what they've used of their turn
   recovered?: number // the scene they last caught their breath after
   adjustments: Adjustment[]
   abilities?: { name: string; text: string }[] // from the species

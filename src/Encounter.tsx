@@ -16,7 +16,8 @@ import { d100 } from './rules/crits'
 import { against, type Band, bandsFor, critTriggers, currentSlot, type Encounter, foeFrom, type Foe, type Hit, isClose, pastRange, type Person, personFor, qualities, slots } from './rules/encounter'
 import { type Npc, npcDice } from './rules/npc'
 import { type Die, type RollResult } from './rules/roller'
-import { aimDice, coverNow, defenseNow, guardedNow, type Stance } from './rules/stance'
+import { aimDice, aimNow, coverNow, defenseNow, guardedNow, type Stance } from './rules/stance'
+import { actionsUsed, type Cost, COSTS, overspent, type Spent, spentNow } from './rules/turn'
 import { weaponSound } from './rules/sounds'
 import { loadCrits, useGameData, useSheets, useSkills } from './useCharacters'
 
@@ -26,6 +27,7 @@ export interface AttackSpec {
   lethal?: number // ranks of Lethal Blows
   at: 'foe' | 'pc'
   hidden?: boolean // the attacker is an NPC the players haven't seen
+  me: Person; stance?: Stance
 }
 // Shows a person on the Combat page.
 export type Go = (p: Person) => void
@@ -40,7 +42,10 @@ export function EncounterProvider({ enc, isGM, player, email, npcs, bios, cards,
   const rollIt = useRoll()
   const [spec, setSpec] = useState<AttackSpec | null>(null)
   const [peek, setPeek] = useState<Person | null>(null)
-  const plain = (a: AttackSpec) => rollIt(a.who, a.weapon.name, a.dice, a.damage, weaponSound(a.weapon), a.hidden)
+  const [error, setError] = useState('')
+  const used = (a: AttackSpec, moves: number) => { if (enc) { setError(''); act.takeTurn(a.me.kind, a.me.id, enc, { actions: 1, moves }).catch((e) => setError(e.message ?? String(e))) } }
+  // Attacking uses the action, and any aiming not already counted.
+  const plain = (a: AttackSpec, aim: Die[] = aimDice(aimNow(a.stance, enc), false), moves = 0) => { rollIt(a.who, a.weapon.name, [...a.dice, ...aim], a.damage, weaponSound(a.weapon), a.hidden); used(a, moves) }
   const targets = (a: AttackSpec) => (!enc ? [] : a.at === 'pc' ? Object.entries(bios).map(([id, b]) => ({ id, name: b.name, state: '' })) : Object.entries(enc.foes).filter(([, f]) => !f.down).map(([id, f]) => ({ id, name: f.name, state: f.state })))
     .sort((a, b) => a.name.localeCompare(b.name))
   const attack = (a: AttackSpec) => (targets(a).length ? setSpec(a) : plain(a))
@@ -48,8 +53,9 @@ export function EncounterProvider({ enc, isGM, player, email, npcs, bios, cards,
     <EncounterContext.Provider value={{ enc, attack }}>
       <PeopleContext.Provider value={{ isGM, email, player, npcs: npcs ?? {}, bios, cards, go, peek: setPeek }}>{children}</PeopleContext.Provider>
       {peek && <Peek bio={peek.kind === 'character' ? bios[peek.id] : undefined} card={peek.kind === 'npc' ? cards[peek.id] : undefined} onClose={() => setPeek(null)} />}
+      {error && <div className="gm-message" role="alert"><span className="bad-text">Their turn couldn't be updated: {error}</span></div>}
       {isGM && enc && npcs && <HitEngine enc={enc} npcs={npcs} />}
-      {enc && spec && <AttackDialog enc={enc} spec={spec} targets={targets(spec)} player={player} email={email} onPlain={() => { plain(spec); setSpec(null) }} onClose={() => setSpec(null)} />}
+      {enc && spec && <AttackDialog enc={enc} spec={spec} targets={targets(spec)} player={player} email={email} onRolled={(moves) => used(spec, moves)} onPlain={(aim, moves) => { plain(spec, aim, moves); setSpec(null) }} onClose={() => setSpec(null)} />}
     </EncounterContext.Provider>
   )
 }
@@ -112,14 +118,15 @@ function HitEngine({ enc, npcs }: { enc: Encounter; npcs: Record<string, Npc> })
 
 const NO_STATS = { melee: 0, ranged: 0, adversary: 0 }
 
-function AttackDialog({ enc, spec, targets, player, email, onPlain, onClose }: {
-  enc: Encounter; spec: AttackSpec; targets: { id: string; name: string; state: string }[]; player: string; email: string; onPlain: () => void; onClose: () => void
+function AttackDialog({ enc, spec, targets, player, email, onRolled, onPlain, onClose }: {
+  enc: Encounter; spec: AttackSpec; targets: { id: string; name: string; state: string }[]; player: string; email: string; onRolled: (moves: number) => void; onPlain: (aim: Die[], moves: number) => void; onClose: () => void
 }) {
   const w = spec.weapon, q = qualities(w.qualities), bands = bandsFor(w)
   const rollIt = useRoll()
   const [target, setTarget] = useState(targets.length === 1 ? targets[0].id : '')
   const [band, setBand] = useState<Band>(bands.find((b) => b === 'Short') ?? bands[0])
-  const [aim, setAim] = useState(0) // maneuvers spent aiming
+  const held = aimNow(spec.stance, enc) // aimed already, this turn or last
+  const [aim, setAim] = useState(held) // maneuvers spent aiming
   const [spot, setSpot] = useState(false)
   const [boost, setBoost] = useState(0)
   const [setback, setSetback] = useState(0)
@@ -147,6 +154,7 @@ function AttackDialog({ enc, spec, targets, player, email, onPlain, onClose }: {
   const go = () => {
     const targetName = targets.find((t) => t.id === target)?.name ?? ''
     setName(targetName)
+    onRolled(Math.max(0, aim - held))
     rollIt(spec.who, `${w.name} at ${targetName}`, [...spec.dice, ...extra], spec.damage, weaponSound(w), spec.hidden, (r) => { setResult(r); setPurse({ advantage: r.advantage, triumph: r.triumph }); setDamage((spec.damage ?? 0) + Math.max(0, r.success)) })
   }
   const send = (crit: boolean) => {
@@ -169,12 +177,13 @@ function AttackDialog({ enc, spec, targets, player, email, onPlain, onClose }: {
           {pastRange(w, band) && <p className="warn-text">That's past this weapon's {w.range.toLowerCase()} range. Check with the GM.</p>}</>}
         <h3>Aiming</h3>
         <div className="targets">{['No', 'One maneuver', 'Two maneuvers'].map((l, i) => <button key={l} aria-pressed={aim === i} onClick={() => setAim(i)}>{l}</button>)}</div>
+        {aim > held && <p className="muted small">Uses {aim - held === 1 ? 'a maneuver' : 'both maneuvers'} this turn.</p>}
         {aim > 0 && <label className="toggle"><input type="checkbox" checked={spot} onChange={(e) => setSpot(e.target.checked)} /> At something in particular, such as a weapon or a leg (setback instead of boost)</label>}
         <div className="row wrap">{step('Boost', boost, setBoost)}{step('Setback', setback, setSetback)}</div>
         {q.canStun && <label className="toggle"><input type="checkbox" checked={stun} onChange={(e) => setStun(e.target.checked)} /> Set to stun</label>}
         <p><DicePool dice={[...spec.dice, ...extra]} /></p>
         <p className="muted small">Difficulty and the target's defenses are already in. Dice you set in the tray join too.</p>
-        <div className="row wrap"><button className="primary roll-now" disabled={!target || !stats} onClick={go}>{target ? 'Roll attack' : 'Pick a target'}</button><button onClick={onPlain}>Roll without a target</button></div>
+        <div className="row wrap"><button className="primary roll-now" disabled={!target || !stats} onClick={go}>{target ? 'Roll attack' : 'Pick a target'}</button><button onClick={() => onPlain(aimDice(aim, spot), Math.max(0, aim - held))}>Roll without a target</button></div>
       </div> : <div className="attack" role="status">
         <span className="big-result"><strong className={result.succeeded ? 'ok-text' : 'bad-text'}>{result.succeeded ? 'Hit' : 'Miss'}</strong><Net r={result} /></span>
         {result.succeeded && sent === null && <>
@@ -192,23 +201,36 @@ function AttackDialog({ enc, spec, targets, player, email, onPlain, onClose }: {
   )
 }
 
-// Cover and guarded stance for one person in the fight.
-export function Stances({ kind, id, name, stance, base, run }: { kind: Person['kind']; id: string; name: string; stance?: Stance; base: { melee: number; ranged: number }; run: Run }) {
+// One person's turn in the fight: what they've used of it, and their stance.
+export function Turn({ kind, id, name, stance, spent, base, minion, run }: { kind: Person['kind']; id: string; name: string; stance?: Stance; spent?: Spent; base: { melee: number; ranged: number }; minion?: boolean; run: Run }) {
   const { enc } = useContext(EncounterContext)
   if (!enc) return null
   const foe = kind === 'npc' ? id : undefined
-  const cover = coverNow(stance, enc), guarded = guardedNow(stance, enc, name, foe)
-  const save = (c: number, g: boolean) => run(act.setStance(kind, id, { fight: enc.id, ...(c && { cover: c }), ...(g && { guard: guarded ? stance!.guard! : enc.round }) }))
-  const now = defenseNow(base, stance, enc, name, foe)
+  const cover = coverNow(stance, enc), guarded = guardedNow(stance, enc, name, foe), aim = aimNow(stance, enc)
+  const now = defenseNow(base, stance, enc, name, foe), used = spentNow(spent, enc), actions = actionsUsed(used)
+  const take = (m: act.Move) => run(act.takeTurn(kind, id, enc, m))
+  const facts = [
+    (cover > 0 || guarded) && `Defense is now ${now.melee} melee, ${now.ranged} ranged.`,
+    guarded && 'Guarded adds a setback to their attacks, until the end of their next turn.',
+    aim > 0 && `Aiming gives the next attack ${aim} boost. Doing anything else first loses it.`,
+  ].filter(Boolean)
   return (
     <div className="stances">
-      <h3>Stance</h3>
+      <h3>This turn</h3>
       <div className="row wrap">
-        <button aria-pressed={cover > 0} onClick={() => save(cover ? 0 : 1, guarded)}>{cover ? 'Leave cover' : 'Take cover'}</button>
-        {cover > 0 && <label>Cover gives <select value={cover} onChange={(e) => save(+e.target.value, guarded)}>{[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>}
-        <button aria-pressed={guarded} onClick={() => save(cover, !guarded)}>{guarded ? 'Drop guard' : 'Guarded stance'}</button>
+        <button aria-pressed={actions > 0} disabled={used.cost === 'action' && !used.actions} onClick={() => take({ actions: used.actions ? -1 : 1 })}>{actions ? '✓ ' : ''}Action</button>
+        {[1, 2].map((n) => <button key={n} aria-pressed={used.moves >= n} onClick={() => take({ moves: used.moves >= n ? -1 : 1 })}>{used.moves >= n ? '✓ ' : ''}{n === 1 ? 'Maneuver' : 'Second maneuver'}</button>)}
       </div>
-      <p className="muted small">{cover || guarded ? `Defense is now ${now.melee} melee, ${now.ranged} ranged.${guarded ? ' Guarded adds a setback to their attacks, until the end of their next turn.' : ''}` : 'Each takes a maneuver.'}</p>
+      {used.moves >= 2 && <label className="row">Second maneuver cost <select value={used.cost} onChange={(e) => take({ cost: e.target.value as Cost })}>{(Object.keys(COSTS) as Cost[]).filter((c) => !minion || c !== 'strain').map((c) => <option key={c} value={c}>{COSTS[c]}</option>)}</select></label>}
+      {overspent(used) && <p className="warn-text">That's more than one turn usually allows{used.moves > 2 && ` (${used.moves} maneuvers)`}. Check with the GM.{used.moves > 2 && <> <button onClick={() => take({ moves: -1 })}>Take one off</button></>}</p>}
+      <div className="row wrap">
+        <button aria-pressed={aim > 0} disabled={aim > 1} onClick={() => take({ moves: 1, aim: 1 })}>{aim ? `Aiming (${aim})` : 'Aim'}</button>
+        {aim > 0 && <button onClick={() => take({ stance: { aim: 0 } })}>Stop aiming</button>}
+        <button aria-pressed={cover > 0} onClick={() => take(cover ? { stance: { cover: 0 } } : { moves: 1, stance: { cover: 1 } })}>{cover ? 'Leave cover' : 'Take cover'}</button>
+        {cover > 0 && <label>Cover gives <select value={cover} onChange={(e) => take({ stance: { cover: +e.target.value } })}>{[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>}
+        <button aria-pressed={guarded} onClick={() => take(guarded ? { stance: { guard: undefined } } : { moves: 1, stance: { guard: enc.round } })}>{guarded ? 'Drop guard' : 'Guarded stance'}</button>
+      </div>
+      <p className="muted small">{facts.length ? facts.join(' ') : 'Aim, cover and guarded stance each use a maneuver. Tick the rest yourself, such as moving or a skill check.'}</p>
     </div>
   )
 }

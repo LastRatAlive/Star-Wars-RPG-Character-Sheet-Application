@@ -154,7 +154,7 @@ service cloud.firestore {
         allow read: if isGM() || (isMember() && resource.data.owner == email());
         allow write: if isGM();
         allow update: if isPlayer() && resource.data.owner == email()
-          && changesOnly(['wounds', 'strain', 'crits', 'credits', 'weapons', 'gear', 'background', 'drives', 'obligationNotes', 'obligationRequests', 'requests', 'stance', 'recovered'])
+          && changesOnly(['wounds', 'strain', 'crits', 'credits', 'weapons', 'gear', 'background', 'drives', 'obligationNotes', 'obligationRequests', 'requests', 'stance', 'spent', 'recovered'])
           && (!xpLocked() || !('requests' in request.resource.data.diff(resource.data).affectedKeys())
             || request.resource.data.requests.size() < resource.data.requests.size());
       }
@@ -214,8 +214,9 @@ service cloud.firestore {
         allow create, update: if isGM() && !('notes' in request.resource.data);
         allow delete: if isGM();
         allow update: if isPlayer() && resource.data.player == email()
-          && changesOnly(['taken', 'strainTaken', 'crits', 'stance'])
-          && request.resource.data.get('stance', {}) is map && request.resource.data.get('stance', {}).keys().hasOnly(['fight', 'cover', 'guard'])
+          && changesOnly(['taken', 'strainTaken', 'crits', 'stance', 'spent'])
+          && request.resource.data.get('stance', {}) is map && request.resource.data.get('stance', {}).keys().hasOnly(['fight', 'cover', 'guard', 'aim'])
+          && request.resource.data.get('spent', {}) is map && request.resource.data.get('spent', {}).keys().hasOnly(['fight', 'round', 'actions', 'moves', 'cost'])
           && request.resource.data.get('crits', []) is list && request.resource.data.get('crits', []).size() <= 50
           && request.resource.data.taken is int && request.resource.data.taken >= 0
           && request.resource.data.strainTaken is int && request.resource.data.strainTaken >= 0;

@@ -9,8 +9,9 @@ import { db } from './firebase'
 import { derive, type Sheet, type SpecInfo, talentRanks } from './rules/character'
 import type { CritRow, Injury } from './rules/crits'
 import { type Change, type Encounter, foeFrom, type Foe, type Hit, hitNpc, hitPc, newEncounter, nextEncounterRound, type Score, takeBack } from './rules/encounter'
-import type { Npc } from './rules/npc'
+import { hurt, type Npc } from './rules/npc'
 import type { Stance } from './rules/stance'
+import { afterUse, loseAim, spentNow, type Use, useTurn } from './rules/turn'
 import { loadSpec } from './useCharacters'
 
 const stateRef = () => doc(db, at('combat/state'))
@@ -71,7 +72,18 @@ export const nextRound = (from: number) => runTransaction(db, async (tx) => {
   if (e.round === from) tx.update(stateRef(), nextEncounterRound(e))
 })
 
-export const setStance = (kind: 'character' | 'npc', id: string, stance: Stance) => updateDoc(doc(db, at(`${kind === 'npc' ? 'npcs' : 'sheets'}/${id}`)), { stance })
+// Uses part of someone's turn, with whatever change of stance comes with it.
+export interface Move extends Use { stance?: Pick<Stance, 'cover' | 'guard' | 'aim'>; aim?: number }
+export const takeTurn = (kind: 'character' | 'npc', id: string, e: Pick<Encounter, 'id' | 'round'>, m: Move) => runTransaction(db, async (tx) => {
+  const ref = doc(db, at(`${kind === 'npc' ? 'npcs' : 'sheets'}/${id}`)), data = (await tx.get(ref)).data() as Sheet | Npc
+  const npc = kind === 'npc' ? data as Npc : null
+  const { spent, strain } = useTurn(spentNow(data.spent, e), m, npc?.kind === 'minion' ? 'action' : 'strain')
+  const was: Stance = data.stance?.fight === e.id ? data.stance : { fight: e.id }
+  const { cover, guard, aim } = { ...afterUse(was, m, m.aim), ...m.stance }
+  const stance: Stance = { fight: e.id, ...(cover && { cover }), ...(guard !== undefined && { guard }), ...(aim && { aim }) }
+  const n = npc && strain ? hurt(npc, 0, strain) : null
+  tx.update(ref, { spent, stance, ...(n ? { taken: n.taken, strainTaken: n.strainTaken } : !npc && strain ? { strain: Math.max(0, (data as Sheet).strain + strain) } : {}) })
+})
 
 export const sendHit = (h: Hit) => addDoc(collection(db, at('combatHits')), { ...h, at: serverTimestamp() }).then((r) => r.id)
 
@@ -84,6 +96,9 @@ export async function pcStats(sheet: Sheet) {
 }
 export const durable = (sheet: Sheet, specs: Record<string, SpecInfo>) => talentRanks(sheet, specs).find((t) => t.cell.name === 'Durable')?.ranks ?? 0
 export const pcStatsById = async (id: string) => pcStats((await getDoc(doc(db, at(`sheets/${id}`)))).data() as Sheet)
+
+// A hit that gets past soak spoils an aim.
+const shaken = (s: Stance | undefined, dealt: number) => (dealt && s?.aim ? { stance: loseAim(s)! } : {})
 
 // Runs in the GM's app. The hit record is deleted in the same step, so two open tabs can't both apply it.
 export async function applyHit(id: string, rows: CritRow[] | null) {
@@ -105,11 +120,11 @@ export async function applyHit(id: string, rows: CritRow[] | null) {
     let text: string, change: Change
     if (h.kind === 'foe') {
       const o = hitNpc(target.data() as Npc, h, rows)
-      tx.update(ref, { taken: o.npc.taken, strainTaken: o.npc.strainTaken, crits: o.npc.crits ?? [] });
+      tx.update(ref, { taken: o.npc.taken, strainTaken: o.npc.strainTaken, crits: o.npc.crits ?? [], ...shaken(o.npc.stance, o.dealt) });
       ({ text, change } = o)
     } else {
       const s = target.data() as Sheet, o = hitPc(s, h, stats!.soak, stats!.durable, rows)
-      tx.update(ref, { ...o.body });
+      tx.update(ref, { ...o.body, ...shaken(s.stance, o.dealt) });
       ({ text, change } = o)
     }
     const what = `hits ${foe?.name ?? bio?.get('name')}${h.weapon && ` with ${h.weapon}`}.${text}`

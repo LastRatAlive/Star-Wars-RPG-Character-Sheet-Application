@@ -2,13 +2,14 @@ import type { Encounter } from './encounter'
 
 // Cover and guarded stance, kept with whoever took them. Each belongs to one fight, so it is
 // over when the fight is.
-export interface Stance { fight: string; cover?: number; guard?: number } // guard: the round it was taken
+export interface Stance { fight: string; cover?: number; guard?: number; aim?: number } // guard: the round it was taken. aim: maneuvers in a row
 type Fight = Pick<Encounter, 'id' | 'round' | 'turns' | 'foeTurns'>
 
 // Whether someone has finished their turn this round. An enemy goes by id, everyone else by name.
 export const hasGone = (e: Fight, name: string, foe?: string) => (foe !== undefined && !!e.foeTurns[foe]) || Object.values(e.turns).some((t) => t.done && t.who === name)
 
 export const coverNow = (s: Stance | undefined, e: Fight | null) => (e && s?.fight === e.id ? s.cover ?? 0 : 0)
+export const aimNow = (s: Stance | undefined, e: Pick<Fight, 'id'> | null) => (e && s?.fight === e.id ? s.aim ?? 0 : 0)
 // It lasts until the end of the next turn after the one it was taken on.
 export function guardedNow(s: Stance | undefined, e: Fight | null, name: string, foe?: string) {
   if (!e || s?.fight !== e.id || s.guard === undefined) return false

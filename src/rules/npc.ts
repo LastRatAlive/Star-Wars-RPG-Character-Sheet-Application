@@ -4,6 +4,7 @@ import { dicePool } from './dice'
 import type { Care } from './medicine'
 import type { Die } from './roller'
 import type { Stance } from './stance'
+import type { Spent } from './turn'
 
 // NPC statblocks, at the game's three levels of detail:
 //   minions   act as a group, with one shared pool of wounds
@@ -31,6 +32,7 @@ export interface Npc extends NpcTemplate {
   crits?: Injury[]
   care?: Care
   stance?: Stance
+  spent?: Spent
   player: string // email of the player running it for now, or ''
   temp: boolean // a copy handed out for one scene; deleted when the GM takes it back
   shared: boolean // players see a bio card with the name, role and blurb, and nothing else

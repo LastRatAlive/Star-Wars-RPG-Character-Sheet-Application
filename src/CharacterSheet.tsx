@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from 'react'
 import * as act from './actions'
 import { OwnerSelect } from './Characters'
 import { DicePool, useRoll } from './Rolls'
-import { Stances, useEncounter } from './Encounter'
+import { Turn, useEncounter } from './Encounter'
 import type { Bio, Member } from './model'
 import {
   careerSkills, carried, CHARACTERISTICS, DEDICATION, derive, preview, skillDice, skillPrice, specPrice, talentPrice, talentRanks, wear,
@@ -210,7 +210,7 @@ function Requests({ locked, id, sheet, data, index, isGM, who, run }: { locked: 
   )
 }
 
-function Attacks({ name, sheet, data }: { name: string; sheet: Sheet; data: GameData }) {
+function Attacks({ id, name, sheet, data }: { id: string; name: string; sheet: Sheet; data: GameData }) {
   const { enc, attack } = useEncounter()
   const guard: Die[] = guardedNow(sheet.stance, enc, name) ? ['s'] : []
   const damage = (w: Weapon) => (w.damage === null ? undefined : w.damage + (w.addBrawn ? charsNow(sheet.chars, sheet.crits).BR : 0))
@@ -223,7 +223,7 @@ function Attacks({ name, sheet, data }: { name: string; sheet: Sheet; data: Game
         <tbody>{sheet.weapons.map((w, i) => (
           <tr key={i}><td>{w.name}<small className="muted">{[data.skills[w.skill]?.name, w.qualities].filter(Boolean).join(' · ')}</small></td>
             <td data-label="Damage">{damage(w) ?? '—'}</td><td data-label="Crit">{w.crit ?? '—'}</td><td data-label="Range">{w.range || '—'}</td>
-            <td className="act-cell"><button className="primary" disabled={!data.skills[w.skill]} title={data.skills[w.skill] ? '' : 'Choose its skill under Equipment first'} onClick={() => attack({ who: name, weapon: w, dice: [...skillDice(sheet, w.skill, data), ...guard], damage: damage(w), at: 'foe', lethal: talentRanks(sheet, data.specs).find((t) => t.cell.name === 'Lethal Blows')?.ranks })}>Attack</button></td></tr>
+            <td className="act-cell"><button className="primary" disabled={!data.skills[w.skill]} title={data.skills[w.skill] ? '' : 'Choose its skill under Equipment first'} onClick={() => attack({ me: { kind: 'character', id }, stance: sheet.stance, who: name, weapon: w, dice: [...skillDice(sheet, w.skill, data), ...guard], damage: damage(w), at: 'foe', lethal: talentRanks(sheet, data.specs).find((t) => t.cell.name === 'Lethal Blows')?.ranks })}>Attack</button></td></tr>
         ))}</tbody>
       </table>}
     </>
@@ -249,8 +249,8 @@ export function CharacterTurn({ id, name, species, sheet, run, onFull }: { id: s
       <h2>{name}<button onClick={onFull}>Full sheet</button></h2>
       {phone ? <><div className="vitals-bar">{wounds}<Stat label="Soak" stat={stats.soak} />{strain}</div><p className="muted small">Melee defense {defense.melee} · Ranged defense {defense.ranged}</p></>
         : <div className="trackers">{wounds}{strain}<Stat label="Soak" stat={stats.soak} /><div className="tracker"><span>Defense M / R</span><b>{defense.melee} / {defense.ranged}</b></div></div>}
-      <Attacks name={name} sheet={sheet} data={data} />
-      <Stances kind="character" id={id} name={name} stance={sheet.stance} base={base} run={run} />
+      <Attacks id={id} name={name} sheet={sheet} data={data} />
+      <Turn kind="character" id={id} name={name} stance={sheet.stance} spent={sheet.spent} base={base} run={run} />
       <TreatFrom id={id} name={name} species={species} sheet={sheet} data={data} />
       <Fold title="Skills"><div className="npc-skills">{byName.filter(([k]) => (sheet.skills[k] ?? 0) > 0).map(([k, s]) => (
         <div key={k} className="skill"><button className="skill-roll" title={`Roll ${s.name}`} onClick={() => roll(k)}>{s.name}</button><span className="rank">{sheet.skills[k]}</span><DicePool dice={skillDice(sheet, k, data)} /></div>
@@ -275,7 +275,7 @@ function Actions({ id, name, species, sheet, data, run }: { id: string; name: st
   return (
     <>
       {id !== SAMPLE && <Recover id={id} name={name} sheet={sheet} data={data} run={run} />}
-      <Attacks name={name} sheet={sheet} data={data} />
+      <Attacks id={id} name={name} sheet={sheet} data={data} />
       <TreatFrom id={id} name={name} species={species} sheet={sheet} data={data} />
       {(sheet.abilities ?? []).length > 0 && <h3>Species abilities</h3>}
       {(sheet.abilities ?? []).map((a) => <p key={a.name} className="talent-line"><b>{a.name}</b> {a.text}</p>)}

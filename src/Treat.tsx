@@ -4,6 +4,7 @@ import { BottomSheet } from './BottomSheet'
 import { at } from './campaign'
 import * as care from './careActions'
 import { useDoc } from './data'
+import { takeTurn } from './encounterActions'
 import { useEncounter } from './Encounter'
 import { db } from './firebase'
 import { useGuest } from './guest'
@@ -57,7 +58,7 @@ function usePatients(as: TreatAs): [string, Pick[]][] {
 }
 
 function TreatDialog({ as, onClose }: { as: TreatAs; onClose: () => void }) {
-  const { isGM, email, player } = useEncounter().people
+  const { enc, people: { isGM, email, player } } = useEncounter()
   const rollIt = useRoll()
   const groups = usePatients(as), all = groups.flatMap(([, l]) => l)
   const [key, setKey] = useState('')
@@ -74,6 +75,10 @@ function TreatDialog({ as, onClose }: { as: TreatAs; onClose: () => void }) {
   const method = chosen ?? (patient?.droid ? 'mechanics' : 'medicine'), info = METHODS[method]
   const run = (p: Promise<unknown>) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }
   useEffect(() => (id ? onSnapshot(doc(db, at(`treatments/${id}`)), (s) => { if (s.exists()) setT(s.data() as care.Treatment) }, (e) => setError(e.message)) : undefined), [id])
+  // In a fight, a check is an action and a stimpack or patch a maneuver, once it has worked.
+  const spendTurn = (what: { actions: number } | { moves: number }) => { if (enc) run(takeTurn(as.who.kind === 'pc' ? 'character' : 'npc', as.who.id, enc, what)) }
+  const counted = useRef('')
+  useEffect(() => { if (id && t?.state === 'done' && t.ok && !METHODS[t.method].skill && counted.current !== id) { counted.current = id; spendTurn({ moves: 1 }) } }, [id, t]) // eslint-disable-line react-hooks/exhaustive-deps
   // A request that never got rolled goes away; a roll on its way is left for the GM's app.
   const again = () => { if (id && !(t?.state === 'rolled' || rolled && t?.state !== 'done')) care.drop(id).catch(() => {}); setId(null); setT(null); setRolled(false) }
   const close = () => { again(); onClose() }
@@ -88,6 +93,7 @@ function TreatDialog({ as, onClose }: { as: TreatAs; onClose: () => void }) {
   const label = as.disguised && self ? 'Patches themself up' : `${info.skill === 'MED' ? 'Medicine' : 'Mechanics'}: ${self ? 'themself' : patient?.name}`
   const check = (o: Option) => {
     setRolled(true)
+    spendTurn({ actions: 1 })
     rollIt(as.name, label, pool(o), undefined, undefined, !!as.hidden || !!patient?.hidden, (r) => run(care.sendRoll(id!, o.id, r).catch((e) => { setRolled(false); throw e })))
   }
   const waiting = !!id && (!t || t.state === 'asked' || t.state === 'rolled' || (rolled && t.state !== 'done'))
