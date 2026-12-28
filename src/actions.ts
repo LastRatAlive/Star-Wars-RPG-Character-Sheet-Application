@@ -2,7 +2,7 @@
 // campaign; the access rules decide who may make each one.
 import { changeSample, changeSampleSheet, SAMPLE } from './sample'
 import {
-  addDoc, arrayRemove, arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch,
+  addDoc, arrayRemove, arrayUnion, collection, deleteDoc, deleteField, doc, getDoc, getDocs, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch,
 } from 'firebase/firestore'
 import { at, campaignPath } from './campaign'
 import { effect, type GmObligation, isD100, isLocked, NO_SECRETS, type Obligation, type ObligationChange, type ObligationRequest, partyTotal, requested, resolve, type SecretObligation, setValue, table } from './rules/obligation'
@@ -394,6 +394,11 @@ export const dropOne = (id: string) =>
 
 export const healNpc = (id: string) => updateDoc(doc(db, at(`npcs/${id}`)), { taken: 0, strainTaken: 0, crits: [], care: {} })
 
+// The most of an item each player character can carry, or null for no limit.
+export async function setLimit(who: string, name: string, most: number | null) {
+  await setDoc(doc(db, at('settings/armory')), { limits: { [name]: most ?? deleteField() } }, { merge: true })
+  await log(who, most === null ? `Removed the limit on ${name}` : `Limited ${name} to ${most} for each player`)
+}
 // What players can take without paying. Only the GM may write settings.
 export async function setInArmory(who: string, part: 'weapons' | 'gear', name: string, on: boolean) {
   await setDoc(doc(db, at('settings/armory')), { [part]: on ? arrayUnion(name) : arrayRemove(name) }, { merge: true })

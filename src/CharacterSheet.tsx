@@ -11,10 +11,10 @@ import {
   type CharKey, type Derived, type GameData, type Gear, type Request, type Sheet, type Weapon,
 } from './rules/character'
 import type { Die } from './rules/roller'
-import { useGameData, type SpecIndex } from './useCharacters'
+import { useArmory, useGameData, type SpecIndex } from './useCharacters'
 import { usePhone } from './usePhone'
 import { GearCatalog, RulesLink, WeaponCatalog } from './Catalog'
-import { addGear, toWeapon } from './rules/catalog'
+import { addGear, limitOf, overLimit, toWeapon } from './rules/catalog'
 import { Injuries } from './Crits'
 import { charsNow } from './rules/crits'
 import { isDroid, kitFrom, TALENTS } from './rules/medicine'
@@ -336,8 +336,10 @@ function Equipment({ id, sheet, data, limit, isGM, who, run }: { id: string; she
   const [weapon, setWeapon] = useState<{ at: number; w: Weapon } | null>(null)
   const [gear, setGear] = useState<{ at: number; g: Gear } | null>(null)
   const [picking, setPicking] = useState<'weapon' | 'gear' | null>(null)
-  const load = carried(sheet)
   const put = <T,>(list: T[], i: number, x: T) => (i < list.length ? list.map((y, j) => (j === i ? x : y)) : [...list, x])
+  const load = carried(sheet)
+  const limits = useArmory()?.limits
+  const tooMany = !!gear && !isGM && overLimit(limits, gear.g.name, sheet.gear, put(sheet.gear, gear.at, gear.g))
   return (
     <>
       <div className="row wrap"><span title={why(limit)}>Encumbrance <b className={load > limit.value ? 'bad-text' : ''}>{load} / {limit.value}</b></span>
@@ -346,7 +348,7 @@ function Equipment({ id, sheet, data, limit, isGM, who, run }: { id: string; she
       {sheet.weapons.map((w, i) => <div key={i} className="row item"><span>{w.name}<small className="muted">{[data.skills[w.skill]?.name ?? 'No skill set', w.qualities].filter(Boolean).join(' · ')}</small></span>
         <span className="row tight"><button onClick={() => setWeapon({ at: i, w })}>Edit</button><button onClick={() => run(act.updateSheet(id, { weapons: sheet.weapons.filter((_, j) => j !== i) }))}>Remove</button></span></div>)}
       {weapon ? <WeaponForm value={weapon.w} skills={data.skills} onChange={(w) => setWeapon({ ...weapon, w })} onCancel={() => setWeapon(null)}
-        onSave={() => { run(act.updateSheet(id, { weapons: put(sheet.weapons, weapon.at, weapon.w) })); setWeapon(null) }} /> : picking === 'weapon' ? <WeaponCatalog isGM={isGM} who={who} skills={data.skills} credits={sheet.credits} onClose={() => setPicking(null)}
+        onSave={() => { run(act.updateSheet(id, { weapons: put(sheet.weapons, weapon.at, weapon.w) })); setWeapon(null) }} /> : picking === 'weapon' ? <WeaponCatalog isGM={isGM} who={who} held={sheet.weapons} skills={data.skills} credits={sheet.credits} onClose={() => setPicking(null)}
         onBlank={() => { setPicking(null); setWeapon({ at: sheet.weapons.length, w: BLANK_WEAPON }) }}
         onAdd={(w) => run(act.updateSheet(id, { weapons: [...sheet.weapons, toWeapon(w)] }))}
         onBuy={(w) => run(act.updateSheet(id, { weapons: [...sheet.weapons, toWeapon(w)], credits: sheet.credits - (w.price ?? 0) }))} />
@@ -360,8 +362,9 @@ function Equipment({ id, sheet, data, limit, isGM, who, run }: { id: string; she
         <label>Name <input value={gear.g.name} onChange={(e) => setGear({ ...gear, g: { ...gear.g, name: e.target.value } })} /></label>
         {([['quantity', 'Quantity'], ['encumbrance', 'Encumbrance'], ['soak', 'Soak'], ['defense', 'Defense']] as const).map(([k, l]) => <label key={k}>{l} <input type="number" min={0} value={gear.g[k]} onChange={(e) => setGear({ ...gear, g: { ...gear.g, [k]: +e.target.value } })} /></label>)}
         <label className="full">Notes <input value={gear.g.note} onChange={(e) => setGear({ ...gear, g: { ...gear.g, note: e.target.value } })} /></label>
-        <span className="row"><button className="primary" disabled={!gear.g.name.trim()} onClick={() => { run(act.updateSheet(id, { gear: put(sheet.gear, gear.at, gear.g) })); setGear(null) }}>Save item</button><button onClick={() => setGear(null)}>Cancel</button></span>
-      </div> : picking === 'gear' ? <GearCatalog isGM={isGM} who={who} credits={sheet.credits} onClose={() => setPicking(null)}
+        {tooMany && <p className="warn-text full">You can carry {limitOf(limits, gear.g.name)} of these at most.</p>}
+        <span className="row"><button className="primary" disabled={!gear.g.name.trim() || tooMany} onClick={() => { run(act.updateSheet(id, { gear: put(sheet.gear, gear.at, gear.g) })); setGear(null) }}>Save item</button><button onClick={() => setGear(null)}>Cancel</button></span>
+      </div> : picking === 'gear' ? <GearCatalog isGM={isGM} who={who} held={sheet.gear} credits={sheet.credits} onClose={() => setPicking(null)}
         onBlank={() => { setPicking(null); setGear({ at: sheet.gear.length, g: BLANK_GEAR }) }}
         onAdd={(g) => run(act.updateSheet(id, { gear: addGear(sheet.gear, g) }))}
         onBuy={(g) => run(act.updateSheet(id, { gear: addGear(sheet.gear, g), credits: sheet.credits - (g.price ?? 0) }))} />

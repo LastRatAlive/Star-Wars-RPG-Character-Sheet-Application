@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { canBuy, type CatalogGear, type CatalogWeapon, isFree, priceText, search } from './rules/catalog'
+import { canBuy, type CatalogGear, type CatalogWeapon, countOf, isFree, limitOf, priceText, search } from './rules/catalog'
 import type { SkillInfo } from './rules/character'
-import { setInArmory } from './actions'
+import { setInArmory, setLimit } from './actions'
 import { loadCatalog, useArmory } from './useCharacters'
 
 const SHOWN = 40
@@ -14,11 +14,12 @@ interface Shared<T> {
   onAdd: (item: T) => void
   onBuy?: (item: T) => void // left out where there are no credits to spend
   credits?: number
+  held?: { name: string; quantity?: number }[] // what the character has already
   onBlank?: () => void // left out where only listed items are allowed
   onClose: () => void
 }
 
-function Catalog<T extends CatalogWeapon | CatalogGear>({ part, noun, groups, groupOf, summary, details, isGM, who, onAdd, onBuy, credits = 0, onBlank, onClose }: Shared<T> & {
+function Catalog<T extends CatalogWeapon | CatalogGear>({ part, noun, groups, groupOf, summary, details, isGM, who, onAdd, onBuy, credits = 0, held = [], onBlank, onClose }: Shared<T> & {
   part: 'weapons' | 'gear'; noun: string; groups: (list: T[]) => [string, string][]; groupOf: (x: T) => string; summary: (x: T) => string; details: (x: T) => React.ReactNode
 }) {
   const [list, setList] = useState<T[] | null>(null)
@@ -36,6 +37,8 @@ function Catalog<T extends CatalogWeapon | CatalogGear>({ part, noun, groups, gr
   const ready = list && armory
   const found = search(ready ? list : [], q, inGroup)
   const stock = (x: T, on: boolean) => { setInArmory(who, part, x.name, on).catch((e) => setError(e.message)) }
+  const most = (x: T) => limitOf(armory?.limits, x.name)
+  const full = (x: T) => !isGM && countOf(held, x.name) >= (most(x) ?? Infinity)
   const take = (x: T, how: (x: T) => void) => { how(x); setAdded(x.name); setOpen(null) }
   return (
     <div className="catalog">
@@ -52,11 +55,14 @@ function Catalog<T extends CatalogWeapon | CatalogGear>({ part, noun, groups, gr
             <button className="catalog-row" aria-expanded={open === x} onClick={() => { setOpen(open === x ? null : x); setAdded('') }}><span>{x.name}</span><small className="muted">{issued.includes(x.name) && <span className="ok-text">Armory · </span>}{summary(x)}</small></button>
             {open === x && <div className="catalog-open">
               {details(x)}
-              <p className="muted">{!isGM && issued.includes(x.name) ? 'Free from the armory' : priceText(x)}{x.rarity !== null && ` · rarity ${x.rarity}`}</p>
-              <div className="row wrap">{isFree(x, issued, isGM) && <button className="primary" onClick={() => take(x, onAdd)}>{!onBuy ? 'Add' : isGM ? 'Add for free' : 'Take it'}</button>}
+              <p className="muted">{!isGM && issued.includes(x.name) ? 'Free from the armory' : priceText(x)}{x.rarity !== null && ` · rarity ${x.rarity}`}{most(x) !== undefined && ` · each player can carry ${most(x)}`}</p>
+              {full(x) && <p className="warn-text">You have {countOf(held, x.name)}, so you can't carry any more.</p>}
+              <div className="row wrap">{isFree(x, issued, isGM) && <button className="primary" disabled={full(x)} onClick={() => take(x, onAdd)}>{!onBuy ? 'Add' : isGM ? 'Add for free' : 'Take it'}</button>}
                 {!isFree(x, issued, isGM) && x.price === null && <span className="muted">Ask the GM for this one.</span>}
-                {onBuy && x.price !== null && (isGM || !isFree(x, issued, isGM)) && <button disabled={!canBuy({ credits }, x)} onClick={() => take(x, onBuy)}>{canBuy({ credits }, x) ? `Buy for ${x.price.toLocaleString('en-US')}` : 'Not enough credits'}</button>}
-                {isGM && onBuy && <button onClick={() => stock(x, !issued.includes(x.name))}>{issued.includes(x.name) ? 'Take out of armory' : 'Put in armory'}</button>}</div>
+                {onBuy && x.price !== null && (isGM || !isFree(x, issued, isGM)) && <button disabled={full(x) || !canBuy({ credits }, x)} onClick={() => take(x, onBuy)}>{canBuy({ credits }, x) ? `Buy for ${x.price.toLocaleString('en-US')}` : 'Not enough credits'}</button>}
+                {isGM && onBuy && <button onClick={() => stock(x, !issued.includes(x.name))}>{issued.includes(x.name) ? 'Take out of armory' : 'Put in armory'}</button>}
+                {isGM && onBuy && <label>Each player can carry <select value={most(x) ?? ''} onChange={(e) => { setLimit(who, x.name, e.target.value ? +e.target.value : null).catch((err) => setError(err.message)) }}>
+                  <option value="">Any number</option>{[...new Set([1, 2, 3, 4, 5, 6, 8, 10, ...(most(x) ? [most(x)!] : [])])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n}</option>)}</select></label>}</div>
             </div>}
           </div>
         ))}

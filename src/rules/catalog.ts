@@ -29,9 +29,19 @@ export function addGear(gear: Gear[], item: CatalogGear): Gear[] {
 }
 
 // What the characters' ship, base or employer hands out for nothing: item names, set by the GM.
-export interface Armory { weapons: string[]; gear: string[] }
-export type Part = keyof Armory
+// `limits` is the most of an item one player character can carry, by name, bought or free.
+export interface Armory { weapons: string[]; gear: string[]; limits?: Record<string, number> }
+export type Part = 'weapons' | 'gear'
 export const EMPTY_ARMORY: Armory = { weapons: [], gear: [] }
+
+const plain = (name: string) => name.trim().toLowerCase()
+export const countOf = (items: { name: string; quantity?: number }[], name: string) => items.reduce((sum, x) => sum + (plain(x.name) === plain(name) ? x.quantity ?? 1 : 0), 0)
+export const limitOf = (limits: Armory['limits'], name: string) => Object.entries(limits ?? {}).find(([k]) => plain(k) === plain(name))?.[1]
+// Whether a change takes someone over a limit. Someone already over it can still use theirs up.
+export function overLimit(limits: Armory['limits'], name: string, before: { name: string; quantity?: number }[], after: { name: string; quantity?: number }[]) {
+  const most = limitOf(limits, name)
+  return most !== undefined && countOf(after, name) > Math.max(most, countOf(before, name))
+}
 
 // The GM hands out anything. Players take what is in the armory, and pay for the rest.
 export const isFree = (item: Listed & { name: string }, issued: string[], isGM: boolean) => isGM || issued.includes(item.name) || item.price === 0

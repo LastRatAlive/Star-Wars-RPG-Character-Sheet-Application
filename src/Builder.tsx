@@ -334,7 +334,7 @@ function Attributes({ built, rules }: StepProps) {
 
 function GearAndLooks({ d, change, rules, built, isGM, who }: StepProps & { isGM: boolean; who: string }) {
   const [picking, setPicking] = useState<'weapon' | 'gear' | null>(null)
-  const shared = { isGM, who, credits: built.credits.left, onClose: () => setPicking(null) }
+  const shared = { isGM, who, credits: built.credits.left, held: d.items.map((x) => x.item).map(({ name }) => ({ name })), onClose: () => setPicking(null) }
   const roll = () => { const pocket = 1 + Math.floor((crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32) * 100); change((x) => (x.pocket === null ? { ...x, pocket } : x)) }
   return (
     <>
