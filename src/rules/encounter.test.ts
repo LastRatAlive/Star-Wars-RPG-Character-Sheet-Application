@@ -1,3 +1,4 @@
+import { npcDurable } from './encounter'
 import { describe, expect, it } from 'vitest'
 import type { CritRow } from './crits'
 import { against, oneHanded, pairAgainst, pairBands, pairDice, pay, bandsFor, condition, critTriggers, currentSlot, type Encounter, foeFrom, fromKey, stillToAct, type Hit, hitNpc, hitPc, newEncounter, nextEncounterRound, pastRange, slots, takeBack, upgradeDifficulty, personFor, turnKey } from './encounter'
@@ -170,4 +171,8 @@ describe('a player running several', () => {
     expect(open(e({ allies, turns: { 'npc:t1': { who: 'Troopers', key: 'npc:t1', done: true } } }))).toEqual(['character:ada', 'npc:t2'])
   })
   it('reads who a slot belongs to', () => expect([fromKey('npc:t1'), fromKey('Ada'), fromKey(undefined)]).toEqual([{ kind: 'npc', id: 't1' }, null, null]))
+})
+
+it('reads Durable off a statblock', () => {
+  expect([npcDurable([{ name: 'Durable 3' }]), npcDurable([{ name: 'Adversary 4' }]), npcDurable()]).toEqual([3, 0, 0])
 })

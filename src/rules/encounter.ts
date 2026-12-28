@@ -159,6 +159,8 @@ export interface Outcome { change: Change; dealt: number; text: string }
 
 export const pastSoak = (h: Pick<Hit, 'damage' | 'pierce'>, soak: number) => Math.max(0, h.damage - Math.max(0, soak - h.pierce))
 
+// "Durable 3" on a statblock.
+export const npcDurable = (talents: { name: string }[] = []) => talents.reduce((m, t) => Math.max(m, Number(/^Durable:? (\d+)/i.exec(t.name)?.[1] ?? 0)), 0)
 function injure(h: Hit, dealt: number, list: Injury[] | undefined, durable: number, rows: CritRow[] | null): { injury: Injury; row: CritRow; text: string } | null {
   if (!h.crit || !dealt || !rows) return null
   const modifier = h.crit.bonus + untreated(list) * 10 - durable * 10
@@ -174,7 +176,7 @@ export function hitNpc(n: Npc, h: Hit, rows: CritRow[] | null): Outcome & { npc:
   let text = dealt ? '' : blocked(h), injury: Injury | null = null
   if (n.kind === 'minion') { if (h.crit && dealt) { npc = dropMinion(npc); text = ' The critical takes one out.' } }
   else {
-    const c = injure(h, dealt, n.crits, 0, rows)
+    const c = injure(h, dealt, n.crits, npcDurable(n.talents), rows)
     if (c) { npc = { ...hurt(npc, 0, c.row.strain ?? 0), crits: [...(n.crits ?? []), c.injury] }; injury = c.injury; text = c.text }
   }
   return { npc, dealt, text: dealt ? `${text} Now ${condition(npc)}.` : text, change: { wounds: npc.taken - n.taken, strain: npc.strainTaken - n.strainTaken, injury } }
