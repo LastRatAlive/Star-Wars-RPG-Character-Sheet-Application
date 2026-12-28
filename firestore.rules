@@ -376,6 +376,18 @@ service cloud.firestore {
         allow delete: if isGM();
       }
 
+      // What a panel on a virtual tabletop shows, which has no account. Anyone who knows the feed's
+      // random ID can read it, so it holds only what every player sees (src/rules/table.ts). The IDs
+      // can't be listed; the GM's is in /gm/table.
+      match /tableFeeds/{feed} {
+        allow get: if true;
+        allow create, update: if isGM()
+          && request.resource.data.keys().hasOnly(['data', 'at'])
+          && request.resource.data.data is string && request.resource.data.data.size() <= 50000
+          && request.resource.data.at == request.time;
+        allow delete: if isGM();
+      }
+
       // Rules reference: skills, careers and talent trees.
       match /gamedata/{id} {
         allow read: if isMember();

@@ -11,6 +11,7 @@ import { startShip } from './shipRoundActions'
 import type { ShipRound } from './rules/shipRound'
 import { type Encounter, type Person, turnKey } from './rules/encounter'
 import { GMPanel } from './GMPanel'
+import { useSendTable } from './table'
 import { Logistics } from './Logistics'
 import { Npcs, Squad } from './Npcs'
 import { NotesPage } from './Notes'
@@ -76,7 +77,8 @@ function Console({ user }: { user: User }) {
   const syncing = useSyncing(campaignPath, ok)
   const message = useDoc<{ text: string }>(at(`messages/${email || '_'}`), ok && member?.role === 'player')
   const drill = useDoc<{ active: boolean }>(at('gm/drill'), ok && member?.role === 'gm')
-  const enc = useDoc<Encounter>(at('combat/state'), ok) ?? null
+  const fight = useDoc<Encounter>(at('combat/state'), ok), enc = fight ?? null
+  useSendTable(isGM, campaign?.name, fight)
   const round = useDoc<ShipRound>(at('combat/ship'), shipOn) ?? null
   const [view, setView] = useHashView()
   // Which fight the Combat page shows, when there's a choice.

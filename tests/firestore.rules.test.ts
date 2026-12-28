@@ -450,6 +450,19 @@ describe('sounds', () => {
     await assertFails(add(as(MATT), { ...event(), sound: 'The admiral is a traitor' }))
     await assertFails(add(as(MATT), { ...event(), at: new Date(2030, 1, 1) }))
   })
+  it('lets a tabletop panel read its feed without an account, but not find one or change it', async () => {
+    const feed = (db: ReturnType<typeof as>) => doc(db, C, 'tableFeeds', 'abc'), ok = () => ({ data: '{}', at: serverTimestamp() }), out = anyone() as ReturnType<typeof as>
+    await assertSucceeds(setDoc(feed(as(GM)), ok()))
+    await assertSucceeds(getDoc(feed(out)))
+    await assertFails(getDocs(collection(out, C, 'tableFeeds')))
+    await assertFails(getDocs(collection(as(MATT), C, 'tableFeeds')))
+    await assertFails(getDoc(doc(out, C, 'gm', 'table')))
+    await assertFails(getDoc(doc(as(MATT), C, 'gm', 'table')))
+    for (const db of [out, as(MATT), as(GUEST), as(STRANGER)]) { await assertFails(setDoc(feed(db), ok())); await assertFails(deleteDoc(feed(db))) }
+    await assertFails(setDoc(feed(as(GM)), { ...ok(), email: GM }))
+    await assertFails(setDoc(feed(as(GM)), { ...ok(), data: { fight: null } }))
+    await assertSucceeds(deleteDoc(feed(as(GM))))
+  })
   it('lets only the GM turn sounds on or off', async () => {
     await assertSucceeds(getDoc(doc(as(MATT), C, 'settings', 'sounds')))
     await assertFails(setDoc(doc(as(MATT), C, 'settings', 'sounds'), { feed: 'x' }))

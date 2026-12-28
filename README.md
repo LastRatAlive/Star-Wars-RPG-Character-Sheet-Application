@@ -18,6 +18,7 @@ All paths below are inside `campaigns/{id}/`. The campaign document itself holds
 | Collection | Who reads | Who writes |
 | :--- | :--- | :--- |
 | `members/{email}` | GM; each player their own | GM |
+| `tableFeeds/{id}` | Anyone who knows the ID, no account needed | GM. One record: the turn order, conditions and public rolls for the Owlbear Rodeo panel (`owlbear.html`, `src/owlbear`). It may hold only what every player sees |
 | `ship/state` | Members | GM; the Engineer may change only `power.spent` |
 | `departments/{id}` | Members | GM; a player may flip `acted` on their own station's teams |
 | `crew`, `craft`, `cargo`, `captives` | Members | GM |

@@ -6,7 +6,9 @@ import { useCollection, useDoc } from './data'
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore'
 import { useEffect } from 'react'
 import { db } from './firebase'
-import { at } from './campaign'
+import { at, campaignId } from './campaign'
+import { startTable, stopTable, useTableFeed } from './table'
+import { tableCode } from './rules/table'
 import { hasStats } from './model'
 import type { Craft, CrewMember, Department, Member, Ship, ZoneId } from './model'
 import { Casualties } from './Casualties'
@@ -42,6 +44,7 @@ export function GMPanel({ shipData, hasShip, campaignName, members, who }: {
       {shipData && <ShipControls {...shipData} drill={!!drill} run={run} who={who} />}
       <Messages members={members} run={run} />
       <DiscordSounds run={run} />
+      <TabletopPanel campaignName={campaignName} run={run} />
       <Players members={members} hasShip={hasShip} run={run} who={who} />
       <ChangeLog campaignName={campaignName} run={run} />
     </div>
@@ -250,6 +253,30 @@ function DiscordSounds({ run }: { run: Run }) {
         <p className="muted small">Test each sound:</p>
         <div className="row wrap">{Object.entries(SOUNDS).map(([id, title]) => <button key={id} title={title} onClick={() => run(playSound(id))}>{id}</button>)}</div>
         <button onClick={() => run(stopSounds())}>Turn off</button>
+      </>}
+    </section>
+  )
+}
+
+// A panel for Owlbear Rodeo that shows the fight and the dice, with no sign-in.
+function TabletopPanel({ campaignName, run }: { campaignName: string; run: Run }) {
+  const table = useTableFeed(true)
+  const install = new URL(`${import.meta.env.BASE_URL}owlbear.json`, window.location.href).href
+  const code = table ? tableCode(campaignId, table.feed) : ''
+  return (
+    <section className="panel gm-sounds">
+      <h2>Owlbear Rodeo panel <span>{table ? 'ON' : 'OFF'}</span></h2>
+      <p className="muted">Shows the turn order, how hurt everyone looks, and dice results inside an Owlbear room. Players don't sign in. Secret rolls and hidden NPCs stay out.</p>
+      {!table && <button className="primary" disabled={table === undefined} onClick={() => run(startTable(campaignName))}>Turn on</button>}
+      {table && <>
+        <p className="muted small">1. In your Owlbear profile, press <b>Add Extension</b> and paste this link. Then turn the extension on for your room.</p>
+        <code className="feed-path">{install}</code>
+        <button className="copy" onClick={() => run(navigator.clipboard.writeText(install))}>Copy link</button>
+        <p className="muted small">2. Open the panel in the room and paste this code. Everyone in the room then sees it.</p>
+        <code className="feed-path">{code}</code>
+        <button className="copy" onClick={() => run(navigator.clipboard.writeText(code))}>Copy code</button>
+        <p className="muted small">It updates while your app is open. Anyone with the code can watch. Turning it off ends that code.</p>
+        <button onClick={() => run(stopTable(table.feed))}>Turn off</button>
       </>}
     </section>
   )
