@@ -1,6 +1,7 @@
 import { charsNow, type Injury } from './crits'
 import { type OwnedSignature, type SignatureInfo, signaturePrice, upgradePrice } from './signature'
 import type { Drive } from './drives'
+import type { Care } from './medicine'
 import type { Obligation, ObligationChange, ObligationNow, ObligationRequest } from './obligation'
 import { dicePool } from './dice'
 import type { Die } from './roller'
@@ -61,6 +62,7 @@ export interface Sheet {
   crits: Injury[]
   weapons: Weapon[]
   gear: Gear[]
+  care?: Care // treatment so far; only the GM's app writes it
   adjustments: Adjustment[]
   abilities?: { name: string; text: string }[] // from the species
   background: string
@@ -98,13 +100,27 @@ export function talentRanks(sheet: Sheet, specs: Record<string, SpecInfo>) {
   return [...out.values()].sort((a, b) => a.cell.name.localeCompare(b.cell.name))
 }
 
+// Only one suit of armor counts at a time: the one with the most soak. Something worn that gives
+// defense but no soak, such as a personal shield, can go with it.
+export const isSuit = (g: Pick<Gear, 'soak'>) => g.soak > 0
+export function wornNow(gear: Gear[]): Gear[] {
+  const worn = gear.filter((g) => g.worn)
+  const suit = worn.filter(isSuit).reduce<Gear | null>((m, g) => (!m || g.soak > m.soak || (g.soak === m.soak && g.defense > m.defense) ? g : m), null)
+  return worn.filter((g) => !isSuit(g) || g === suit)
+}
+// Puts an item on or takes it off. Putting on a suit takes off the one worn before.
+export const wear = (gear: Gear[], at: number): Gear[] => {
+  const on = !gear[at].worn
+  return gear.map((g, i) => (i === at ? { ...g, worn: on } : on && isSuit(gear[at]) && isSuit(g) && g.worn ? { ...g, worn: false } : g))
+}
+
 export function derive(sheet: Sheet, specs: Record<string, SpecInfo>): Record<StatKey, Derived> {
-  const worn = sheet.gear.filter((g) => g.worn), chars = charsNow(sheet.chars, sheet.crits)
+  const worn = wornNow(sheet.gear), chars = charsNow(sheet.chars, sheet.crits)
   const best = (key: 'soak' | 'defense') => worn.reduce((m, g) => (g[key] > m.amount ? { label: g.name, amount: g[key] } : m), { label: '', amount: 0 })
   const base: Record<StatKey, Derived['parts']> = {
     wounds: [{ label: 'Species', amount: sheet.species.wounds }, { label: 'Starting Brawn', amount: sheet.startBrawn }],
     strain: [{ label: 'Species', amount: sheet.species.strain }, { label: 'Starting Willpower', amount: sheet.startWillpower }, { label: 'Obligation this session', amount: -(sheet.obligationNow?.strain ?? 0) }],
-    soak: [{ label: 'Brawn', amount: chars.BR }, best('soak')], // armor doesn't stack: the best worn piece counts
+    soak: [{ label: 'Brawn', amount: chars.BR }, best('soak')],
     meleeDefense: [best('defense')],
     rangedDefense: [best('defense')],
     encumbrance: [{ label: 'Base', amount: 5 }, { label: 'Brawn', amount: chars.BR }],
@@ -125,7 +141,8 @@ export function derive(sheet: Sheet, specs: Record<string, SpecInfo>): Record<St
 
 // Worn armor counts as 3 encumbrance less.
 export function carried(sheet: Sheet) {
-  const gear = sheet.gear.reduce((sum, g) => sum + (g.worn ? Math.max(0, g.encumbrance - 3) + g.encumbrance * (g.quantity - 1) : g.encumbrance * g.quantity), 0)
+  const worn = wornNow(sheet.gear)
+  const gear = sheet.gear.reduce((sum, g) => sum + (worn.includes(g) ? Math.max(0, g.encumbrance - 3) + g.encumbrance * (g.quantity - 1) : g.encumbrance * g.quantity), 0)
   return gear + sheet.weapons.reduce((sum, w) => sum + w.encumbrance, 0)
 }
 

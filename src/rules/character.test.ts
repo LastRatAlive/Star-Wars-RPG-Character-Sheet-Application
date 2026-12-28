@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyRequest, careerSkills, carried, derive, neighbors, preview, requestPrice, skillDice, skillPrice, specPrice, talentPrice, talentRanks, type GameData, type Sheet, type TalentCell } from './character'
+import { applyRequest, careerSkills, carried, derive, neighbors, preview, requestPrice, skillDice, skillPrice, specPrice, talentPrice, talentRanks, type GameData, type Sheet, type TalentCell, wear } from './character'
 
 // A made-up tree: column links run down every column, plus one sideways link between cells 4 and 5.
 const cell = (i: number, over: Partial<TalentCell> = {}): TalentCell => ({
@@ -35,10 +35,26 @@ describe('derived stats', () => {
     expect(derive(s, data.specs).strain.value).toBe(13)
     expect(talentRanks(s, data.specs).map((t) => [t.cell.name, t.ranks])).toEqual([['Grit', 1], ['Toughened', 2]])
   })
-  it('counts only the best worn armor, and nothing that is packed away', () => {
+  it('counts only one suit of armor, and nothing that is packed away', () => {
     const armor = (name: string, soak: number, defense: number, worn: boolean) => ({ name, quantity: 1, encumbrance: 4, note: '', worn, soak, defense })
     const d = derive({ ...sheet, gear: [armor('Vest', 1, 1, true), armor('Plate', 2, 0, true), armor('Heavy', 5, 5, false)] }, data.specs)
-    expect([d.soak.value, d.meleeDefense.value, d.rangedDefense.value]).toEqual([5, 1, 1])
+    expect([d.soak.value, d.meleeDefense.value, d.rangedDefense.value]).toEqual([5, 0, 0])
+  })
+  it('lets defense without soak go with a suit, and the better defense counts', () => {
+    const on = (name: string, soak: number, defense: number) => ({ name, quantity: 1, encumbrance: 4, note: '', worn: true, soak, defense })
+    const d = derive({ ...sheet, gear: [on('Suit', 2, 1), on('Shield', 0, 2)] }, data.specs)
+    expect([d.soak.value, d.meleeDefense.value]).toEqual([5, 2])
+  })
+  it('takes off the old suit when another goes on, and leaves a shield alone', () => {
+    const g = (name: string, soak: number, worn: boolean) => ({ name, quantity: 1, encumbrance: 4, note: '', worn, soak, defense: 1 })
+    const gear = [g('Vest', 1, true), g('Plate', 2, false), g('Shield', 0, true)]
+    expect(wear(gear, 1).map((x) => x.worn)).toEqual([false, true, true])
+    expect(wear(gear, 0).map((x) => x.worn)).toEqual([false, false, true])
+    expect(wear(gear, 2).map((x) => x.worn)).toEqual([true, false, false])
+  })
+  it('gives the encumbrance discount only to the suit that counts', () => {
+    const g = { name: 'x', quantity: 1, encumbrance: 4, note: '', worn: true, soak: 2, defense: 0 }
+    expect(carried({ ...sheet, gear: [g, { ...g, soak: 1 }], weapons: [] })).toBe(1 + 4)
   })
   it('raising Brawn later adds soak but not wounds', () => {
     const d = derive({ ...sheet, chars: { ...sheet.chars, BR: 4 } }, data.specs)

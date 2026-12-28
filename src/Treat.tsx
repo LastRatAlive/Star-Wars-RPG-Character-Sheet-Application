@@ -1,0 +1,148 @@
+import { collection, doc, limit, onSnapshot, orderBy, query } from 'firebase/firestore'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { BottomSheet } from './BottomSheet'
+import { at } from './campaign'
+import * as care from './careActions'
+import { useDoc } from './data'
+import { useEncounter } from './Encounter'
+import { db } from './firebase'
+import { useGuest } from './guest'
+import { DicePool, useRoll } from './Rolls'
+import { SAMPLE } from './sample'
+import { type Care, CLOCK, type Clock, dosesToday, isDroid, type Kit, type Method, METHODS, npcIsDroid, type Option } from './rules/medicine'
+import { isHidden } from './rules/npc'
+import type { Die } from './rules/roller'
+
+export interface TreatAs {
+  who: care.Who; name: string
+  droid: boolean // what they really are, which matters when treating themself
+  disguised?: boolean // their public species would get a different treatment
+  dice: (skill: string) => Die[]
+  kit: Kit; steady: boolean; hidden?: boolean
+  care?: Care
+}
+const KITS: Record<Kit, string> = { none: 'Nothing (one harder)', basic: 'Emergency medpac, medbay or tools', full: "Medpac or physician's kit (adds a boost)" }
+
+// The button on a sheet or statblock that opens the treatment window.
+export function Treat(as: TreatAs) {
+  const [open, setOpen] = useState(false)
+  const guest = useGuest(), clock = { ...CLOCK, ...useDoc<Clock>(at('settings/medical'), !guest) }
+  if (guest || as.who.id === SAMPLE) return null
+  const stims = dosesToday(as.care, clock, 'stims'), patches = dosesToday(as.care, clock, 'patches')
+  return (
+    <div className="row wrap">
+      <button onClick={() => setOpen(true)}>Treat someone…</button>
+      {stims + patches > 0 && <span className="muted small">Had today: {[stims && `${stims} of 5 stimpacks`, patches && `${patches} of 5 repair patches`].filter(Boolean).join(', ')}</span>}
+      {open && <TreatDialog as={as} onClose={() => setOpen(false)} />}
+    </div>
+  )
+}
+
+interface Pick { key: string; who: care.Who; name: string; droid: boolean; hidden: boolean }
+function usePatients(as: TreatAs): [string, Pick[]][] {
+  const { enc, people: { isGM, npcs, bios, cards } } = useEncounter()
+  const pick = (kind: 'pc' | 'npc', id: string, name: string, droid: boolean, hidden = false): Pick => ({ key: `${kind}:${id}`, who: { kind, id }, name, droid, hidden })
+  const byName = (l: Pick[]) => l.filter((p) => p.key !== `${as.who.kind}:${as.who.id}`).sort((a, b) => a.name.localeCompare(b.name))
+  const foes = enc?.foes ?? {}
+  // Someone revealed under another name is listed only by that name, as everywhere else.
+  const others = Object.entries(isGM ? npcs : { ...cards, ...npcs }).filter(([id]) => !foes[id])
+  return ([
+    ['Themself', [pick(as.who.kind, as.who.id, as.name, as.droid)]],
+    ['The party', byName(Object.entries(bios).map(([id, b]) => pick('pc', id, b.name, isDroid(b.species))))],
+    ['In this fight', byName(Object.entries(foes).map(([id, f]) => pick('npc', id, f.name, npcs[id] ? npcIsDroid(npcs[id]) : isDroid(f.name))))],
+    ['Others', byName(others.map(([id, n]) => pick('npc', id, n.name, npcs[id] ? npcIsDroid(npcs[id]) : isDroid(`${n.name} ${n.role}`), !!npcs[id] && isHidden(npcs[id]))))],
+  ] as [string, Pick[]][]).filter(([, l]) => l.length > 0)
+}
+
+function TreatDialog({ as, onClose }: { as: TreatAs; onClose: () => void }) {
+  const { isGM, email, player } = useEncounter().people
+  const rollIt = useRoll()
+  const groups = usePatients(as), all = groups.flatMap(([, l]) => l)
+  const [key, setKey] = useState('')
+  const [chosen, setMethod] = useState<Method | null>(null)
+  const [kit, setKit] = useState<Kit>(as.kit)
+  const [steady, setSteady] = useState(false)
+  const [boost, setBoost] = useState(0)
+  const [setback, setSetback] = useState(0)
+  const [id, setId] = useState<string | null>(null)
+  const [t, setT] = useState<care.Treatment | null>(null)
+  const [error, setError] = useState('')
+  const [rolled, setRolled] = useState(false)
+  const patient = all.find((p) => p.key === key)
+  const method = chosen ?? (patient?.droid ? 'mechanics' : 'medicine'), info = METHODS[method]
+  const run = (p: Promise<unknown>) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }
+  useEffect(() => (id ? onSnapshot(doc(db, at(`treatments/${id}`)), (s) => { if (s.exists()) setT(s.data() as care.Treatment) }, (e) => setError(e.message)) : undefined), [id])
+  // A request that never got rolled goes away; a roll on its way is left for the GM's app.
+  const again = () => { if (id && !(t?.state === 'rolled' || rolled && t?.state !== 'done')) care.drop(id).catch(() => {}); setId(null); setT(null); setRolled(false) }
+  const close = () => { again(); onClose() }
+  const start = () => {
+    if (!patient) return
+    setT(null); setRolled(false); setBoost(0); setSetback(0)
+    run(care.ask({ by: email, player, healer: as.who, patient: patient.who, method, kit: method === 'mechanics' && kit === 'full' ? 'basic' : kit, steady: steady && method === 'medicine' }).then(setId))
+  }
+  const pool = (o: Option): Die[] => [...as.dice(info.skill!), ...Array<Die>(o.difficulty).fill('p'), ...Array<Die>(boost + (method === 'medicine' && kit === 'full' ? 1 : 0)).fill('b'), ...Array<Die>(setback).fill('s')]
+  const self = patient?.who.kind === as.who.kind && patient.who.id === as.who.id
+  // Naming the skill would tell the table what they really are.
+  const label = as.disguised && self ? 'Patches themself up' : `${info.skill === 'MED' ? 'Medicine' : 'Mechanics'}: ${self ? 'themself' : patient?.name}`
+  const check = (o: Option) => {
+    setRolled(true)
+    rollIt(as.name, label, pool(o), undefined, undefined, !!as.hidden || !!patient?.hidden, (r) => run(care.sendRoll(id!, o.id, r).catch((e) => { setRolled(false); throw e })))
+  }
+  const waiting = !!id && (!t || t.state === 'asked' || t.state === 'rolled' || (rolled && t.state !== 'done'))
+  return (
+    <BottomSheet title={`${as.name} treats someone`} onClose={close}>
+      {error && <p className="bad-text" role="alert">{error}</p>}
+      {!id ? <div className="form">
+        <label className="full">Patient <select value={key} onChange={(e) => { setKey(e.target.value); setMethod(null) }}><option value="">Choose who to treat</option>
+          {groups.map(([g, l]) => <optgroup key={g} label={g}>{l.map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}</optgroup>)}</select></label>
+        <label className="full">How <select value={method} onChange={(e) => setMethod(e.target.value as Method)}>{(Object.keys(METHODS) as Method[]).map((m) => <option key={m} value={m}>{METHODS[m].label}</option>)}</select></label>
+        {info.skill && <label className="full">Equipment <select value={method === 'mechanics' && kit === 'full' ? 'basic' : kit} onChange={(e) => setKit(e.target.value as Kit)}>
+          {(Object.keys(KITS) as Kit[]).filter((k) => k !== 'full' || method === 'medicine').map((k) => <option key={k} value={k}>{KITS[k]}</option>)}</select></label>}
+        {method === 'medicine' && as.steady && <label className="full"><input type="checkbox" checked={steady} onChange={(e) => setSteady(e.target.checked)} /> Master Doctor: suffer 2 strain to make it one easier (once a round)</label>}
+        <p className="muted small full">Takes {info.takes}. They must be right next to the patient.{info.item && as.who.kind === 'pc' && ` Uses up one ${info.noun} they carry.`}</p>
+        <button className="primary" disabled={!patient} onClick={start}>{info.skill ? 'Look them over' : info.label.replace(' (droids)', '')}</button>
+      </div>
+        : t?.state === 'done' ? <><p className={t.ok ? '' : 'warn-text'} role="status">{t.text}</p><div className="row"><button onClick={again}>Treat again</button><button className="primary" onClick={close}>Done</button></div></>
+        : waiting ? <><p className="muted" role="status">{isGM ? 'Working…' : "Waiting for the GM's app…"}</p>{!rolled && <button onClick={again}>Cancel</button>}</>
+        : <>{t?.options?.map((o) => (
+            <div key={o.id} className="row item"><span>{o.label}{o.no && <small className="muted">{o.no}</small>}</span>
+              {!o.no && <span className="row tight"><DicePool dice={pool(o)} /><button className="primary" onClick={() => check(o)}>Roll</button></span>}</div>))}
+          <div className="row wrap">{([['Boost', boost, setBoost], ['Setback', setback, setSetback]] as const).map(([l, n, set]) => (
+            <span key={l} className="stepper">{l} <button aria-label={`Fewer ${l.toLowerCase()} dice`} disabled={!n} onClick={() => set(n - 1)}>−</button><b>{n}</b><button aria-label={`More ${l.toLowerCase()} dice`} onClick={() => set(n + 1)}>+</button></span>))}</div>
+          <p className="muted small">Add a boost for each person helping.</p><button onClick={again}>Back</button></>}
+    </BottomSheet>
+  )
+}
+
+// The GM's app looks after treatments whatever page is open.
+export function CareEngine() {
+  const [error, setError] = useState('')
+  const busy = useRef(new Set<string>())
+  useEffect(() => onSnapshot(collection(db, at('treatments')), (s) => s.docChanges().forEach((c) => {
+    const t = c.doc.data() as care.Treatment, step = `${c.doc.id} ${t.state}`
+    if (c.type === 'removed' || busy.current.has(step)) return
+    if (t.state === 'done' || t.state === 'ready') { if (t.at && Date.now() - t.at.toMillis() > 3_600_000) care.drop(c.doc.id).catch(() => {}); return }
+    busy.current.add(step)
+    care.attend(c.doc.id).then(() => setError(''), (e) => { busy.current.delete(step); setError(e.message ?? String(e)) })
+  }), (e) => setError(e.message)), [])
+  return error ? <div className="gm-message" role="alert"><span className="bad-text">A treatment couldn't be applied: {error}</span></div> : null
+}
+
+// The GM's calendar and the latest treatments, each with an Undo.
+export function CarePanel() {
+  const clock = { ...CLOCK, ...useDoc<Clock>(at('settings/medical')) }
+  const [list, setList] = useState<(care.CareLog & { id: string })[]>([])
+  const [error, setError] = useState('')
+  const run = (p: Promise<unknown>) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }
+  const q = useMemo(() => query(collection(db, at('gm/care/list')), orderBy('at', 'desc'), limit(8)), [])
+  useEffect(() => onSnapshot(q, (s) => setList(s.docs.map((d) => ({ ...(d.data() as care.CareLog), id: d.id }))), () => setList([])), [q])
+  return (
+    <section className="panel">
+      <h2>Healing <span className="round">Day {clock.day}</span></h2>
+      {error && <p className="bad-text">{error}</p>}
+      <div className="row wrap"><button onClick={() => run(care.newScene())}>New scene</button><button onClick={() => run(care.passDays(1))}>New day</button><button onClick={() => run(care.passDays(7))}>A week passes</button></div>
+      <p className="muted small">A new scene, or starting a fight, lets everyone have another check for wounds. A new day also resets stimpacks and repair patches. An injury can be tried again after a week.</p>
+      {list.map((e) => <div key={e.id} className="row item"><span>{e.text}{e.alert && <em className="warn-text"> Only you see this: {e.alert}</em>}</span><button onClick={() => run(care.undoCare(e.id))}>Undo</button></div>)}
+    </section>
+  )
+}

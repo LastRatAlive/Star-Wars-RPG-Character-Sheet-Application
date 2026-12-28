@@ -15,7 +15,7 @@ export interface CritRow {
 export interface CritTables { injuries: CritRow[]; hits: CritRow[] }
 
 // Injuries typed in by hand have only a name.
-export interface Injury { name: string; effect: string; severity?: number; roll?: number; char?: CharKey; lasting?: boolean; healed?: boolean }
+export interface Injury { name: string; effect: string; severity?: number; roll?: number; char?: CharKey; lasting?: boolean; healed?: boolean; tried?: number /* the day someone last tried to heal it */ }
 
 export const SEVERITY = ['', 'Easy', 'Average', 'Hard', 'Daunting']
 export const d100 = (random: () => number = Math.random) => Math.floor(random() * 100) + 1

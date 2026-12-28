@@ -523,6 +523,49 @@ describe('a fight', () => {
   })
 })
 
+describe('treatments', () => {
+  const t = (over: object = {}) => ({ at: serverTimestamp(), state: 'asked', by: MATT, player: 'H4-M3R', healer: { kind: 'pc', id: 'gunner' }, patient: { kind: 'pc', id: 'gunner' }, method: 'medicine', kit: 'basic', steady: false, ...over })
+  const one = (who: string, id = 'one') => doc(as(who), C, 'treatments', id)
+  const roll = { success: 2, advantage: 0, triumph: 0, despair: 0 }
+  const put = (id: string, data: object) => env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), C, 'treatments', id), data))
+  it('come only from someone the player runs, in their own name', async () => {
+    await assertSucceeds(setDoc(one(MATT), t()))
+    await assertSucceeds(setDoc(one(MATT, 'two'), t({ healer: { kind: 'npc', id: 'squad' } })))
+    await assertFails(setDoc(one(MATT, 'x'), t({ healer: { kind: 'pc', id: 'unclaimed' } })))
+    await assertFails(setDoc(one(MATT, 'x'), t({ healer: { kind: 'npc', id: 'officer' } })))
+    await assertFails(setDoc(one(MATT, 'x'), t({ by: ENGINEER })))
+    await assertFails(setDoc(one(MATT, 'x'), t({ state: 'rolled', roll, pick: 'wounds' })))
+    await assertFails(setDoc(one(GUEST, 'x'), t({ by: GUEST, player: 'Visitor' })))
+  })
+  it('reach only people the player knows about', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), C, 'npcs', 'secret'), { name: 'Secret', player: '' }) })
+    await assertFails(setDoc(one(MATT), t({ patient: { kind: 'npc', id: 'secret' } })))
+    await assertSucceeds(setDoc(one(GM), t({ by: GM, player: 'GM', patient: { kind: 'npc', id: 'secret' } })))
+    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), C, 'combat', 'state'), { foes: { secret: {} } }) })
+    await assertSucceeds(setDoc(one(MATT, 'two'), t({ patient: { kind: 'npc', id: 'secret' } })))
+  })
+  it('take one roll from the player, only once the GM has answered', async () => {
+    await put('one', t({ at: new Date() }))
+    await assertFails(updateDoc(one(MATT), { state: 'rolled', pick: 'wounds', roll }))
+    await put('one', t({ at: new Date(), state: 'ready', options: [] }))
+    await assertFails(updateDoc(one(ENGINEER), { state: 'rolled', pick: 'wounds', roll }))
+    await assertFails(updateDoc(one(MATT), { state: 'done', ok: true }))
+    await assertFails(updateDoc(one(MATT), { state: 'rolled', pick: 'wounds', roll, options: [{ id: 'wounds', difficulty: 0 }] }))
+    await assertSucceeds(updateDoc(one(MATT), { state: 'rolled', pick: 'wounds', roll }))
+    await assertFails(updateDoc(one(MATT), { state: 'rolled', pick: 'wounds', roll: { ...roll, success: 9 } }))
+  })
+  it('are private, and players cannot change the calendar or their own limits', async () => {
+    await put('one', t({ at: new Date() }))
+    await assertSucceeds(getDoc(one(MATT)))
+    await assertFails(getDoc(one(ENGINEER)))
+    await assertFails(getDocs(collection(as(MATT), C, 'treatments')))
+    await assertFails(getDoc(doc(as(MATT), C, 'gm', 'care', 'list', 'one')))
+    await assertFails(setDoc(doc(as(MATT), C, 'settings', 'medical'), { day: 9, scene: 9 }))
+    await assertFails(updateDoc(doc(as(MATT), C, 'sheets', 'gunner'), { care: {} }))
+    await assertSucceeds(deleteDoc(one(MATT)))
+  })
+})
+
 describe('guests', () => {
   beforeEach(() => env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore()

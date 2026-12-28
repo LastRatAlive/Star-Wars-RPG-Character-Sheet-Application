@@ -9,6 +9,7 @@ import { aboutCharacter, aboutNpc } from './rules/people'
 import { Portrait } from './Portrait'
 import { SAMPLE, type Sample } from './sample'
 import { SampleCard, SamplePage } from './SamplePage'
+import { CarePanel } from './Treat'
 import { useDrafts, useNotes, useSheets } from './useCharacters'
 
 // The party: a public card for each character. A player can open only their own full sheet.
@@ -61,6 +62,7 @@ export function Characters({ bios, npcCards, members, email, isGM, who, obligati
       ))}
       {!guest && <DraftList drafts={drafts ?? {}} isGM={isGM} email={email} who={who} party={list.length} onOpen={setMaking} />}
       {isGM && sample && <SampleCard sample={sample} onOpen={() => setOpen(SAMPLE)} note="Only you and guests can see this one." />}
+      {isGM && <CarePanel />}
       {isGM && list.length > 0 && <PartyDrives list={list} sheets={sheets} />}
       {Object.keys(npcCards).length > 0 && <h2 className="party-heading">People you know</h2>}
       {Object.entries(npcCards).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, c]) => (

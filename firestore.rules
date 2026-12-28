@@ -267,6 +267,41 @@ service cloud.firestore {
           && (request.resource.data.crit == null || (request.resource.data.crit.roll is int && request.resource.data.crit.bonus is int));
       }
 
+      // Treatments waiting for the GM's app, which alone knows how hurt the patient is. A player
+      // treats as someone they run, only people they know about, and reads only their own requests.
+      match /treatments/{id} {
+        function runs(who) {
+          return isGM() || (who.kind == 'pc' ? ownsSheet(who.id) : lentTo(who.id));
+        }
+        function lentTo(npc) {
+          return get(/databases/$(database)/documents/campaigns/$(campaign)/npcs/$(npc)).data.player == email();
+        }
+        function known(who) {
+          let fight = /databases/$(database)/documents/campaigns/$(campaign)/combat/state;
+          return isGM()
+            || (who.kind == 'pc' && exists(/databases/$(database)/documents/campaigns/$(campaign)/characters/$(who.id)))
+            || (who.kind == 'npc' && (exists(/databases/$(database)/documents/campaigns/$(campaign)/npcBios/$(who.id))
+              || (exists(fight) && who.id in get(fight).data.foes) || lentTo(who.id)));
+        }
+        allow read: if isGM() || (isPlayer() && resource.data.by == email());
+        allow create: if isPlayer()
+          && request.resource.data.keys().hasOnly(['at', 'state', 'by', 'player', 'healer', 'patient', 'method', 'kit', 'steady'])
+          && request.resource.data.at == request.time && request.resource.data.state == 'asked'
+          && request.resource.data.by == email() && request.resource.data.player == me().name
+          && request.resource.data.method in ['medicine', 'mechanics', 'stimpack', 'patch']
+          && request.resource.data.kit in ['none', 'basic', 'full'] && request.resource.data.steady is bool
+          && request.resource.data.healer.keys().hasOnly(['kind', 'id']) && request.resource.data.patient.keys().hasOnly(['kind', 'id'])
+          && runs(request.resource.data.healer) && known(request.resource.data.patient);
+        allow update: if isGM() || (isPlayer() && resource.data.by == email() && resource.data.state == 'ready'
+          && changesOnly(['state', 'pick', 'roll']) && request.resource.data.state == 'rolled'
+          && request.resource.data.pick is string && request.resource.data.pick.size() <= 20
+          && request.resource.data.roll.keys().hasOnly(['success', 'advantage', 'triumph', 'despair'])
+          && request.resource.data.roll.success is int && request.resource.data.roll.success <= 60
+          && request.resource.data.roll.advantage is int && request.resource.data.roll.advantage <= 60
+          && request.resource.data.roll.triumph is int && request.resource.data.roll.despair is int);
+        allow delete: if isGM() || (isPlayer() && resource.data.by == email());
+      }
+
       // Dice rolls: everyone sees them. A player can only add rolls under their own name, at the
       // current time, and can't change or remove one. Guests see these too, so a roll never holds
       // an email. The GM's secret rolls are kept in /gm.

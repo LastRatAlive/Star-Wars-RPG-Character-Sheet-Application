@@ -29,8 +29,8 @@ export interface AttackSpec {
 // Shows a person on the Combat page.
 export type Go = (p: Person) => void
 export const EncounterContext = createContext<{ enc: Encounter | null; attack: (a: AttackSpec) => void }>({ enc: null, attack: () => {} })
-const PeopleContext = createContext<{ isGM: boolean; email: string; npcs: Record<string, Npc>; bios: Record<string, Bio>; cards: Record<string, NpcCard>; go: Go; peek: (p: Person) => void }>({ isGM: false, email: '', npcs: {}, bios: {}, cards: {}, go: () => {}, peek: () => {} })
-export const useEncounter = () => useContext(EncounterContext)
+const PeopleContext = createContext<{ isGM: boolean; email: string; player: string; npcs: Record<string, Npc>; bios: Record<string, Bio>; cards: Record<string, NpcCard>; go: Go; peek: (p: Person) => void }>({ isGM: false, email: '', player: '', npcs: {}, bios: {}, cards: {}, go: () => {}, peek: () => {} })
+export const useEncounter = () => ({ ...useContext(EncounterContext), people: useContext(PeopleContext) })
 
 // Holds the fight in progress for every page. Attacks made while one is on ask for a target.
 export function EncounterProvider({ enc, isGM, player, email, npcs, bios, cards, go, children }: {
@@ -45,7 +45,7 @@ export function EncounterProvider({ enc, isGM, player, email, npcs, bios, cards,
   const attack = (a: AttackSpec) => (targets(a).length ? setSpec(a) : plain(a))
   return (
     <EncounterContext.Provider value={{ enc, attack }}>
-      <PeopleContext.Provider value={{ isGM, email, npcs: npcs ?? {}, bios, cards, go, peek: setPeek }}>{children}</PeopleContext.Provider>
+      <PeopleContext.Provider value={{ isGM, email, player, npcs: npcs ?? {}, bios, cards, go, peek: setPeek }}>{children}</PeopleContext.Provider>
       {peek && <Peek bio={peek.kind === 'character' ? bios[peek.id] : undefined} card={peek.kind === 'npc' ? cards[peek.id] : undefined} onClose={() => setPeek(null)} />}
       {isGM && enc && npcs && <HitEngine enc={enc} npcs={npcs} />}
       {enc && spec && <AttackDialog enc={enc} spec={spec} targets={targets(spec)} player={player} email={email} onPlain={() => { plain(spec); setSpec(null) }} onClose={() => setSpec(null)} />}

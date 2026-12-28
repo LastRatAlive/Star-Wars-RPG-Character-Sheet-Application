@@ -4,6 +4,8 @@ import { DicePool, type RollIt, useRoll } from './Rolls'
 import type { Die } from './rules/roller'
 import { useEncounter } from './Encounter'
 import { CHARACTERISTICS, type CharKey, type SkillInfo, type Weapon } from './rules/character'
+import { npcIsDroid, ranksIn, TALENTS } from './rules/medicine'
+import { Treat } from './Treat'
 import { handout, isHidden, maxWounds, newNpc, npcDice, npcRank, standing, type Npc, type NpcKind, type NpcTemplate } from './rules/npc'
 import { Injuries } from './Crits'
 import { charsNow } from './rules/crits'
@@ -223,6 +225,7 @@ export function Statblock({ id, n, skills, rollIt, run, gm, brief }: {
       ))}</div>
       <label className="row">Any other skill <select value="" onChange={(e) => e.target.value && rollFor(skills[e.target.value].name, npcDice(n, e.target.value, skills))}>
         <option value="">Choose one to roll</option>{Object.entries(skills).filter(([k]) => !(k in n.skills)).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}</select></label>
+      <Treat who={{ kind: 'npc', id }} name={name} droid={npcIsDroid(n)} dice={(k) => npcDice(n, k, skills)} kit="basic" steady={ranksIn(n.talents, TALENTS.steady) > 0} hidden={secret} care={n.care} />
       {brief && <details open={(n.crits ?? []).some((c) => !c.healed)}><summary>Wounds and injuries by hand</summary>{health}</details>}
       {n.talents.length > 0 && <><h3>Talents and abilities</h3><ul className="plain">{n.talents.map((t, i) => <li key={i}><b>{t.name}</b>{t.text && `: ${t.text}`}</li>)}</ul></>}
       {!brief && n.gear && <><h3>Gear</h3><p>{n.gear}</p></>}

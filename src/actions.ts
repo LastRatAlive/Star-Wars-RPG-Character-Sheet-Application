@@ -392,7 +392,7 @@ export const dropOne = (id: string) =>
     tx.update(ref, { taken: dropMinion((await tx.get(ref)).data() as NpcT).taken })
   })
 
-export const healNpc = (id: string) => updateDoc(doc(db, at(`npcs/${id}`)), { taken: 0, strainTaken: 0, crits: [] })
+export const healNpc = (id: string) => updateDoc(doc(db, at(`npcs/${id}`)), { taken: 0, strainTaken: 0, crits: [], care: {} })
 
 // What players can take without paying. Only the GM may write settings.
 export async function setInArmory(who: string, part: 'weapons' | 'gear', name: string, on: boolean) {

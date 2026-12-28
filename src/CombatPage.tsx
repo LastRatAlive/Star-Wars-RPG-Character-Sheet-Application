@@ -9,6 +9,7 @@ import { db } from './firebase'
 import type { Bio, Member } from './model'
 import { Statblock } from './Npcs'
 import { useRoll } from './Rolls'
+import { CarePanel } from './Treat'
 import { condition, currentSlot, type Encounter, type Person, personFor, slots, turnKey } from './rules/encounter'
 import { isHidden, type Npc, npcDice } from './rules/npc'
 import { useSheets, useSkills } from './useCharacters'
@@ -33,7 +34,7 @@ export function CombatPage({ enc, isGM, who, email, npcs, bios, members, focus, 
             <div className="combat-side"><Order enc={enc} isGM={isGM} run={run} />
               {isGM ? <Waiting enc={enc} members={members} email={email} bios={bios} npcs={npcs} run={run} /> : <Sighted enc={enc} />}</div>
             <div className="sheet-right">{panel}
-              {isGM && <><Foes enc={enc} npcs={npcs} run={run} onShow={(id) => onShow({ kind: 'npc', id })} /><Hits run={run} />
+              {isGM && <><Foes enc={enc} npcs={npcs} run={run} onShow={(id) => onShow({ kind: 'npc', id })} /><Hits run={run} /><CarePanel />
                 <section className="panel"><EndButton onEnd={() => run(act.endEncounter(who))} /></section></>}</div>
           </div>}
     </div>
@@ -68,7 +69,7 @@ function Acting({ enc, isGM, who, email, npcs, bios, focus, onShow, onFull, run 
       {mine.length > 1 && <div className="row wrap subtabs">{mine.map((x) => <button key={x.kind + x.id} className={same(x, p) ? 'active' : ''} onClick={() => onShow(x)}>{nameOf(x)}</button>)}</div>}
       {isGM && picked && !same(picked, acting) && now && <p className="muted small">Looking at {nameOf(picked)}. The next turn brings back whoever is acting.</p>}
       {p?.kind === 'npc' ? <Statblock key={p.id} id={p.id} n={npcs[p.id]} skills={skills} rollIt={rollIt} run={run} brief={{ isGM, onFull: () => onFull(p) }} />
-        : p ? <CharacterTurn key={p.id} id={p.id} name={bios[p.id].name} sheet={sheets[p.id]} run={run} onFull={() => onFull(p)} />
+        : p ? <CharacterTurn key={p.id} id={p.id} name={bios[p.id].name} species={bios[p.id].species} sheet={sheets[p.id]} run={run} onFull={() => onFull(p)} />
         : isGM && <section className="panel">
             {!now ? <p className="muted">{slots(enc).length ? 'Everyone has gone. Start the next round when you are ready.' : 'Roll initiative to begin. Whoever is up first opens here.'}</p>
               : <><h2>A player's turn</h2><p className="muted">Waiting for one of them to take it. You can also give it to someone:</p>

@@ -1,6 +1,6 @@
 // Every change a fight between people makes to the database.
 import {
-  addDoc, collection, deleteDoc, deleteField, doc, FieldPath, getDoc, getDocs, runTransaction, serverTimestamp, updateDoc, writeBatch, type Timestamp,
+  addDoc, collection, deleteDoc, deleteField, doc, FieldPath, getDoc, getDocs, increment, runTransaction, serverTimestamp, updateDoc, writeBatch, type Timestamp,
 } from 'firebase/firestore'
 import { log } from './actions'
 import { at } from './campaign'
@@ -28,6 +28,8 @@ export async function startEncounter(who: string, npcs: Record<string, Npc>, sho
   const batch = writeBatch(db)
   batch.set(stateRef(), newEncounter(Math.random().toString(36).slice(2, 10), Object.fromEntries(shown.map((id) => [id, foeFrom(npcs[id])]))))
   batch.set(hiddenRef(), { hidden } satisfies Waiting)
+  // Everyone can have a check for wounds again.
+  batch.set(doc(db, at('settings/medical')), { scene: increment(1) }, { merge: true })
   await batch.commit()
   await log(who, 'Encounter started')
 }

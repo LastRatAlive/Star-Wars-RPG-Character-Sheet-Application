@@ -7,7 +7,7 @@ import { DicePool, useRoll } from './Rolls'
 import { useEncounter } from './Encounter'
 import type { Bio, Member } from './model'
 import {
-  careerSkills, carried, CHARACTERISTICS, DEDICATION, derive, preview, skillDice, skillPrice, specPrice, talentPrice, talentRanks,
+  careerSkills, carried, CHARACTERISTICS, DEDICATION, derive, preview, skillDice, skillPrice, specPrice, talentPrice, talentRanks, wear,
   type CharKey, type Derived, type GameData, type Gear, type Request, type Sheet, type Weapon,
 } from './rules/character'
 import type { Die } from './rules/roller'
@@ -17,6 +17,8 @@ import { GearCatalog, RulesLink, WeaponCatalog } from './Catalog'
 import { addGear, toWeapon } from './rules/catalog'
 import { Injuries } from './Crits'
 import { charsNow } from './rules/crits'
+import { isDroid, kitFrom, TALENTS } from './rules/medicine'
+import { Treat } from './Treat'
 import { Drives } from './Drives'
 import { Fold } from './Fold'
 import { NotesPage, PlayerNotes } from './Notes'
@@ -51,7 +53,7 @@ export function CharacterSheet({ id, bio, sheet, members, isGM, who, obligation,
   const rollIt = (what: string, dice: Die[]) => rollFor(bio.name, what, dice)
 
   const section = <>
-    {tab === 'actions' && <Actions id={id} name={bio.name} sheet={sheet} data={data} run={run} />}
+    {tab === 'actions' && <Actions id={id} name={bio.name} species={bio.species} sheet={sheet} data={data} run={run} />}
     {tab === 'talents' && <Talents id={id} sheet={sheet} data={data} index={index} locked={obligation.locked} run={run} />}
     {tab === 'equipment' && <Equipment id={id} sheet={sheet} data={data} limit={stats.encumbrance} isGM={isGM} who={who} run={run} />}
     {tab === 'background' && <Background id={id} bio={bio} sheet={sheet} isGM={isGM} who={who} obligationOn={obligation.on} run={run} />}
@@ -227,7 +229,7 @@ function Attacks({ name, sheet, data }: { name: string; sheet: Sheet; data: Game
 }
 
 // One character in a fight: health, weapons, and the skills they have.
-export function CharacterTurn({ id, name, sheet, run, onFull }: { id: string; name: string; sheet: Sheet; run: Run; onFull: () => void }) {
+export function CharacterTurn({ id, name, species, sheet, run, onFull }: { id: string; name: string; species: string; sheet: Sheet; run: Run; onFull: () => void }) {
   const { data, error } = useGameData(sheet)
   const phone = usePhone()
   const rollFor = useRoll()
@@ -244,6 +246,7 @@ export function CharacterTurn({ id, name, sheet, run, onFull }: { id: string; na
       {phone ? <><div className="vitals-bar">{wounds}<Stat label="Soak" stat={stats.soak} />{strain}</div><p className="muted small">Melee defense {stats.meleeDefense.value} · Ranged defense {stats.rangedDefense.value}</p></>
         : <div className="trackers">{wounds}{strain}<Stat label="Soak" stat={stats.soak} /><div className="tracker"><span>Defense M / R</span><b>{stats.meleeDefense.value} / {stats.rangedDefense.value}</b></div></div>}
       <Attacks name={name} sheet={sheet} data={data} />
+      <TreatFrom id={id} name={name} species={species} sheet={sheet} data={data} />
       <Fold title="Skills"><div className="npc-skills">{byName.filter(([k]) => (sheet.skills[k] ?? 0) > 0).map(([k, s]) => (
         <div key={k} className="skill"><button className="skill-roll" title={`Roll ${s.name}`} onClick={() => roll(k)}>{s.name}</button><span className="rank">{sheet.skills[k]}</span><DicePool dice={skillDice(sheet, k, data)} /></div>
       ))}</div>
@@ -255,11 +258,19 @@ export function CharacterTurn({ id, name, sheet, run, onFull }: { id: string; na
   )
 }
 
-function Actions({ id, name, sheet, data, run }: { id: string; name: string; sheet: Sheet; data: GameData; run: Run }) {
+// Treating someone as this character.
+function TreatFrom({ id, name, species, sheet, data }: { id: string; name: string; species: string; sheet: Sheet; data: GameData }) {
+  const droid = isDroid(sheet.trueSpecies || species)
+  return <Treat who={{ kind: 'pc', id }} name={name} droid={droid} disguised={droid !== isDroid(species)} dice={(k) => skillDice(sheet, k, data)} kit={kitFrom(sheet.gear)}
+    steady={talentRanks(sheet, data.specs).some((t) => TALENTS.steady.test(t.cell.name))} care={sheet.care} />
+}
+
+function Actions({ id, name, species, sheet, data, run }: { id: string; name: string; species: string; sheet: Sheet; data: GameData; run: Run }) {
   const active = talentRanks(sheet, data.specs).filter((t) => t.cell.type !== 'Passive')
   return (
     <>
       <Attacks name={name} sheet={sheet} data={data} />
+      <TreatFrom id={id} name={name} species={species} sheet={sheet} data={data} />
       {(sheet.abilities ?? []).length > 0 && <h3>Species abilities</h3>}
       {(sheet.abilities ?? []).map((a) => <p key={a.name} className="talent-line"><b>{a.name}</b> {a.text}</p>)}
       {(sheet.signatures ?? []).length > 0 && <h3>Signature abilities</h3>}
@@ -343,7 +354,7 @@ function Equipment({ id, sheet, data, limit, isGM, who, run }: { id: string; she
 
       <h3>Armor and gear</h3>
       {sheet.gear.map((g, i) => <div key={i} className="row item"><span>{g.name}{g.quantity !== 1 && ` ×${g.quantity}`}{(g.soak > 0 || g.defense > 0) && <em className={g.worn ? 'ok-text' : 'muted'}> {g.worn ? 'worn' : 'not worn'} · soak {g.soak} · defense {g.defense}</em>}<small className="muted">{g.note}<RulesLink href={g.link} /></small></span>
-        <span className="row tight">{(g.soak > 0 || g.defense > 0) && <button onClick={() => run(act.updateSheet(id, { gear: put(sheet.gear, i, { ...g, worn: !g.worn }) }))}>{g.worn ? 'Take off' : 'Wear'}</button>}
+        <span className="row tight">{(g.soak > 0 || g.defense > 0) && <button onClick={() => run(act.updateSheet(id, { gear: wear(sheet.gear, i) }))}>{g.worn ? 'Take off' : 'Wear'}</button>}
           <button onClick={() => setGear({ at: i, g })}>Edit</button><button onClick={() => run(act.updateSheet(id, { gear: sheet.gear.filter((_, j) => j !== i) }))}>Remove</button></span></div>)}
       {gear ? <div className="form">
         <label>Name <input value={gear.g.name} onChange={(e) => setGear({ ...gear, g: { ...gear.g, name: e.target.value } })} /></label>
