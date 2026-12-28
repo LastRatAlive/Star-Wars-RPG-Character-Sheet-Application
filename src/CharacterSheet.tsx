@@ -24,6 +24,7 @@ import { burden, heldDefense, qualities } from './rules/qualities'
 import { defenseNow, guardedNow } from './rules/stance'
 import { Recover, Treat } from './Treat'
 import { Drives } from './Drives'
+import { SheetMorality } from './Morality'
 import { Fold } from './Fold'
 import { NotesPage, PlayerNotes } from './Notes'
 import { SheetObligation } from './Obligation'
@@ -416,6 +417,7 @@ function Background({ id, bio, sheet, isGM, who, obligationOn, run }: { who: str
   return (
     <>
       {obligationOn && <SheetObligation id={id} sheet={sheet} isGM={isGM} who={who} run={run} />}
+      <SheetMorality id={id} sheet={sheet} run={run} />
       <Drives id={id} sheet={sheet} run={run} />
       <SaveText label="Appearance" hint="Everyone in the campaign can read this" rows={3} value={bio.appearance} onSave={(appearance) => run(act.updateBio(id, { appearance }))} />
       <SaveText label="Public background" hint="Everyone in the campaign can read this" value={bio.background} onSave={(background) => run(act.updateBio(id, { background }))} />

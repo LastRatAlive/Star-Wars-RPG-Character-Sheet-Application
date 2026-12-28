@@ -44,6 +44,11 @@ const optional = <T,>(id: string) => load<{ list: Record<string, T> }>(id).then(
 const loadSignatures = () => optional<SignatureInfo>('signatures')
 const loadPowers = () => optional<PowerInfo>('powers')
 
+export interface MoralityInfo {
+  strengths: { name: string; text: string; weakness: string }[]; weaknesses: { name: string; text: string }[]; deeds: { name: string; conflict: number }[]
+}
+export const loadMorality = () => load<MoralityInfo>('morality')
+
 export const loadCrits = () => load<CritTables>('crits').catch((e) => { if (/is missing/.test(e.message)) return null; throw e })
 
 export const loadSymbols = () => load<SymbolData>('symbols')

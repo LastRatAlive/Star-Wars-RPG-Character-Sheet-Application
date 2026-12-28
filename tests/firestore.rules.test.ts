@@ -197,6 +197,10 @@ describe('character sheets', () => {
     await assertFails(updateDoc(mine, { conflict: 'none' }))
     await assertFails(updateDoc(mine, { committed: 'all' }))
     await assertFails(updateDoc(mine, { darkSide: true }))
+    // Morality is the GM's to change; the player writes the story behind it.
+    await assertFails(updateDoc(mine, { morality: { value: 90, log: [] } }))
+    await assertSucceeds(updateDoc(mine, { moralityStory: { strength: 'Bravery', weakness: 'Anger', note: '' } }))
+    await assertFails(updateDoc(mine, { moralityStory: { strength: 'Bravery', value: 90 } }))
     await assertFails(updateDoc(mine, { forceRating: 5 }))
     await assertFails(updateDoc(mine, { powers: [{ key: 'X', bought: [0] }] }))
     await assertFails(updateDoc(doc(as(ENGINEER), C, 'sheets', 'gunner'), { stance: { fight: 'f', cover: 1 } }))

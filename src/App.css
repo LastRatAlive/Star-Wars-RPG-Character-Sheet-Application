@@ -341,3 +341,14 @@ canvas.art-full { touch-action: none; cursor: grab; } canvas.art-full:active { c
 .recover .pool { min-width: 0; display: inline-flex; vertical-align: middle; margin-left: 0.3rem; }
 .force-part { border-top: 1px solid var(--rule); padding: 0.4rem 0; } .force-part .row { justify-content: space-between; } .force-part p { margin: 0.2rem 0 0; }
 .tempt { border: 1px solid var(--line); border-radius: 4px; padding: 0.5rem 0.7rem; margin: 0.5rem 0; } .tempt.dark { border-color: var(--bad); } .tempt p { margin: 0.25rem 0 0.4rem; }
+
+/* Morality: the scale runs from dark to light, with a mark where each side begins. */
+.morality-scale { position: relative; height: 10px; margin: 10px 0; border-radius: 5px; background: linear-gradient(90deg, #7a2323, #2b3340 30%, #2b3340 70%, #4fb3ff); }
+.morality-scale i { position: absolute; top: -3px; bottom: -3px; width: 1px; background: currentColor; opacity: .5; }
+.morality-scale b { position: absolute; top: -4px; width: 6px; height: 18px; margin-left: -3px; border-radius: 3px; background: #fff; }
+.morality > small { display: block; margin-bottom: 6px; }
+.morality-row { padding: 8px 0; border-bottom: 1px solid rgba(128, 160, 200, .2); }
+.morality-row > * + * { margin-top: 6px; }
+.morality-panel input[type=number] { width: 4.5em; }
+.morality-end { margin-top: 8px; }
+.morality-end > .row { margin: 6px 0; }

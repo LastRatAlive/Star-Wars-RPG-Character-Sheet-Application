@@ -10,9 +10,9 @@ import { changeSampleSheet, SAMPLE } from './sample'
 export type ForceUser = { kind: 'character' | 'npc'; id: string }
 
 // Uses the results that don't come freely: one destiny point flips, and the user takes a strain
-// for each. A light side character takes Conflict too. All of it is saved together, or none.
+// for each. A light side character who uses Morality takes Conflict too. All of it is saved together, or none.
 export const giveIn = (who: ForceUser, n: number, dark: boolean, side: 'light' | 'dark', player: string): Promise<unknown> => {
-  const price = (s: Sheet): Partial<Sheet> => ({ strain: s.strain + n, ...(!dark && { conflict: (s.conflict ?? 0) + n }) })
+  const price = (s: Sheet): Partial<Sheet> => ({ strain: s.strain + n, ...(!dark && s.morality && { conflict: (s.conflict ?? 0) + n }) })
   if (who.id === SAMPLE) return changeSampleSheet(price)
   return runTransaction(db, async (tx) => {
     const ref = doc(db, at(`${who.kind === 'npc' ? 'npcs' : 'sheets'}/${who.id}`)), pool = doc(db, at('settings/destiny'))
@@ -35,6 +35,5 @@ export const commitDice = (id: string, name: string, by: number, rating: number)
   return runTransaction(db, async (tx) => { tx.update(ref, change((await tx.get(ref)).data() as Sheet)) })
 }
 
-// The GM's own controls.
-export const setConflict = (id: string, conflict: number) => updateDoc(doc(db, at(`sheets/${id}`)), { conflict })
+// The GM's own control, for characters who don't use Morality to decide it.
 export const setDarkSide = (id: string, darkSide: boolean) => updateDoc(doc(db, at(`sheets/${id}`)), { darkSide })

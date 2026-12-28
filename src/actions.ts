@@ -11,6 +11,7 @@ import { breakSystem, critCraft, type CritRow, critShip, healInjury, type Injury
 import type { Arc, Craft, Crit, DutyStatus, PowerSpend, Ship, ZoneId } from './model'
 import { playSound } from './sound'
 import { adjust, endCombat, hitCraft, nextRound, repairZone, startCombat } from './rules/combat'
+import { destinyShift } from './rules/morality'
 import { canSpend } from './rules/power'
 import { applyHit, type HitResult } from './rules/zones'
 
@@ -237,7 +238,7 @@ export async function downloadBackup(campaignName: string) {
 // talents and XP go through a request that the GM approves.
 type SheetT = import('./rules/character').Sheet
 type RequestT = import('./rules/character').Request
-export type OwnFields = Partial<Pick<SheetT, 'wounds' | 'strain' | 'crits' | 'credits' | 'weapons' | 'gear' | 'background' | 'drives'>>
+export type OwnFields = Partial<Pick<SheetT, 'wounds' | 'strain' | 'crits' | 'credits' | 'weapons' | 'gear' | 'background' | 'drives' | 'moralityStory'>>
 const sheetRef = (id: string) => doc(db, at(`sheets/${id}`))
 
 // Everything a player can do to a sheet goes through here, so the sample is never saved.
@@ -559,12 +560,21 @@ const changeDestiny = (fn: (d: Destiny) => Partial<Destiny>) =>
     if (!d) throw new Error('The GM hasn\'t started a destiny pool yet')
     tx.update(destinyRef(), fn(d))
   })
-export const openDestiny = () => setDoc(destinyRef(), { light: 0, dark: 0, last: 'New session', open: true, rolled: [] } satisfies Destiny)
+// Light side paragons in the party start the pool with a point, and dark side users turn one dark
+// once everyone has rolled. The note doesn't say whose doing it was.
+const shift = async () => destinyShift((await getDocs(collection(db, at('sheets')))).docs.map((d) => d.data() as SheetT))
+export const openDestiny = async () => { const { light } = await shift(); await setDoc(destinyRef(), { light, dark: 0, last: light ? `New session, starting with ${light} light` : 'New session', open: true, rolled: [] } satisfies Destiny) }
 export const joinDestiny = (player: string, light: number, dark: number) => changeDestiny((d) => {
   if (!d.open || d.rolled.includes(player)) throw new Error('You already rolled, or the GM closed the pool')
   return { light: d.light + light, dark: d.dark + dark, rolled: [...d.rolled, player], last: `${player} rolled for destiny` }
 })
-export const closeDestiny = (light: number, dark: number) => changeDestiny((d) => ({ light: d.light + light, dark: d.dark + dark, open: false }))
+export const closeDestiny = async (light: number, dark: number) => {
+  const { dark: users } = await shift()
+  await changeDestiny((d) => {
+    const turned = d.open ? Math.min(users, d.light + light) : 0
+    return { light: d.light + light - turned, dark: d.dark + dark + turned, open: false, ...(turned && { last: `${turned} light side ${turned === 1 ? 'point' : 'points'} turned dark` }) }
+  })
+}
 export const adjustDestiny = (side: 'light' | 'dark', by: number) => changeDestiny((d) => ({ [side]: Math.max(0, d[side] + by), last: 'Changed by the GM' }))
 export const spendDestiny = (side: 'light' | 'dark', player: string) => changeDestiny((d) => {
   if (d[side] < 1) throw new Error(`There are no ${side} side points left`)

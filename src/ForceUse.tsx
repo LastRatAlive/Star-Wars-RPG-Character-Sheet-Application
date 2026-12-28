@@ -5,7 +5,8 @@ import { at } from './campaign'
 import { useDoc } from './data'
 import { useEncounter } from './Encounter'
 import { takeTurn } from './encounterActions'
-import { commitDice, type ForceUser, giveIn, setConflict, setDarkSide } from './forceActions'
+import { startMorality } from './moralityActions'
+import { commitDice, type ForceUser, giveIn, setDarkSide } from './forceActions'
 import { useGuest } from './guest'
 import { DicePool, useAnnounce, useRoll } from './Rolls'
 import { SAMPLE } from './sample'
@@ -21,6 +22,7 @@ interface Props {
   who: ForceUser; name: string; hidden?: boolean
   rating: number // Force dice free to roll
   dark: boolean
+  conflict?: boolean // they use Morality, so dark results also give Conflict
   skills: Record<string, SkillInfo>; dice: (skill: string) => Die[]
   sources: Source[]; first?: number
 }
@@ -30,7 +32,7 @@ function Stepper({ label, value, min = 0, max, onChange }: { label: string; valu
 }
 
 // A Force power check: roll, choose whether to use the tempting results, then spend the points.
-function ForceDialog({ who, name, hidden, rating, dark, skills, dice, sources, first = 0, onClose }: Props & { onClose: () => void }) {
+function ForceDialog({ who, name, hidden, rating, dark, conflict, skills, dice, sources, first = 0, onClose }: Props & { onClose: () => void }) {
   const { enc, people: { isGM, player } } = useEncounter()
   const guest = useGuest(), rollIt = useRoll(), announce = useAnnounce()
   const pool = useDoc<Destiny>(at('settings/destiny'), !guest)
@@ -92,9 +94,9 @@ function ForceDialog({ who, name, hidden, rating, dark, skills, dice, sources, f
         <p>{free} {dark ? 'dark' : 'light'}, {tempting} {other}. {used > 0 ? `They used ${used} ${other}.` : ''}</p>
         {tempting > 0 && used === 0 && <div className={`tempt ${dark ? '' : 'dark'}`}>
           <b>Use the {other} side too?</b>
-          <p className="small">Each one is another Force point and costs 1 strain{!dark && ' and 1 Conflict'}. It also flips one destiny point from {side} to {side === 'light' ? 'dark' : 'light'}, however many they use.{pool === null && " The app's destiny pool isn't running, so flip it at the table."}</p>
+          <p className="small">Each one is another Force point and costs 1 strain{!dark && conflict && ' and 1 Conflict'}. It also flips one destiny point from {side} to {side === 'light' ? 'dark' : 'light'}, however many they use.{pool === null && " The app's destiny pool isn't running, so flip it at the table."}</p>
           {none ? <p className="warn-text">There are no {side} side destiny points left, so they can't.</p>
-            : <div className="row wrap"><Stepper label={`${other[0].toUpperCase()}${other.slice(1)} results`} value={Math.min(want, tempting)} min={1} max={tempting} onChange={setWant} /><button disabled={busy} onClick={take}>Use {want}: {want} strain{!dark && `, ${want} Conflict`}</button></div>}
+            : <div className="row wrap"><Stepper label={`${other[0].toUpperCase()}${other.slice(1)} results`} value={Math.min(want, tempting)} min={1} max={tempting} onChange={setWant} /><button disabled={busy} onClick={take}>Use {want}: {want} strain{!dark && conflict && `, ${want} Conflict`}</button></div>}
         </div>}
         {total === 0 && tempting === 0 && <p>No Force points this time.</p>}
       </>}
@@ -123,15 +125,14 @@ export function ForcePanel({ id, name, sheet, data, dice, run }: { id: string; n
   return <>
     <h3>The Force</h3>
     <p className="row wrap"><span><b>{free}</b> of {rating} Force dice free</span>{sheet.darkSide && <em className="bad-text">Dark side Force user</em>}
-      {(sheet.conflict ?? 0) > 0 && <span>Conflict <b>{sheet.conflict}</b></span>}
-      {isGM && id !== SAMPLE && <>{(sheet.conflict ?? 0) > 0 && <><button onClick={() => run(setConflict(id, sheet.conflict! - 1))}>−1 Conflict</button><button onClick={() => run(setConflict(id, 0))}>Clear Conflict</button></>}
-        <label><input type="checkbox" checked={!!sheet.darkSide} onChange={(e) => run(setDarkSide(id, e.target.checked))} /> Dark side Force user</label></>}</p>
+      {sheet.morality && <span>Conflict <b>{sheet.conflict ?? 0}</b></span>}
+      {isGM && id !== SAMPLE && !sheet.morality && <><button onClick={() => run(startMorality(id))}>Use Morality</button><label><input type="checkbox" checked={!!sheet.darkSide} onChange={(e) => run(setDarkSide(id, e.target.checked))} /> Dark side Force user</label></>}</p>
     {held.map((c) => <div key={c.name} className="row item"><span><b>{c.name}</b> <small className="muted">ongoing</small></span>
       <span className="row tight"><span className="stepper"><button aria-label={`Free a die from ${c.name}`} onClick={() => change(c.name, -1)}>−</button><b>{c.dice}</b><button aria-label={`Commit another die to ${c.name}`} disabled={free < 1} onClick={() => change(c.name, 1)}>+</button></span><button onClick={() => change(c.name, -c.dice)}>End</button></span></div>)}
     {ongoing.length > 0 && <div className="row wrap"><span className="muted">Commit dice:</span>{ongoing.map((o) => <button key={o.name} disabled={o.dice > free} title={o.text} onClick={() => change(o.name, o.dice)}>{o.name} ({o.dice})</button>)}</div>}
     {sources.map((s, i) => <div key={s.name} className="talent-line"><div className="row wrap"><b>{s.name}</b>{use(i)}</div>
       {i < powers.length && <><p>{s.parts[0].text}</p>{s.parts.length > 1 && <ul>{s.parts.slice(1).map((p) => <li key={p.name}><b>{p.name}{p.ranks > 1 && ` ×${p.ranks}`}</b> {p.text}</li>)}</ul>}</>}</div>)}
-    {open !== null && <ForceDialog who={{ kind: 'character', id }} name={name} rating={free} dark={!!sheet.darkSide} skills={data.skills} dice={dice} sources={sources} first={open} onClose={() => setOpen(null)} />}
+    {open !== null && <ForceDialog who={{ kind: 'character', id }} name={name} rating={free} dark={!!sheet.darkSide} conflict={!!sheet.morality} skills={data.skills} dice={dice} sources={sources} first={open} onClose={() => setOpen(null)} />}
   </>
 }
 

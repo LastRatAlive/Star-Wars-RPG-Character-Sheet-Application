@@ -4,6 +4,7 @@ import { CharacterSheet } from './CharacterSheet'
 import { PartyDrives } from './Drives'
 import type { Bio, Member, NpcCard } from './model'
 import { Builder, DraftList } from './Builder'
+import { MoralityPanel } from './Morality'
 import { AboutNote } from './Notes'
 import { aboutCharacter, aboutNpc } from './rules/people'
 import { Portrait } from './Portrait'
@@ -63,6 +64,7 @@ export function Characters({ bios, npcCards, members, email, isGM, who, obligati
       {!guest && <DraftList drafts={drafts ?? {}} isGM={isGM} email={email} who={who} party={list.length} onOpen={setMaking} />}
       {isGM && sample && <SampleCard sample={sample} onOpen={() => setOpen(SAMPLE)} note="Only you and guests can see this one." />}
       {isGM && <CarePanel />}
+      {isGM && <MoralityPanel bios={list} sheets={sheets} />}
       {isGM && list.length > 0 && <PartyDrives list={list} sheets={sheets} />}
       {Object.keys(npcCards).length > 0 && <h2 className="party-heading">People you know</h2>}
       {Object.entries(npcCards).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, c]) => (

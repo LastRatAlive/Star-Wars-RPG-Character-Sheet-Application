@@ -4,6 +4,7 @@ import type { Spent } from './turn'
 import { heldDefense } from './qualities'
 import { charsNow, type Injury } from './crits'
 import { addPower, type Committed, type OwnedPower, type PowerInfo, powerPrice } from './forcePower'
+import { type Morality, type MoralityStory, thresholds } from './morality'
 import { type OwnedSignature, type SignatureInfo, signaturePrice, upgradePrice } from './signature'
 import type { Drive } from './drives'
 import type { Care } from './medicine'
@@ -66,6 +67,8 @@ export interface Sheet {
   committed?: Committed[] // Force dice held in ongoing effects
   conflict?: number // from using the dark side; only the GM lowers it
   darkSide?: boolean // a dark side Force user, set by the GM
+  morality?: Morality // only for characters who use it; only the GM changes it
+  moralityStory?: MoralityStory
   extraCareerSkills: string[] // from talents such as Well Read
   skills: Record<string, number>
   wounds: number
@@ -134,9 +137,10 @@ export function derive(sheet: Sheet, specs: Record<string, SpecInfo>): Record<St
   const shield = heldDefense(sheet.weapons)
   const worn = wornNow(sheet.gear), chars = charsNow(sheet.chars, sheet.crits)
   const best = (key: 'soak' | 'defense') => worn.reduce((m, g) => (g[key] > m.amount ? { label: g.name, amount: g[key] } : m), { label: '', amount: 0 })
+  const moral = thresholds(sheet), side = sheet.darkSide ? 'Dark side' : 'Light side paragon'
   const base: Record<StatKey, Derived['parts']> = {
-    wounds: [{ label: 'Species', amount: sheet.species.wounds }, { label: 'Starting Brawn', amount: sheet.startBrawn }],
-    strain: [{ label: 'Species', amount: sheet.species.strain }, { label: 'Starting Willpower', amount: sheet.startWillpower }, { label: 'Obligation this session', amount: -(sheet.obligationNow?.strain ?? 0) }],
+    wounds: [{ label: 'Species', amount: sheet.species.wounds }, { label: 'Starting Brawn', amount: sheet.startBrawn }, { label: side, amount: moral.wounds }],
+    strain: [{ label: 'Species', amount: sheet.species.strain }, { label: 'Starting Willpower', amount: sheet.startWillpower }, { label: side, amount: moral.strain }, { label: 'Obligation this session', amount: -(sheet.obligationNow?.strain ?? 0) }],
     soak: [{ label: 'Brawn', amount: chars.BR }, best('soak')],
     meleeDefense: [best('defense'), { label: 'In hand', amount: shield.melee }],
     rangedDefense: [best('defense'), { label: 'In hand', amount: shield.ranged }],
