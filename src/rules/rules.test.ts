@@ -3,7 +3,7 @@ import type { CrewMember, Ship, Zone, ZoneId } from '../model'
 import { suggestCasualties } from './casualties'
 import { endCombat, hitCraft, nextRound, repairZone, startCombat, weaponReady } from './combat'
 import { crewSetback, teamStatus, teamStrength } from './crew'
-import { dicePool, oldroll, teamRoll } from './dice'
+import { commandDice, dicePool } from './dice'
 import { jump } from './fuel'
 import { newFeedId, SOUNDS, weaponSound } from './sounds'
 import { FACES, parsePool, roll, tally, describe as describeRoll } from './roller'
@@ -49,16 +49,6 @@ describe('dice', () => {
     expect(dicePool(2, 4)).toEqual({ yellow: 2, green: 2 })
     expect(dicePool(2, 0)).toEqual({ yellow: 0, green: 2 })
   })
-
-  it('builds the same /oldroll text as the sheets', () => {
-    expect(oldroll('Sample Pilot', 'Perception', 2, 1)).toBe('/oldroll input: yg text: Sample Pilot rolls Perception')
-    expect(oldroll('Marines', 'Ranged (Heavy)', 3, 0, { setback: 1 })).toBe('/oldroll input: gggs text: Marines rolls Ranged (Heavy)')
-  })
-
-  it('applies upgrades to green dice first, then adds a green', () => {
-    expect(oldroll('X', 'Y', 2, 1, { upgrades: 1 })).toBe('/oldroll input: yy text: X rolls Y')
-    expect(oldroll('X', 'Y', 1, 1, { upgrades: 1 })).toBe('/oldroll input: yg text: X rolls Y')
-  })
 })
 
 function testShip(): Ship {
@@ -83,8 +73,8 @@ function testShip(): Ship {
 
 describe('team rolls', () => {
   it('matches the master sheet for the marines and a full-strength team', () => {
-    expect(teamRoll('Stormtrooper Marine Detachment', 3, 1)).toBe('/oldroll input:gggs text:Stormtrooper Marine Detachment')
-    expect(teamRoll('Helm & Navigation Watch', 2, 0)).toBe('/oldroll input:gg text:Helm & Navigation Watch')
+    expect(commandDice(3, 0, 1).join('')).toBe('gggs')
+    expect(commandDice(2, 0, 0).join('')).toBe('gg')
   })
 })
 

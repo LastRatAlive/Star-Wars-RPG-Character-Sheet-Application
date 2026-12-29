@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { byName } from './rules/order'
 import type { Arc, Craft, CrewMember, Department, Ship, StationId, ZoneId } from './model'
 import { crewSetback, teamStatus, teamStrength } from './rules/crew'
-import { teamRoll } from './rules/dice'
+import { commandDice } from './rules/dice'
 import { weaponReady } from './rules/combat'
 import { tokensSpent } from './rules/power'
 import { CritLine } from './Crits'
@@ -12,7 +12,9 @@ import { Bar } from './Bar'
 import { Hangar } from './Hangar'
 import { Opposing } from './Opposing'
 import type { ShipRound } from './rules/shipRound'
-import { Fold, WideOnly } from './Fold'
+import { Fold } from './Fold'
+import { useRoll } from './Rolls'
+import { teamSound } from './rules/sounds'
 import { usePhone } from './usePhone'
 import { Portrait } from './Portrait'
 import { useDoc } from './data'
@@ -22,15 +24,6 @@ import * as act from './actions'
 const ZONE_ORDER: ZoneId[] = ['bridge', 'fore', 'port', 'core', 'starboard', 'aft']
 const STATION_LABEL: Record<StationId, string> = {
   command: 'Command', xo: 'Executive Officer', science: 'Science & Ops', engineering: 'Engineering', helm: 'Helm & Flight', gunnery: 'Gunnery',
-}
-
-function Copy({ text }: { text: string }) {
-  const [done, setDone] = useState(false)
-  return (
-    <WideOnly><button className="copy" title={text} onClick={() => navigator.clipboard.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1200) })}>
-      {done ? 'Copied' : 'Copy roll'}
-    </button></WideOnly>
-  )
 }
 
 // On a phone the teams are folded away, so say up front if any have losses.
@@ -53,12 +46,13 @@ export function BridgeBoard({ ship, departments, crew, craft, round, isGM, who }
     return Object.entries(departments).map(([id, d]) => {
       const s = teamStrength(byTeam[id] ?? [])
       const setback = crewSetback(s.efficiency)
-      return { id, d, ...s, setback, status: teamStatus(s.active, s.efficiency), roll: teamRoll(d.name, d.rank, setback) }
+      return { id, d, ...s, setback, status: teamStatus(s.active, s.efficiency), dice: commandDice(d.rank, 0, setback) }
     })
   }, [departments, crew])
 
   const stations = (Object.keys(STATION_LABEL) as StationId[]).filter((st) => teams.some((t) => t.d.station === st))
   const phone = usePhone()
+  const rollIt = useRoll()
   const picture = useDoc<{ art: string }>(at('ship/art'))
   const hullMax = hullLimit(ship), strainMax = strainLimit(ship)
   const hullLeft = hullMax - ship.hullTrauma
@@ -166,7 +160,7 @@ export function BridgeBoard({ ship, departments, crew, craft, round, isGM, who }
                     <span>{t.active} / {t.max} crew</span>
                     <span className={`status s-${t.status.replace(/ /g, '-').toLowerCase()}`}>{t.status}</span>
                     <span>{t.d.skill} {t.d.rank}{t.setback > 0 && `, ${t.setback} setback`}</span>
-                    <Copy text={t.roll} />
+                    {!round && <button className="copy" disabled={t.active === 0} title="Rolls for the team without an officer" onClick={() => rollIt(t.d.name, t.d.skill, t.dice, undefined, teamSound(t.d.commandSkill ?? (t.d.skill === 'Gunnery' ? 'GUNN' : '')))}>Roll</button>}
                   </div>
                 </div>
               ))}

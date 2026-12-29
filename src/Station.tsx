@@ -9,7 +9,6 @@ import { crewSetback, teamStatus, teamStrength } from './rules/crew'
 import { commandDice } from './rules/dice'
 import { RedAlertSwitch } from './RedAlert'
 import { DicePool, useRoll } from './Rolls'
-import { WideOnly } from './Fold'
 import { teamSound } from './rules/sounds'
 import { canSpend, POWER_ACTIONS, tokensSpent } from './rules/power'
 import { weaponReady } from './rules/combat'
@@ -85,11 +84,6 @@ export function Station({ station, ship, departments, crew, canAct, isGM, email,
   )
 }
 
-function CopyRoll({ text }: { text: string }) {
-  const [done, setDone] = useState(false)
-  return <WideOnly><button className="copy" title={text} onClick={() => navigator.clipboard.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1200) }, () => {})}>{done ? 'Copied' : 'Copy for Discord'}</button></WideOnly>
-}
-
 function TeamRow({ t, officer, skills, rapport = { boost: 0, setback: 0 }, showActed, quiet, onActed, onRapport }: {
   quiet: boolean; t: Team; officer: Officer; skills: Record<string, SkillInfo>; rapport?: Rapport; showActed: boolean; onActed?: () => void; onRapport?: (r: Rapport) => void
 }) {
@@ -117,7 +111,6 @@ function TeamRow({ t, officer, skills, rapport = { boost: 0, setback: 0 }, showA
         {officer && command && !quiet && <>
           <DicePool dice={command} />
           <button className="primary" disabled={down} title={`Team rank ${t.d.rank}, ${officer.name}'s ${skills[skill]?.name ?? t.d.skill} ${officer.sheet.skills[skill] ?? 0}`} onClick={() => rollIt(officer.name, `commands ${t.d.name}`, command, undefined, sound)}>Command ({skills[skill]?.name ?? t.d.skill})</button>
-          <CopyRoll text={`/oldroll input:${command.join('')} text:${officer.name} commands ${t.d.name}`} />
         </>}
         {!quiet && <button disabled={down} title={`${alone.join('')}: the team without an officer`} onClick={() => rollIt(t.d.name, t.d.skill, alone, undefined, sound)}>Team alone</button>}
         {onActed && <button onClick={onActed}>{t.d.acted ? 'Undo acted' : 'Mark acted'}</button>}
@@ -143,7 +136,7 @@ function SpecialActions({ info, officer, skills }: { info: StationInfo; officer:
           <div key={a.name} className="team">
             <div className="team-head"><b>{a.name}</b><span className="muted">{s?.name ?? a.skill}</span></div>
             <p className="action-effect">{a.effect}</p>
-            {officer && <div className="team-line team-actions"><DicePool dice={dice} /><button className="primary" onClick={() => rollIt(officer.name, a.name, dice)}>Roll</button><CopyRoll text={`/oldroll input:${dice.join('')} text:${officer.name} — ${a.name}`} /></div>}
+            {officer && <div className="team-line team-actions"><DicePool dice={dice} /><button className="primary" onClick={() => rollIt(officer.name, a.name, dice)}>Roll</button></div>}
           </div>
         )
       })}
