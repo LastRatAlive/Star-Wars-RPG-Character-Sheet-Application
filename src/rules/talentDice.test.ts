@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { roll, settle } from './roller'
-import { extraRest, fightSituations, optionsFor, purposeDice, talentDamage, talentDice, tickedDice, says } from './talentDice'
+import { extraRest, fightSituations, optionsFor, purposeDice, rerolls, skillNotes, talentDamage, talentDice, tickedDice, says } from './talentDice'
 
 const has = (key: string, ranks = 1) => ({ cell: { key, name: key, text: '' }, ranks })
 
@@ -24,6 +24,12 @@ describe('talents that change dice', () => {
     expect(tickedDice(list, []).join('')).toBe('')
     expect(tickedDice(list, ['GEARHD', 'BYP']).join('')).toBe('xxx')
     expect(fightSituations([has('MULTOPP'), has('QUICKST', 2)], 'RANGLT').map((s) => s.key)).toEqual(['QUICKST'])
+  })
+  it('reminds players of rerolls without asking about them', () => {
+    expect(rerolls([has('NATPRO')], 'COMP')).toEqual(['NATPRO: 1 reroll per session'])
+    expect(rerolls([has('NATPRO')], 'MECH')).toEqual([])
+    expect(optionsFor([has('NATPRO')], 'COMP')).toEqual([])
+    expect(skillNotes([has('NATPRO'), has('COD'), has('BYP')], 'COMP')).toEqual(['COD, BYP', 'NATPRO: 1 reroll per session'])
   })
   it('knows initiative and poison', () => {
     expect(purposeDice([has('READANY', 2), has('BLO')], 'initiative').join('')).toBe('xx')

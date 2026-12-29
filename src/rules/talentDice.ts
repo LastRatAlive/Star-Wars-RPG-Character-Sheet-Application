@@ -74,3 +74,14 @@ export function talentDamage(list: Ranked[], skill: string, band?: Band) {
 }
 // Extra strain shaken off after a fight.
 export const extraRest = (list: Ranked[]) => list.find((t) => t.cell.key === 'RAPREC')?.ranks ?? 0
+
+// Talents that let a character reroll a check with these skills once a session. The app only
+// reminds players; they keep track of using it.
+const REROLLS: Record<string, string[]> = {
+  NATATHL: ['ATHL', 'COORD'], NATBLADE: ['LTSABER', 'MELEE'], NATBRAW: ['BRAWL', 'MELEE'], NATCHAMP: ['LEAD', 'LTSABER'], NATCHARM: ['CHARM', 'DECEP'], NATCOMM: ['RANGLT', 'STEAL'], NATDOC: ['MED'],
+  NATDRIV: ['PILOTPL', 'GUNN'], NATENF: ['COERC', 'SW'], NATHUN: ['PERC', 'VIGIL'], NATINST: ['DISC', 'LEAD'], NATLEAD: ['COOL', 'LEAD'], NATMAR: ['RANGLT', 'RANGHVY'], NATMERCH: ['SW', 'NEG'],
+  NATNEG: ['COOL', 'NEG'], NATOP: ['PILOTPL', 'PILOTSP'], NATOUT: ['RESIL', 'SURV'], NATPIL: ['PILOTSP', 'GUNN'], NATPRO: ['COMP', 'ASTRO'], NATROG: ['SKUL', 'STEAL'], NATSCH: KNOWLEDGE, NATTIN: ['MECH'], NATTROOP: ['GUNN', 'RANGHVY'],
+}
+export const rerolls = (list: Ranked[], skill: string) => list.filter((t) => REROLLS[t.cell.key]?.includes(skill)).map((t) => `${t.cell.name}: 1 reroll per session`)
+// What to show under a skill's name.
+export const skillNotes = (list: Ranked[], skill: string) => { const names = optionsFor(list, skill).map((o) => o.name).join(', '); return [...(names ? [names] : []), ...rerolls(list, skill)] }

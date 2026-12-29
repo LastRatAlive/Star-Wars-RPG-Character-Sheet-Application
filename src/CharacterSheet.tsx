@@ -13,8 +13,9 @@ import {
   nowChars,
 } from './rules/character'
 import type { Die } from './rules/roller'
-import { fightSituations, optionsFor, talentDamage, talentDice } from './rules/talentDice'
+import { fightSituations, rerolls, talentDamage, talentDice } from './rules/talentDice'
 import { useSkillRoll } from './useSkillRoll'
+import { TalentNotes } from './Situations'
 import { useArmory, useGameData, type SpecIndex } from './useCharacters'
 import { usePhone } from './usePhone'
 import { GearCatalog, RulesLink, WeaponCatalog } from './Catalog'
@@ -182,12 +183,12 @@ function Skills({ id, sheet, data, rollIt, locked, run }: { locked: boolean; id:
         <div key={g}>
           <h3>{g}</h3>
           {Object.entries(data.skills).filter(([, s]) => s.group === g).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([key, s]) => {
-            const dice = skillDice(sheet, key, data), can = optionsFor(talents, key).map((o) => o.name)
+            const dice = skillDice(sheet, key, data)
             const price = skillPrice(after, key, data)
             return (
               <div key={key} className="skill">
                 <span className={`career ${career.has(key) ? 'yes' : ''}`} title={career.has(key) ? 'Career skill' : 'Not a career skill'} />
-                <button className="skill-roll" title={`Roll ${s.name}`} onClick={() => roll(key)}>{s.name} <small className="muted inline">{CHARACTERISTICS[s.char].slice(0, 3)}</small>{can.length > 0 && <small className="ok-text talent-note">{can.join(', ')}</small>}</button>
+                <button className="skill-roll" title={`Roll ${s.name}`} onClick={() => roll(key)}>{s.name} <small className="muted inline">{CHARACTERISTICS[s.char].slice(0, 3)}</small><TalentNotes talents={talents} skill={key} /></button>
                 <span className="rank">{sheet.skills[key] ?? 0}</span>
                 {buying && !locked
                   ? <button className="buy" disabled={!price.ok || price.cost > after.xpAvailable} title={price.ok ? '' : price.why} onClick={() => run(act.addRequest(id, { id: newId(), kind: 'skill', skill: key }))}>{price.ok ? `+1 for ${price.cost}` : 'Max'}</button>
@@ -245,9 +246,9 @@ function Attacks({ id, name, sheet, data, run }: { id: string; name: string; she
       {sheet.weapons.length > 0 && <table className="cards">
         <thead><tr><th>Weapon</th><th>Damage</th><th>Crit</th><th>Range</th><th></th></tr></thead>
         <tbody>{sheet.weapons.map((w, i) => (
-          <tr key={i}><td>{w.name}<small className="muted">{[data.skills[w.skill]?.name, w.qualities].filter(Boolean).join(' · ')}</small>{guards(w) && <label className="toggle small"><input type="checkbox" checked={!!w.held} onChange={() => hold(i)} /> In hand ({guards(w)} defense)</label>}</td>
+          <tr key={i}><td>{w.name}<small className="muted">{[data.skills[w.skill]?.name, w.qualities].filter(Boolean).join(' · ')}</small>{rerolls(talentRanks(sheet, data.specs), w.skill).map((n) => <small key={n} className="ok-text">{n}</small>)}{guards(w) && <label className="toggle small"><input type="checkbox" checked={!!w.held} onChange={() => hold(i)} /> In hand ({guards(w)} defense)</label>}</td>
             <td data-label="Damage">{damage(w) ?? '—'}</td><td data-label="Crit">{w.crit ?? '—'}</td><td data-label="Range">{w.range || '—'}</td>
-            <td className="act-cell"><button className="primary" disabled={!data.skills[w.skill]} title={data.skills[w.skill] ? '' : 'Choose its skill under Equipment first'} onClick={() => attack({ me: { kind: 'character', id }, stance: sheet.stance, burden: (x) => burden(x, nowChars(sheet)), who: name, weapon: w, dice: [...skillDice(sheet, w.skill, data), ...guard(w.skill)], damage: damage(w), pair: { weapons: sheet.weapons.filter((_, j) => j !== i).map((x) => ({ weapon: x, damage: damage(x) })), dice: (a, b) => [...pairDice(nowChars(sheet), (k) => sheet.skills[k] ?? 0, data.skills, a, b), ...talentDice(talentRanks(sheet, data.specs), a), ...guard(a, b)] }, at: 'foe', maybe: fightSituations(talentRanks(sheet, data.specs), w.skill), plus: (k, band) => talentDamage(talentRanks(sheet, data.specs), k, band), lethal: talentRanks(sheet, data.specs).find((t) => t.cell.name === 'Lethal Blows')?.ranks })}>Attack</button></td></tr>
+            <td className="act-cell"><button className="primary" disabled={!data.skills[w.skill]} title={data.skills[w.skill] ? '' : 'Choose its skill under Equipment first'} onClick={() => attack({ me: { kind: 'character', id }, stance: sheet.stance, burden: (x) => burden(x, nowChars(sheet)), who: name, weapon: w, dice: [...skillDice(sheet, w.skill, data), ...guard(w.skill)], damage: damage(w), pair: { weapons: sheet.weapons.filter((_, j) => j !== i).map((x) => ({ weapon: x, damage: damage(x) })), dice: (a, b) => [...pairDice(nowChars(sheet), (k) => sheet.skills[k] ?? 0, data.skills, a, b), ...talentDice(talentRanks(sheet, data.specs), a), ...guard(a, b)] }, at: 'foe', rerolls: rerolls(talentRanks(sheet, data.specs), w.skill), maybe: fightSituations(talentRanks(sheet, data.specs), w.skill), plus: (k, band) => talentDamage(talentRanks(sheet, data.specs), k, band), lethal: talentRanks(sheet, data.specs).find((t) => t.cell.name === 'Lethal Blows')?.ranks })}>Attack</button></td></tr>
         ))}</tbody>
       </table>}
     </>
@@ -278,7 +279,7 @@ export function CharacterTurn({ id, name, species, sheet, run, onFull }: { id: s
       <Turn kind="character" id={id} name={name} stance={sheet.stance} spent={sheet.spent} effects={sheet.effects} base={base} run={run} />
       <TreatFrom id={id} name={name} species={species} sheet={sheet} data={data} />
       <Fold title="Skills">{dialog}<div className="npc-skills">{byName.filter(([k]) => (sheet.skills[k] ?? 0) > 0).map(([k, s]) => (
-        <div key={k} className="skill"><button className="skill-roll" title={`Roll ${s.name}`} onClick={() => roll(k)}>{s.name}</button><span className="rank">{sheet.skills[k]}</span><DicePool dice={skillDice(sheet, k, data)} /></div>
+        <div key={k} className="skill"><button className="skill-roll" title={`Roll ${s.name}`} onClick={() => roll(k)}>{s.name}<TalentNotes talents={talentRanks(sheet, data.specs)} skill={k} /></button><span className="rank">{sheet.skills[k]}</span><DicePool dice={skillDice(sheet, k, data)} /></div>
       ))}</div>
       <label className="row">Any other skill <select value="" onChange={(e) => e.target.value && roll(e.target.value)}>
         <option value="">Choose one to roll</option>{byName.filter(([k]) => !((sheet.skills[k] ?? 0) > 0)).map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}</select></label></Fold>

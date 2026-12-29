@@ -30,6 +30,7 @@ export type Run = (p: Promise<unknown>) => void
 export interface AttackSpec {
   who: string; weapon: Weapon; dice: Die[]; damage?: number
   lethal?: number // ranks of Lethal Blows
+  rerolls?: string[] // reminders of talents that allow one
   maybe?: Situation[] // talents that depend on the target or the moment
   plus?: (skill: string, band?: Band) => { amount: number; names: string[] } // damage talents add to one hit
   at: 'foe' | 'pc'
@@ -237,6 +238,7 @@ function AttackDialog({ enc, spec, targets, near, npcs, isGM, player, email, onR
   return (
     <BottomSheet title={`${spec.who}: ${w.name}`} onClose={onClose}>
       {error && <p className="bad-text">{error}</p>}
+      {spec.rerolls?.map((n) => <p key={n} className="ok-text small">{n}</p>)}
       {!result ? <div className="attack">
         <h3>Target</h3>
         <div className="targets">{targets.map((t) => <button key={t.id} aria-pressed={target === t.id} onClick={() => setTarget(t.id)}>{t.name}{t.state && <small>{t.state}</small>}</button>)}</div>

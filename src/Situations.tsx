@@ -1,4 +1,4 @@
-import { says, type Situation } from './rules/talentDice'
+import { type Ranked, says, type Situation, skillNotes } from './rules/talentDice'
 import { RulesText } from './Symbols'
 
 // A checkbox for each talent that could change this roll. Whoever is rolling decides.
@@ -7,3 +7,7 @@ export function Situations({ list, ticked, onChange }: { list: Situation[]; tick
     <label key={s.key} className="toggle talent-use"><input type="checkbox" checked={ticked.includes(s.key)} onChange={(e) => onChange(e.target.checked ? [...ticked, s.key] : ticked.filter((k) => k !== s.key))} />
       <span><b>{s.name}</b> {says(s.dice)}<small className="muted"><RulesText text={s.text} /></small></span></label>))}</>
 }
+
+// Under a skill's name: talents that can change the roll, and any reroll they have.
+export const TalentNotes = ({ talents, skill }: { talents: Ranked[]; skill: string }) =>
+  <>{skillNotes(talents, skill).map((n) => <small key={n} className="ok-text talent-note">{n}</small>)}</>
