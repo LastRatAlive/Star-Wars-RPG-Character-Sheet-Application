@@ -10,7 +10,7 @@ import { playSound, useSoundFeed } from './sound'
 import { usePhone } from './usePhone'
 import { Faces, Hints, Net } from './Symbols'
 import type { Setting } from './rules/hints'
-import { roll, usesDice, summary, tally, upgrade, type Die, type RollResult } from './rules/roller'
+import { roll, usesDice, tally, upgrade, type Die, type RollResult } from './rules/roller'
 
 // The table's shared dice. Every roll in the app goes through here: it adds the dice set in
 // the sidebar, rolls, and saves the result so everyone sees it. A secret roll is saved under
@@ -52,7 +52,6 @@ export function RollTable({ player, isGM, players, guest, fights, children }: { 
   const [secret, setSecret] = useState(false)
   const [open, setOpen] = useState(() => window.innerWidth >= DOCK_WIDTH)
   const [error, setError] = useState('')
-  const [copied, setCopied] = useState('')
   // On a phone, your latest roll pops up for a few seconds, then shrinks to the strip above the tabs.
   const [mine, setMine] = useState<Mine | null>(null)
   const [pop, setPop] = useState(false)
@@ -132,7 +131,6 @@ export function RollTable({ player, isGM, players, guest, fights, children }: { 
           <Faces faces={r.faces} />
           <div className={tone(r)}><Line r={r} /></div>
           <Hints r={r.result} where={settings(r.damage)} />
-          <button className="copy" onClick={() => navigator.clipboard.writeText(`${r.player} ${r.faces.length ? `rolled ${title(r)}. ${summary(r.result, r.damage)}` : `· ${title(r)}`}`).then(() => setCopied(r.id), () => {})}>{copied === r.id ? 'Copied' : 'Copy result'}</button>
           {r.secret && !guest && <><button className="copy" onClick={() => reveal(r)}>Show everyone</button><button className="copy" onClick={() => run(deleteDoc(doc(db, at(`gm/rolls/list/${r.id}`))))}>Delete</button></>}
         </li>
       ))}
