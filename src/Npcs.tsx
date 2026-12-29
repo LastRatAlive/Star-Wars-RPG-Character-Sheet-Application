@@ -23,6 +23,7 @@ import { BLANK_WEAPON, WeaponForm } from './WeaponForm'
 import { useCollection } from './data'
 import { at } from './campaign'
 import type { CrewMember, Member } from './model'
+import { usePhone } from './usePhone'
 import { RulesText } from './Symbols'
 import { Builder } from './Builder'
 import { npcDraft, type NpcBuild } from './rules/fullNpc'
@@ -48,6 +49,15 @@ export function Npcs({ first, npcs, members, start, onStarted }: { first?: strin
   const [filter, setFilter] = useState('')
   const [error, setError] = useState('')
   const run = (p: Promise<unknown>) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }
+  // A phone shows the list or the person, not both. Going back returns to the same place in the list.
+  const phone = usePhone(), reading = !!(editing || picking || (open && npcs[open])), scrolled = useRef(0)
+  useEffect(() => { if (phone) window.scrollTo(0, reading ? 0 : scrolled.current) }, [phone, reading])
+  useEffect(() => {
+    if (!phone || reading) return
+    const on = () => { scrolled.current = window.scrollY }
+    window.addEventListener('scroll', on)
+    return () => window.removeEventListener('scroll', on)
+  }, [phone, reading])
 
   useEffect(() => {
     if (!start) return
@@ -81,7 +91,7 @@ export function Npcs({ first, npcs, members, start, onStarted }: { first?: strin
     <div className="sheet npcs">
       {error && <div className="panel error-bar">{error}</div>}
       <div className="sheet-cols">
-        <section className="panel">
+        {(!phone || !reading) && <section className="panel">
           <h2>NPCs <button className="primary" onClick={() => { setEditing(null); setPicking({}) }}>New NPC</button></h2>
           <button onClick={startBuild}>Build a full NPC</button>
           {unfinished.map(([id, b]) => <button key={id} className="npc-row" onClick={() => setBuilding(id)}><span>{b.draft.name || 'Unnamed NPC'}</span><small className="warn-text inline">Still being built</small></button>)}
@@ -99,8 +109,9 @@ export function Npcs({ first, npcs, members, start, onStarted }: { first?: strin
               ))}
             </div>
           ))}
-        </section>
-        <div className="sheet-right">
+        </section>}
+        {(!phone || reading) && <div className="sheet-right">
+          {phone && !picking && !editing && <button className="back" onClick={() => setOpen(null)}>‹ All NPCs</button>}
           {picking ? <Picker over={picking} onCancel={() => setPicking(null)} onPick={(npc) => { setPicking(null); setEditing({ id: newId(), npc, notes: '', isNew: true }) }} />
             : editing ? <Editor value={editing} skills={skills} groups={[...new Set(Object.values(npcs).map((n) => n.group))]} onCancel={() => setEditing(null)}
                 onSave={(n, text) => {
@@ -117,7 +128,7 @@ export function Npcs({ first, npcs, members, start, onStarted }: { first?: strin
                   onDelete: () => run(act.removeNpc(open).then(() => setOpen(null))) }} />
               </>
             : <section className="panel"><p className="muted">Choose an NPC, or add one from the bestiary.</p></section>}
-        </div>
+        </div>}
       </div>
     </div>
   )
@@ -191,7 +202,7 @@ export function Statblock({ id, n, skills, rollIt, run, gm, brief }: {
   const [sure, setSure] = useState(false)
   const top = useRef<HTMLElement>(null)
   // On a narrow screen the statblock sits below the list, so bring it into view.
-  useEffect(() => { if (gm && (top.current?.closest('.app')?.clientWidth ?? 1000) <= 900) top.current?.scrollIntoView() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (gm && !top.current?.closest('.phone') && (top.current?.closest('.app')?.clientWidth ?? 1000) <= 900) top.current?.scrollIntoView() }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const isGM = !!gm || !!brief?.isGM
   const up = standing(n), max = maxWounds(n)
   // Only the GM can open a hidden NPC. Rolling for one mustn't give its name away.

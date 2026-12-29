@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { at } from './campaign'
 import { CharacterTurn } from './CharacterSheet'
 import { useDoc } from './data'
+import { Parts } from './Fold'
+import { usePhone } from './usePhone'
 import * as act from './encounterActions'
 import { actorsOf, npcId, useBench } from './actors'
 import { Face, type Go, Initiative, LeftOut, PersonLink, type Run } from './Encounter'
@@ -28,10 +30,17 @@ export function CombatPage({ enc, isGM, who, email, npcs, bios, members, focus, 
   const [error, setError] = useState('')
   const run: Run = (p) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }
   const panel = enc && <Acting enc={enc} isGM={isGM} who={who} email={email} npcs={npcs} bios={bios} focus={focus} onShow={onShow} onFull={onFull} run={run} />
+  const phone = usePhone()
   return (
     <div className="sheet npcs combat">
       {error && <div className="panel error-bar">{error}</div>}
       {!enc ? isGM && <Setup npcs={npcs} onStart={(shown, hidden) => run(act.startEncounter(who, npcs, shown, hidden))} />
+        : phone && isGM ? <Parts label="Fight" home={focus} parts={[
+            ['Turn', <><Waiting enc={enc} members={members} email={email} bios={bios} npcs={npcs} run={run} />{panel}<Order enc={enc} isGM run={run} /></>],
+            ['Enemies', <Foes enc={enc} npcs={npcs} run={run} onShow={(id) => onShow({ kind: 'npc', id })} />],
+            ['Hits', <Hits run={run} />],
+            ['Healing', <><CarePanel /><PoisonPanel /><section className="panel"><EndButton onEnd={() => run(act.endEncounter(who))} /></section></>],
+          ]} />
         : <div className="sheet-cols">
             <div className="combat-side"><Order enc={enc} isGM={isGM} run={run} />
               {isGM ? <Waiting enc={enc} members={members} email={email} bios={bios} npcs={npcs} run={run} /> : <><Sighted enc={enc} /><Bench enc={enc} email={email} bios={bios} npcs={npcs} /></>}</div>
@@ -133,14 +142,17 @@ function Setup({ npcs, onStart }: { npcs: Record<string, Npc>; onStart: (shown: 
   const [filter, setFilter] = useState('')
   const free = Object.entries(npcs).filter(([, n]) => !n.player && `${n.name} ${n.role} ${n.group}`.toLowerCase().includes(filter.toLowerCase())).sort(([, a], [, b]) => a.name.localeCompare(b.name))
   const at = (p: string) => Object.keys(place).filter((id) => place[id] === p && npcs[id])
+  const phone = usePhone(), count = at('shown').length + at('hidden').length
+  const start = <button className="primary start-bar" disabled={!count} onClick={() => onStart(at('shown'), at('hidden'))}>Start with {count} {count === 1 ? 'NPC' : 'NPCs'}</button>
   return (
     <section className="panel">
-      <h2>Start an encounter <button className="primary" disabled={!at('shown').length && !at('hidden').length} onClick={() => onStart(at('shown'), at('hidden'))}>Start with {at('shown').length + at('hidden').length} NPCs</button></h2>
+      <h2>Start an encounter {!phone && start}</h2>
       <p className="muted">Pick who the players are up against. Players see the names of those in the fight, and how hurt they look. Hidden ones stay secret until you reveal them, under any name you like. NPCs you've lent to players fight on their side, so they aren't listed.</p>
       <input className="wide-input" placeholder="Search name, role or group" value={filter} onChange={(e) => setFilter(e.target.value)} />
       {groupsOf(free).map(([g, list]) => <div key={g}><h3>{g}</h3>{list.map(([id, n]) => (
         <label key={id} className="row item"><span>{n.name} <small className="muted inline">{condition(n)}</small></span>
           <select value={place[id] ?? 'out'} onChange={(e) => setPlace({ ...place, [id]: e.target.value as 'shown' })}>{PLACES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>))}</div>)}
+      {phone && start}
     </section>
   )
 }

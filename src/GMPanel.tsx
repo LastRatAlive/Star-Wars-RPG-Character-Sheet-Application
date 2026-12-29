@@ -16,6 +16,7 @@ import { Casualties } from './Casualties'
 import { weaponReady } from './rules/combat'
 import { ShipCrits } from './Crits'
 import { hullLimit, strainLimit } from './rules/crits'
+import { Parts } from './Fold'
 import { RedAlertSwitch } from './RedAlert'
 import { SOUNDS } from './rules/sounds'
 import { Players } from './Players'
@@ -39,31 +40,38 @@ export function GMPanel({ shipData, hasShip, campaignName, members, who }: {
   const { run, error } = useRun()
   const drill = useDoc<{ active: boolean }>(at('gm/drill'))
 
+  const messages = <Messages members={members} run={run} />, players = <Players members={members} hasShip={hasShip} run={run} who={who} />
+  const setup = <><DiscordSounds run={run} /><TabletopPanel campaignName={campaignName} run={run} /></>, log = <ChangeLog campaignName={campaignName} run={run} />
   return (
     <div className="board gm">
       {error && <div className="panel error-bar">{error}</div>}
-      {shipData && <ShipControls {...shipData} drill={!!drill} run={run} who={who} />}
-      <Messages members={members} run={run} />
-      <DiscordSounds run={run} />
-      <TabletopPanel campaignName={campaignName} run={run} />
-      <Players members={members} hasShip={hasShip} run={run} who={who} />
-      <ChangeLog campaignName={campaignName} run={run} />
+      <Parts label="GM control" parts={[
+        ['Damage', shipData && <ShipControls {...shipData} drill={!!drill} run={run} who={who} part="damage" />],
+        ['Ship', shipData && <ShipControls {...shipData} drill={!!drill} run={run} who={who} part="ship" />],
+        ['Players', <>{messages}{players}</>],
+        ['Setup', <>{setup}{log}</>],
+      ]}>
+        {shipData && <ShipControls {...shipData} drill={!!drill} run={run} who={who} />}
+        {messages}{setup}{players}{log}
+      </Parts>
     </div>
   )
 }
 
 type Run = (p: Promise<unknown>) => void
 
-function ShipControls({ ship, departments, crew, craft, drill, run, who }: ShipData & { drill: boolean; run: Run; who: string }) {
+// `part` is the half a phone is showing. A wide screen shows both.
+function ShipControls({ ship, departments, crew, craft, drill, run, who, part }: ShipData & { drill: boolean; run: Run; who: string; part?: 'damage' | 'ship' }) {
+  const damage = part !== 'ship', rest = part !== 'damage'
   return (
     <>
-      <CombatControls ship={ship} drill={drill} run={run} who={who} />
-      <DamageEntry ship={ship} departments={departments} crew={crew} run={run} who={who} />
-      <SystemsControl ship={ship} run={run} who={who} />
-      <WeaponsControl ship={ship} run={run} who={who} />
-      <ShipCrits ship={ship} craft={craft} run={run} who={who} />
-      <CraftControl craft={craft} run={run} who={who} />
-      <MobileTeams departments={departments} run={run} />
+      {damage && <CombatControls ship={ship} drill={drill} run={run} who={who} />}
+      {damage && <DamageEntry ship={ship} departments={departments} crew={crew} run={run} who={who} />}
+      {rest && <SystemsControl ship={ship} run={run} who={who} />}
+      {rest && <WeaponsControl ship={ship} run={run} who={who} />}
+      {damage && <ShipCrits ship={ship} craft={craft} run={run} who={who} />}
+      {rest && <CraftControl craft={craft} run={run} who={who} />}
+      {rest && <MobileTeams departments={departments} run={run} />}
     </>
   )
 }
@@ -190,10 +198,10 @@ function CraftControl({ craft, run, who }: { craft: Record<string, Craft>; run: 
         <div key={id} className="row wrap craft-row">
           <b>{c.name}</b>
           <span className="muted">HT {c.hullTrauma}/{hullLimit(c)} · SS {c.systemStrain}/{strainLimit(c)}{' · '}{c.destroyed ? 'DESTROYED' : PLACES[placeOf(c)]}</span>
-          <button onClick={() => run(act.damageCraft(who, id, 1, 0))}>Hull +1</button>
+          <span className="craft-buttons"><button onClick={() => run(act.damageCraft(who, id, 1, 0))}>Hull +1</button>
           <button onClick={() => run(act.damageCraft(who, id, -1, 0))}>Hull −1</button>
           <button onClick={() => run(act.damageCraft(who, id, 0, 1))}>Strain +1</button>
-          <button onClick={() => run(act.damageCraft(who, id, 0, -1))}>Strain −1</button>
+          <button onClick={() => run(act.damageCraft(who, id, 0, -1))}>Strain −1</button></span>
           {c.destroyed && <button onClick={() => run(act.changeCraft(who, id, (x) => ({ ...x, destroyed: false }), 'restored'))}>Restore</button>}
         </div>
       ))}

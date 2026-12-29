@@ -374,3 +374,15 @@ canvas.art-full { touch-action: none; cursor: grab; } canvas.art-full:active { c
 .board > .opposing { grid-column: 1 / -1; }
 .skill-roll .talent-note { display: block; font-size: 0.72rem; } .talent-use-line { display: flex; gap: 0.75rem; align-items: flex-start; justify-content: space-between; } .talent-use-line .grow { flex: 1; min-width: 0; } .talent-use-line.used .talent-line { opacity: 0.55; } .can-do h4 { margin: 0.75rem 0 0.25rem; }
 .talent-use { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.35rem 0; } .talent-use small { display: block; margin-top: 0.15rem; }
+
+/* GM pages on a phone. */
+.app.phone .parts { position: sticky; top: var(--top); z-index: 1; margin: -0.7rem -0.7rem 0; background: var(--bg); border-bottom: 1px solid var(--line); } .app.phone .parts button { min-height: 2.9rem; font-size: 0.88rem; }
+.app.phone .board > .parts { grid-column: 1 / -1; }
+/* The turn strip already sticks to the top in a fight. */
+.app.phone .combat .parts { position: static; }
+.app.phone .back { justify-self: start; }
+.craft-buttons { display: contents; } .app.phone .craft-buttons { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.4rem; width: 100%; } .app.phone .craft-buttons button { padding: 0; font-size: 0.8rem; }
+.app.phone .gm-weapons td .row { flex-wrap: nowrap; } .app.phone .gm-weapons td { white-space: normal; }
+.app.phone .roster .fold > summary { padding: 0.35rem 0; }
+.app.phone .start-bar { position: sticky; bottom: calc(var(--tabs) + 3.2rem); z-index: 1; width: 100%; min-height: 2.9rem; margin-top: 0.8rem; }
+.app.phone .npc-head h2 { flex-wrap: wrap; gap: 0.5rem; flex: 1; } .app.phone .npc-head h2 .row { flex-basis: 100%; }

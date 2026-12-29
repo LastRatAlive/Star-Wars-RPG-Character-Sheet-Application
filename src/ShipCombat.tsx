@@ -1,4 +1,6 @@
 import { Portrait } from './Portrait'
+import { Parts } from './Fold'
+import { usePhone } from './usePhone'
 import { Face } from './Encounter'
 import { useGuest } from './guest'
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore'
@@ -72,7 +74,7 @@ export function ShipStrip({ round, me, bios, onOpen }: { round: ShipRound; me: M
 
 export function ShipPage(p: Aboard) {
   const { round, ship, craft, departments, crew, me, members, bios } = p
-  const [error, run] = useRun()
+  const [error, run] = useRun(), phone = usePhone()
   const teams = useMemo(() => teamsOf(departments, crew), [departments, crew])
   const { skills } = useSkills()
   const effects = useMemo(() => [...powerEffects(ship), ...round.effects], [ship, round.effects])
@@ -82,27 +84,39 @@ export function ShipPage(p: Aboard) {
   if (!skills) return <p className="loading">Loading the ship…</p>
   const engineer = me.station === 'engineering' || (me.isGM && turn?.station === 'engineering')
   const shared = { ...p, teams, skills, effects, run }
+  const acting = wing && now ? <WingPanel key={now.id + round.round} id={now.id.slice(5)} wing={wing} round={round} craft={craft} targets={targetsOf(round)} can={me.isGM || wing.by === me.name} />
+            : turn && now ? <Officer key={now.id + round.round} slot={now.id} turn={turn} {...shared} />
+            : !(me.isGM && now && enemies?.[now.id]) && <section className="panel"><h2>{!now ? slots(round).length ? 'Round over' : 'Ship combat' : now.side === 'foe' ? now.name : "An officer's turn"}</h2>
+                <p className="muted">{!now ? slots(round).length ? 'Everyone has gone.' : 'Waiting for initiative.' : now.side === 'foe' ? 'The enemy is acting.' : 'Waiting for an officer to take it.'}</p>
+                {me.isGM && now?.side === 'pc' && <Assign round={round} slot={now.id} members={members} run={run} />}</section>
+  const foes = me.isGM ? Object.entries(enemies ?? {}).sort(([a, x], [b, y]) => +(b === now?.id) - +(a === now?.id) || x.name.localeCompare(y.name)).map(([id, e]) => round.foes[id] && <EnemyPanel key={id} id={id} e={e} acting={now?.id === id} round={round} ship={ship} craft={craft} departments={departments} crew={crew} effects={effects} who={me.name} run={run} />) : []
+  const crit = ship.crits.some((c) => c.pick) && me.isGM && <p className="panel warn-text">A critical hit is waiting for you to pick a system, in GM control under Critical hits.</p>
+  const order = <ShipOrder round={round} me={me} run={run} />, inEffect = <InEffect effects={effects} teams={departments} skills={skills} isGM={me.isGM} run={run} />
+  const muster = me.isGM && <Muster round={round} craft={craft} members={members} bios={bios} email={me.email} run={run} />
+  const power = engineer && <PowerPanel ship={ship} canAct run={run} />, teamList = <Teams {...shared} />
+  const changes = <Changes who={me.name} run={run} />, end = <section className="panel"><EndShip onEnd={() => run(act.endShip(me.name))} /></section>
+  // On a phone, whichever enemy is acting opens under Turn as well as Enemies.
+  const foeUp = now?.side === 'foe' ? foes.filter((f) => f && f.key === now.id) : []
+  if (phone && me.isGM) return (
+    <div className="sheet combat ship-combat">
+      {error && <div className="panel error-bar">{error}</div>}
+      <Parts label="Ship fight" parts={[
+        ['Turn', <>{crit}{muster}<div className="acting-ship">{acting}{foeUp}</div>{power}{order}{inEffect}</>],
+        ['Enemies', foes.some(Boolean) ? <>{foes}</> : <section className="panel"><p className="muted">No enemy ships yet. Add them under Turn.</p></section>],
+        ['Teams', teamList],
+        ['Changes', <>{changes}{end}</>],
+      ]} />
+    </div>
+  )
   return (
     <div className="sheet combat ship-combat">
       {error && <div className="panel error-bar">{error}</div>}
       {!me.isGM && <Opposing round={round} />}
       <div className="sheet-cols">
-        <div className="combat-side">
-          <ShipOrder round={round} me={me} run={run} />
-          <InEffect effects={effects} teams={departments} skills={skills} isGM={me.isGM} run={run} />
-          {me.isGM && <Muster round={round} craft={craft} members={members} bios={bios} email={me.email} run={run} />}
-        </div>
+        <div className="combat-side">{order}{inEffect}{muster}</div>
         <div className={`sheet-right acting-ship ${mineNow(round, me) ? 'mine' : ''}`}>
-          {wing && now ? <WingPanel key={now.id + round.round} id={now.id.slice(5)} wing={wing} round={round} craft={craft} targets={targetsOf(round)} can={me.isGM || wing.by === me.name} />
-            : turn && now ? <Officer key={now.id + round.round} slot={now.id} turn={turn} {...shared} />
-            : !(me.isGM && now && enemies?.[now.id]) && <section className="panel"><h2>{!now ? slots(round).length ? 'Round over' : 'Ship combat' : now.side === 'foe' ? now.name : "An officer's turn"}</h2>
-                <p className="muted">{!now ? slots(round).length ? 'Everyone has gone.' : 'Waiting for initiative.' : now.side === 'foe' ? 'The enemy is acting.' : 'Waiting for an officer to take it.'}</p>
-                {me.isGM && now?.side === 'pc' && <Assign round={round} slot={now.id} members={members} run={run} />}</section>}
-          {me.isGM && Object.entries(enemies ?? {}).sort(([a, x], [b, y]) => +(b === now?.id) - +(a === now?.id) || x.name.localeCompare(y.name)).map(([id, e]) => round.foes[id] && <EnemyPanel key={id} id={id} e={e} acting={now?.id === id} round={round} ship={ship} craft={craft} departments={departments} crew={crew} effects={effects} who={me.name} run={run} />)}
-          {ship.crits.some((c) => c.pick) && me.isGM && <p className="panel warn-text">A critical hit is waiting for you to pick a system, in GM control under Critical hits.</p>}
-          {engineer && <PowerPanel ship={ship} canAct run={run} />}
-          <Teams {...shared} />
-          {me.isGM && <><Changes who={me.name} run={run} /><section className="panel"><EndShip onEnd={() => run(act.endShip(me.name))} /></section></>}
+          {acting}{foes}{crit}{power}{teamList}
+          {me.isGM && <>{changes}{end}</>}
         </div>
       </div>
     </div>
