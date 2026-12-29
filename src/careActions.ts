@@ -6,6 +6,7 @@ import { db } from './firebase'
 import type { Bio } from './model'
 import { derive, type Gear, type Sheet, type SpecInfo, talentRanks } from './rules/character'
 import type { Encounter } from './rules/encounter'
+import { type Often, setUsed } from './rules/usedTalents'
 import {
   type Body, type CareChange, type CheckRoll, CLOCK, type Clock, type ForceHeal, giveCheck, giveDose, giveForce, type Healer, isDroid, type Kit, type Method, METHODS, npcIsDroid, options, type Option, canRecover, slept,
   type Patient, putBack, ranksIn, takeBackCare, TALENTS, useOne, wrongMethod,
@@ -44,6 +45,11 @@ export const passDays = (n: number, rested: string[]) => runTransaction(db, asyn
   const sheets = await Promise.all(rested.map((id) => tx.get(doc(db, at(`sheets/${id}`)))))
   tx.set(clockRef(), { day: c.day + n, scene: c.scene + 1, over: (c.over ?? 0) + 1, session: c.session ?? 0 })
   for (const s of sheets) if (s.exists()) tx.update(s.ref, slept(s.data() as Sheet, n))
+})
+// Checks a talent off until the session or scene ends, or clears it.
+export const markTalent = (id: string, key: string, often: Often, on: boolean) => runTransaction(db, async (tx) => {
+  const sheet = doc(db, at(`sheets/${id}`)), c: Clock = { ...CLOCK, ...(await tx.get(clockRef())).data() }
+  tx.update(sheet, { usedTalents: setUsed(((await tx.get(sheet)).data() as Sheet).usedTalents, c, key, often, on) })
 })
 // Everyone can catch their breath. `fresh` starts a new scene first, for an encounter that the
 // Combat page didn't run.

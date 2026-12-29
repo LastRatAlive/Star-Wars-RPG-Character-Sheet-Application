@@ -27,6 +27,7 @@ describe('talents that change dice', () => {
   })
   it('reminds players of rerolls without asking about them', () => {
     expect(rerolls([has('NATPRO')], 'COMP')).toEqual(['NATPRO: 1 reroll per session'])
+    expect(rerolls([has('NATPRO')], 'COMP', ['NATPRO'])).toEqual(['NATPRO: reroll used this session'])
     expect(rerolls([has('NATPRO')], 'MECH')).toEqual([])
     expect(optionsFor([has('NATPRO')], 'COMP')).toEqual([])
     expect(skillNotes([has('NATPRO'), has('COD'), has('BYP')], 'COMP')).toEqual(['COD, BYP', 'NATPRO: 1 reroll per session'])

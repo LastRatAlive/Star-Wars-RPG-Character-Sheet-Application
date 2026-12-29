@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import * as act from './actions'
 import { BottomSheet } from './BottomSheet'
+import { markTalent } from './careActions'
 import { takeTurn } from './encounterActions'
 import { type Run, useEncounter } from './Encounter'
 import { DicePool, useRoll } from './Rolls'
@@ -10,6 +11,7 @@ import type { Die } from './rules/roller'
 import { optionsFor, tickedDice } from './rules/talentDice'
 import { canPress, type TalentUse, talentUses, WHEN, type When } from './rules/talentUse'
 import { actionsUsed, spentNow } from './rules/turn'
+import { SAMPLE } from './sample'
 import { Situations } from './Situations'
 import { RulesText } from './Symbols'
 
@@ -30,15 +32,17 @@ export function TalentList({ id, name, sheet, data, run, turn = false }: Props &
     if (enc && u.when === 'action') await takeTurn('character', id, enc, { actions: 1 })
     if (enc && u.when === 'maneuver') await takeTurn('character', id, enc, { moves: 1 })
     if (strain) await act.bump(id, 'strain', strain)
+    if (u.often) await markTalent(id, u.talent.cell.key, u.often, true)
     const did = [enc && u.when === 'action' && 'your action', enc && u.when === 'maneuver' && 'a maneuver', strain > 0 && `${strain} strain`].filter(Boolean).join(' and ')
     setSaid(`${u.talent.cell.name} used${did && `, for ${did}`}.`)
   }
   const line = (u: TalentUse) => {
-    const { cell, ranks } = u.talent, tags = [!turn && WHEN[u.when], u.check && u.check.skills.map((k) => data.skills[k].name).slice(0, 3).join(' or ') + (u.check.skills.length > 3 ? '…' : ''), strainText(u), u.limit].filter(Boolean).join(' · ')
+    const { cell, ranks } = u.talent, gone = !!sheet.used?.includes(cell.key), tags = [!turn && WHEN[u.when], u.check && u.check.skills.map((k) => data.skills[k].name).slice(0, 3).join(' or ') + (u.check.skills.length > 3 ? '…' : ''), strainText(u), !u.often && u.limit].filter(Boolean).join(' · ')
     return (
-      <div key={cell.key} className="talent-use-line">
+      <div key={cell.key} className={`talent-use-line ${gone ? 'used' : ''}`}><div className="grow">
         <p className="talent-line"><b>{cell.name}{ranks > 1 && ` ${ranks}`}</b> <em className="muted">{tags}</em> <RulesText text={cell.text} /></p>
-        {canPress(u, !!enc) && <button aria-label={`Use ${cell.name}`} onClick={() => { setSaid(''); setUsing(cell.key) }}>Use</button>}
+        {u.often && id !== SAMPLE && <label className="toggle small"><input type="checkbox" checked={gone} aria-label={`${cell.name} used this ${u.often}`} onChange={(e) => run(markTalent(id, cell.key, u.often!, e.target.checked))} /> Used this {u.often}</label>}</div>
+        {canPress(u, !!enc) && <button aria-label={`Use ${cell.name}`} disabled={gone} title={gone ? `Untick Used this ${u.often} to use it again` : ''} onClick={() => { setSaid(''); setUsing(cell.key) }}>Use</button>}
       </div>)
   }
   const spent = enc && spentNow(sheet.spent, enc)
@@ -88,7 +92,7 @@ function UseWindow({ use, name, sheet, data, fighting, hindered, onClose, onPay 
         {check && <p><DicePool dice={dice} /></p>}
         {check?.force && <p className="muted small">This one also adds Force dice. Add them in the dice tray first.</p>}
         {check && <p className="muted small">The difficulty is from the talent. Dice you set in the tray join too.</p>}
-        <p className="small">{cost ? `Uses ${cost}.` : 'Costs nothing.'}{use.limit && ` It works ${use.limit}, so keep track of that yourself.`}</p>
+        <p className="small">{cost ? `Uses ${cost}.` : 'Costs nothing.'}{use.often ? ` It works ${use.limit}, so this checks it off.` : use.limit && ` It works ${use.limit}, so keep track of that yourself.`}</p>
         <button className="primary roll-now" onClick={go}>{check ? 'Roll' : 'Use it'}</button>
       </div>
     </BottomSheet>

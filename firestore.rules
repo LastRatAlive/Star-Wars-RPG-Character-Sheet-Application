@@ -154,9 +154,10 @@ service cloud.firestore {
         allow read: if isGM() || (isMember() && resource.data.owner == email());
         allow write: if isGM();
         allow update: if isPlayer() && resource.data.owner == email()
-          && changesOnly(['wounds', 'strain', 'crits', 'credits', 'weapons', 'gear', 'background', 'drives', 'obligationNotes', 'obligationRequests', 'requests', 'stance', 'spent', 'recovered', 'doses', 'toxins', 'effects', 'committed', 'conflict', 'moralityStory'])
+          && changesOnly(['wounds', 'strain', 'crits', 'credits', 'weapons', 'gear', 'background', 'drives', 'obligationNotes', 'obligationRequests', 'requests', 'stance', 'spent', 'recovered', 'doses', 'toxins', 'effects', 'usedTalents', 'committed', 'conflict', 'moralityStory'])
           && request.resource.data.get('doses', []) is list && request.resource.data.get('doses', []).size() <= 40
           && request.resource.data.get('toxins', []) is list && request.resource.data.get('toxins', []).size() <= resource.data.get('toxins', []).size()
+          && request.resource.data.get('usedTalents', {}) is map && request.resource.data.get('usedTalents', {}).size() <= 60
           && request.resource.data.get('moralityStory', {}) is map && request.resource.data.get('moralityStory', {}).keys().hasOnly(['strength', 'weakness', 'note'])
           && request.resource.data.get('committed', []) is list && request.resource.data.get('committed', []).size() <= 20
           && request.resource.data.get('conflict', 0) is int && request.resource.data.get('conflict', 0) >= resource.data.get('conflict', 0)

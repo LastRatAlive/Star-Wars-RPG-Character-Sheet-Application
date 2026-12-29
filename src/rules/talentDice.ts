@@ -82,8 +82,10 @@ const REROLLS: Record<string, string[]> = {
   NATDRIV: ['PILOTPL', 'GUNN'], NATENF: ['COERC', 'SW'], NATHUN: ['PERC', 'VIGIL'], NATINST: ['DISC', 'LEAD'], NATLEAD: ['COOL', 'LEAD'], NATMAR: ['RANGLT', 'RANGHVY'], NATMERCH: ['SW', 'NEG'],
   NATNEG: ['COOL', 'NEG'], NATOP: ['PILOTPL', 'PILOTSP'], NATOUT: ['RESIL', 'SURV'], NATPIL: ['PILOTSP', 'GUNN'], NATPRO: ['COMP', 'ASTRO'], NATROG: ['SKUL', 'STEAL'], NATSCH: KNOWLEDGE, NATTIN: ['MECH'], NATTROOP: ['GUNN', 'RANGHVY'],
 }
-export const rerolls = (list: Ranked[], skill: string) => list.filter((t) => REROLLS[t.cell.key]?.includes(skill)).map((t) => `${t.cell.name}: 1 reroll per session`)
+const GONE = 'reroll used this session'
+export const rerollGone = (note: string) => note.endsWith(GONE)
+export const rerolls = (list: Ranked[], skill: string, used: string[] = []) => list.filter((t) => REROLLS[t.cell.key]?.includes(skill)).map((t) => `${t.cell.name}: ${used.includes(t.cell.key) ? GONE : '1 reroll per session'}`)
 // What to show under a skill's name.
-export const skillNotes = (list: Ranked[], skill: string) => { const names = optionsFor(list, skill).map((o) => o.name).join(', '); return [...(names ? [names] : []), ...rerolls(list, skill)] }
+export const skillNotes = (list: Ranked[], skill: string, used?: string[]) => { const names = optionsFor(list, skill).map((o) => o.name).join(', '); return [...(names ? [names] : []), ...rerolls(list, skill, used)] }
 
 export const ranksOf = (list: Ranked[], key: string) => list.find((t) => t.cell.key === key)?.ranks ?? 0

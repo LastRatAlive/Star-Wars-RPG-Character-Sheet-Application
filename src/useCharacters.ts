@@ -8,6 +8,7 @@ import type { CritTables } from './rules/crits'
 import { useDoc } from './data'
 import { type Drug, withDrugs } from './rules/drugs'
 import { CLOCK, type Clock } from './rules/medicine'
+import { usedNow } from './rules/usedTalents'
 import type { SymbolData } from './Symbols'
 import type { CareerInfo, GameData, Sheet, SkillInfo, SpecInfo } from './rules/character'
 import type { CreationInfo, Draft, SpeciesInfo } from './rules/creation'
@@ -30,7 +31,7 @@ export function useSheets(isGM: boolean, email: string) {
     }, () => setData({}))
   }, [isGM, email])
   const clock = useDoc<Clock>(at('settings/medical'))
-  return useMemo(() => data && Object.fromEntries(Object.entries(data).map(([id, s]) => [id, withDrugs(s, { ...CLOCK, ...clock })])), [data, clock])
+  return useMemo(() => data && Object.fromEntries(Object.entries(data).map(([id, s]) => { const c = { ...CLOCK, ...clock }; return [id, { ...withDrugs(s, c), used: usedNow(s.usedTalents, c) }] })), [data, clock])
 }
 
 // Rules data hardly ever changes, so each record is read once per visit and kept.

@@ -1,5 +1,6 @@
 import { CHARACTERISTICS, type CharKey, type SkillInfo, type TalentCell } from './character'
 import { KNOWLEDGE } from './talentDice'
+import type { Often } from './usedTalents'
 
 // Talents a player chooses to use. What each one needs is read from the campaign's own talent
 // text, so nothing from the books is kept here.
@@ -9,7 +10,7 @@ export const WHEN: Record<When, string> = { action: 'Action', maneuver: 'Maneuve
 export interface Check { skills: string[]; char?: CharKey; difficulty: number; challenge: number; force: boolean }
 // `most` is the largest amount, when the player picks how much to suffer.
 export interface Strain { least: number; most: number }
-export interface TalentUse { talent: Ranked; when: When; check?: Check; strain?: Strain; limit: string }
+export interface TalentUse { talent: Ranked; when: When; check?: Check; strain?: Strain; limit: string; often?: Often }
 interface Who { chars: Record<CharKey, number>; skills: Record<string, number> }
 
 const DICE = String.raw`\(((?:\[(?:Difficulty|Challenge)\]\s*)+)\)`
@@ -60,7 +61,8 @@ export function talentUses(list: Ranked[], who: Who, skills: Record<string, Skil
     if (quick && base) { check = { ...base, ...count(quick[1]) }; when = 'maneuver' }
     const strain = strainIn(words, t.ranks, who, skills)
     const limit = /once per (?:game )?session/i.test(words) ? 'once per session' : /once per encounter/i.test(words) ? 'once per encounter' : /once per round/i.test(words) ? 'once per round' : ''
-    return { talent: t, when, ...(check && { check }), ...(strain && { strain }), limit }
+    const often: Often | undefined = limit === 'once per session' ? 'session' : limit === 'once per encounter' ? 'encounter' : undefined
+    return { talent: t, when, ...(often && { often }), ...(check && { check }), ...(strain && { strain }), limit }
   })
 }
 // A button only helps when the app has something to do.

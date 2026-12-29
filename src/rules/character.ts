@@ -85,6 +85,8 @@ export interface Sheet {
   spent?: Spent // what they've used of their turn
   doses?: Dose[] // drugs taken, until they've fully worn off
   toxins?: Toxin[] // poisons they have yet to resist
+  usedTalents?: Record<string, string> // once a session or encounter ones, with when they were used
+  used?: string[] // those not back yet: worked out by the app, never saved
   under?: Under[] // what those are doing now: worked out by the app, never saved
   recovered?: number // the scene they last caught their breath after
   adjustments: Adjustment[]

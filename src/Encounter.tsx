@@ -17,7 +17,7 @@ import { d100 } from './rules/crits'
 import { against, type Band, bandsFor, EXTRA_COST, MISSED_BLAST_COST, oneHanded, pairAgainst, pairBands, pay, critTriggers, currentSlot, type Encounter, foeFrom, type Foe, type Hit, isClose, pastRange, fromKey, type Person, personFor, slots, stillToAct, turnKey } from './rules/encounter'
 import { type Npc, npcDice, standing } from './rules/npc'
 import { type Die, type RollResult } from './rules/roller'
-import { purposeDice, type Situation, tickedDice } from './rules/talentDice'
+import { purposeDice, rerollGone, type Situation, tickedDice } from './rules/talentDice'
 import { Situations } from './Situations'
 import { aimDice, aimNow, coverNow, defenseNow, guardedNow, type Stance } from './rules/stance'
 import { type Active, EFFECTS, type EffectKind, effectsNow, type Effects, turnsLeft } from './rules/effects'
@@ -238,7 +238,7 @@ function AttackDialog({ enc, spec, targets, near, npcs, isGM, player, email, onR
   return (
     <BottomSheet title={`${spec.who}: ${w.name}`} onClose={onClose}>
       {error && <p className="bad-text">{error}</p>}
-      {spec.rerolls?.map((n) => <p key={n} className="ok-text small">{n}</p>)}
+      {spec.rerolls?.map((n) => <p key={n} className={`${rerollGone(n) ? 'muted' : 'ok-text'} small`}>{n}</p>)}
       {!result ? <div className="attack">
         <h3>Target</h3>
         <div className="targets">{targets.map((t) => <button key={t.id} aria-pressed={target === t.id} onClick={() => setTarget(t.id)}>{t.name}{t.state && <small>{t.state}</small>}</button>)}</div>
