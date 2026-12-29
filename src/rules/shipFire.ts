@@ -63,12 +63,12 @@ export function ourDefense(ship: Ship, arc: Arc, effects: Effect[]) {
 export interface Shot { damage: number; breach: number; ion: boolean; arc: Arc; crit: { roll: number; bonus: number } | null }
 export const pastArmor = (s: Pick<Shot, 'damage' | 'breach'>, armor: number) => Math.max(0, Math.floor(s.damage) - Math.max(0, armor - s.breach))
 
-function critFor(s: Shot, already: number, rows: CritRow[] | null) {
+export function critFor(s: Shot, already: number, rows: CritRow[] | null) {
   if (!s.crit || !rows) return null
   const modifier = s.crit.bonus + already * 10, total = critTotal(s.crit.roll, modifier), row = critRow(rows, total)
   return { row, total, text: ` Critical hit ${modifier ? `${s.crit.roll} +${modifier} = ` : ''}${total}: ${row.name}.` }
 }
-const nothing = (s: Shot) => (s.crit ? 'No damage gets past the armor, so there is no critical.' : 'No damage gets past the armor.')
+export const nothing = (s: Shot) => (s.crit ? 'No damage gets past the armor, so there is no critical.' : 'No damage gets past the armor.')
 
 // Enemy ships. In a squadron, each threshold's worth of damage takes out one craft.
 export const flying = (e: EnemyShip) => Math.max(0, e.count - Math.floor(Math.max(0, e.hullTrauma - 1) / e.hullThreshold))

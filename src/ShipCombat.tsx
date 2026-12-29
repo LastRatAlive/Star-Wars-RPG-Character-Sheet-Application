@@ -9,7 +9,7 @@ import { useCollection, useDoc } from './data'
 import { actorsOf } from './actors'
 import { Initiative, type Run } from './Encounter'
 import { db } from './firebase'
-import type { Bio, CrewMember, Department, Member, Ship, StationId, StationInfo, ZoneId } from './model'
+import type { Bio, Craft, CrewMember, Department, Member, Ship, StationId, StationInfo, ZoneId } from './model'
 import { DicePool, useAnnounce, useRoll } from './Rolls'
 import { nowChars, type Sheet, type SkillInfo } from './rules/character'
 import { weaponReady } from './rules/combat'
@@ -24,18 +24,20 @@ import { AddEnemy, EnemyPanel, FireDialog, type Gun, type Target } from './ShipF
 import * as act from './shipRoundActions'
 import { PowerPanel, STATIONS, type Team, teamsOf } from './Station'
 import { useSheets, useSkills } from './useCharacters'
+import { AddWing, Launch, WingPanel } from './Wing'
+import { wingOf } from './rules/wings'
 
 const ARC_NAMES: ZoneId[] = ['fore', 'port', 'starboard', 'aft']
 const ZONES: ZoneId[] = ['bridge', 'fore', 'port', 'starboard', 'aft', 'core']
 const BLANK = {}
 interface Me { isGM: boolean; name: string; email: string; station: StationId | '' }
-interface Aboard { round: ShipRound; ship: Ship; departments: Record<string, Department>; crew: Record<string, CrewMember>; bios: Record<string, Bio>; members: Record<string, Member>; me: Me }
+interface Aboard { round: ShipRound; ship: Ship; craft: Record<string, Craft>; departments: Record<string, Department>; crew: Record<string, CrewMember>; bios: Record<string, Bio>; members: Record<string, Member>; me: Me }
 
 function useRun(): [string, Run] {
   const [error, setError] = useState('')
   return [error, (p) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }]
 }
-const mineNow = (round: ShipRound, me: Me) => { const s = currentSlot(round); return !me.isGM && s?.side === 'pc' && round.turns[s.id]?.by === me.name }
+const mineNow = (round: ShipRound, me: Me) => { const s = currentSlot(round); return !me.isGM && s?.side === 'pc' && (wingOf(round, s.id)?.by ?? round.turns[s.id]?.by) === me.name }
 
 // Across the top of every page during a ship fight.
 export function ShipStrip({ round, me, bios, onOpen }: { round: ShipRound; me: Me; bios: Record<string, Bio>; onOpen: (() => void) | null }) {
@@ -43,6 +45,7 @@ export function ShipStrip({ round, me, bios, onOpen }: { round: ShipRound; me: M
   const sheets = useSheets(me.isGM, me.email)
   const guest = useGuest()
   const now = currentSlot(round), turn = now?.side === 'pc' ? round.turns[now.id] : undefined
+  const wing = wingOf(round, now?.id)
   const rolled = round.init[me.name]
   const mine = mineNow(round, me)
   const acted = Object.values(round.turns).some((t) => t.done && t.by === me.name)
@@ -51,6 +54,7 @@ export function ShipStrip({ round, me, bios, onOpen }: { round: ShipRound; me: M
       <b>Ship round {round.round}</b>
       {!me.isGM && !guest && !rolled && sheets && <><span>Roll initiative. Cool if you were ready, Vigilance if surprised.</span><Initiative actors={actorsOf(sheets, bios, BLANK)} sheets={sheets} lent={BLANK} run={run} save={(_, who, score) => act.shipInitiative(me.name, who, score)} /></>}
       {now ? now.side === 'foe' ? <><span>{now.name}'s turn</span>{me.isGM && <button className="primary" onClick={() => run(act.enemyShipDone(now.id, true))}>End turn</button>}</>
+        : wing ? <><span>{wing.name}'s turn{mine && '. You fly it'}</span>{(mine || me.isGM) && <button className={turn?.orders.length ? 'primary' : ''} onClick={() => run(act.endShipTurn(now.id))}>End turn</button>}</>
         : turn ? <><span>{mine ? 'Your turn' : `${turn.who}'s turn`} <span className="muted">· {Math.max(0, ORDERS - turn.orders.length)} of {ORDERS} orders left</span></span>
             {(mine || me.isGM) && <button className={turn.orders.length >= ORDERS ? 'primary' : ''} onClick={() => run(act.endShipTurn(now.id))}>End turn</button>}
             {(mine || me.isGM) && turn.orders.length === 0 && <button onClick={() => run(act.giveBackTurn(now.id))}>Give back</button>}</>
@@ -65,12 +69,13 @@ export function ShipStrip({ round, me, bios, onOpen }: { round: ShipRound; me: M
 }
 
 export function ShipPage(p: Aboard) {
-  const { round, ship, departments, crew, me, members, bios } = p
+  const { round, ship, craft, departments, crew, me, members, bios } = p
   const [error, run] = useRun()
   const teams = useMemo(() => teamsOf(departments, crew), [departments, crew])
   const { skills } = useSkills()
   const effects = useMemo(() => [...powerEffects(ship), ...round.effects], [ship, round.effects])
   const now = currentSlot(round), turn = now?.side === 'pc' ? round.turns[now.id] : undefined
+  const wing = wingOf(round, now?.id)
   const enemies = useCollection<EnemyShip>(at('gm/shipFight/list'), me.isGM)
   if (!skills) return <p className="loading">Loading the ship…</p>
   const engineer = me.station === 'engineering' || (me.isGM && turn?.station === 'engineering')
@@ -82,14 +87,15 @@ export function ShipPage(p: Aboard) {
         <div className="combat-side">
           <ShipOrder round={round} me={me} run={run} />
           <InEffect effects={effects} teams={departments} skills={skills} isGM={me.isGM} run={run} />
-          {me.isGM && <Muster round={round} members={members} bios={bios} email={me.email} run={run} />}
+          {me.isGM && <Muster round={round} craft={craft} members={members} bios={bios} email={me.email} run={run} />}
         </div>
         <div className={`sheet-right acting-ship ${mineNow(round, me) ? 'mine' : ''}`}>
-          {turn && now ? <Officer key={now.id + round.round} slot={now.id} turn={turn} {...shared} />
+          {wing && now ? <WingPanel key={now.id + round.round} id={now.id.slice(5)} wing={wing} round={round} craft={craft} targets={targetsOf(round)} can={me.isGM || wing.by === me.name} />
+            : turn && now ? <Officer key={now.id + round.round} slot={now.id} turn={turn} {...shared} />
             : !(me.isGM && now && enemies?.[now.id]) && <section className="panel"><h2>{!now ? slots(round).length ? 'Round over' : 'Ship combat' : now.side === 'foe' ? now.name : "An officer's turn"}</h2>
                 <p className="muted">{!now ? slots(round).length ? 'Everyone has gone.' : 'Waiting for initiative.' : now.side === 'foe' ? 'The enemy is acting.' : 'Waiting for an officer to take it.'}</p>
                 {me.isGM && now?.side === 'pc' && <Assign round={round} slot={now.id} members={members} run={run} />}</section>}
-          {me.isGM && Object.entries(enemies ?? {}).sort(([a, x], [b, y]) => +(b === now?.id) - +(a === now?.id) || x.name.localeCompare(y.name)).map(([id, e]) => round.foes[id] && <EnemyPanel key={id} id={id} e={e} acting={now?.id === id} round={round} ship={ship} departments={departments} crew={crew} effects={effects} who={me.name} run={run} />)}
+          {me.isGM && Object.entries(enemies ?? {}).sort(([a, x], [b, y]) => +(b === now?.id) - +(a === now?.id) || x.name.localeCompare(y.name)).map(([id, e]) => round.foes[id] && <EnemyPanel key={id} id={id} e={e} acting={now?.id === id} round={round} ship={ship} craft={craft} departments={departments} crew={crew} effects={effects} who={me.name} run={run} />)}
           {ship.crits.some((c) => c.pick) && me.isGM && <p className="panel warn-text">A critical hit is waiting for you to pick a system, in GM control under Critical hits.</p>}
           {!me.isGM && <Sighted round={round} />}
           {engineer && <PowerPanel ship={ship} canAct run={run} />}
@@ -113,13 +119,13 @@ function ShipOrder({ round, me, run }: { round: ShipRound; me: Me; run: Run }) {
     <section className="panel"><h2>Turn order <span className="round">Round {round.round}</span></h2>
       {slots(round).length === 0 && <p className="muted">Nobody has rolled initiative yet.</p>}
       <ol className="order">{slots(round).map((s) => {
-        const t = s.side === 'pc' ? round.turns[s.id] : undefined
+        const t = s.side === 'pc' ? round.turns[s.id] : undefined, w = wingOf(round, s.id)
         return <li key={s.side + s.id} className={`${s.side} ${now?.id === s.id && now.side === s.side ? 'now' : ''} ${s.done ? 'done' : ''}`}>
-          {s.side === 'foe' ? <Portrait size="tiny" name={s.name} art={round.foes[s.id]?.art} /> : t?.who && <Face who={t.who} />}
-          <b>{s.side === 'foe' ? s.name : t?.who || 'Any officer'}</b>
-          <small className="muted">{t?.orders.length ? t.orders.map((o) => o.name).join(' · ') : `${s.side === 'pc' ? `${s.name}'s roll · ` : ''}${s.score.s} success, ${s.score.a} advantage`}{s.done ? ' · done' : ''}</small>
+          {s.side === 'foe' ? <Portrait size="tiny" name={s.name} art={round.foes[s.id]?.art} /> : w ? null : t?.who && <Face who={t.who} />}
+          <b>{s.side === 'foe' || w ? s.name : t?.who || 'Any officer'}</b>
+          <small className="muted">{t?.orders.length ? t.orders.map((o) => o.name).join(' · ') : `${s.side === 'pc' && !w ? `${s.name}'s roll · ` : ''}${s.score.s} success, ${s.score.a} advantage`}{s.done ? ' · done' : w && s.skip ? round.round < w.from ? ' · joins next round' : ' · out of the fight' : ''}</small>
           {me.isGM && s.done && <button onClick={() => run(s.side === 'foe' ? act.enemyShipDone(s.id, false) : t?.orders.length ? act.endShipTurn(s.id, false) : act.giveBackTurn(s.id))}>Reopen</button>}
-          {me.isGM && !s.done && !t && <button onClick={() => run(s.side === 'foe' ? act.dropEnemyShip(s.id) : act.dropShipSlot(s.id))}>Remove</button>}
+          {me.isGM && !s.done && !t && <button onClick={() => run(s.side === 'foe' ? act.dropEnemyShip(s.id) : w ? act.dropWing(s.id) : act.dropShipSlot(s.id))}>Remove</button>}
         </li> })}</ol>
     </section>
   )
@@ -127,17 +133,18 @@ function ShipOrder({ round, me, run }: { round: ShipRound; me: Me; run: Run }) {
 
 // The GM can give a turn to an officer whose player is away or slow to tap.
 function Assign({ round, slot, members, run }: { round: ShipRound; slot: string; members: Record<string, Member>; run: Run }) {
-  const free = Object.entries(round.init).filter(([by]) => !Object.values(round.turns).some((t) => t.by === by))
+  const free = Object.entries(round.init).filter(([by]) => !wingOf(round, by) && !Object.values(round.turns).some((t) => t.by === by))
   return <div className="row wrap">{free.map(([by, i]) => <button key={by} onClick={() => run(act.takeShipTurn(slot, { who: i.who, by, station: Object.values(members).find((m) => m.name === by)?.station ?? '' }))}>{i.who}</button>)}</div>
 }
 
 // Everyone without a place in the order, and enemy ships to add to it.
-function Muster({ round, members, bios, email, run }: { round: ShipRound; members: Record<string, Member>; bios: Record<string, Bio>; email: string; run: Run }) {
+function Muster({ round, craft, members, bios, email, run }: { round: ShipRound; craft: Record<string, Craft>; members: Record<string, Member>; bios: Record<string, Bio>; email: string; run: Run }) {
   const sheets = useSheets(true, email) ?? {}
   const missing = Object.entries(members).filter(([, m]) => m.role === 'player' && !round.init[m.name])
   return (
     <section className="panel"><h2>Add to the order</h2>
       {missing.map(([e, m]) => <div key={e} className="row wrap item"><b>{m.name}</b><Initiative actors={actorsOf(Object.fromEntries(Object.entries(sheets).filter(([, x]) => x.owner === e)), bios, BLANK)} sheets={sheets} lent={BLANK} run={run} save={(_, who, score) => act.shipInitiative(m.name, who, score)} /></div>)}
+      <AddWing round={round} craft={craft} members={members} run={run} />
       <AddEnemy run={run} /></section>
   )
 }
@@ -163,7 +170,7 @@ const outcomeText = (r: RollResult) => `${r.succeeded ? 'Success' : 'Failure'}: 
 type Shared = Aboard & { teams: Team[]; skills: Record<string, SkillInfo>; effects: Effect[]; run: Run }
 
 // The officer whose turn it is, and the orders they can still give. Others watch.
-function Officer({ slot, turn, ship, round, teams, skills, effects, bios, departments, me, run }: Shared & { slot: string; turn: ShipTurn }) {
+function Officer({ slot, turn, ship, craft, round, teams, skills, effects, bios, departments, me, run }: Shared & { slot: string; turn: ShipTurn }) {
   const sheets = useSheets(me.isGM, me.email)
   const info = useDoc<StationInfo>(at(`stations/${turn.station || '_'}`), !!turn.station)
   const rollIt = useRoll()
@@ -217,6 +224,7 @@ function Officer({ slot, turn, ship, round, teams, skills, effects, bios, depart
           {own.map(teamRow)}
           <details><summary>Another officer's team ({others.length})</summary>{others.map(teamRow)}</details>
           <Move teams={teams} onMove={(t, z) => run(act.placeOrder(slot, { id: act.newId(), kind: 'move', name: `${t.d.name} to ${z}`, team: t.id, said: '', result: 'On the way' }, [], { effect: null, due: null }).then(() => setTeamZone(t.id, z)))} />
+          <Launch craft={craft} waiting={round.due.flatMap((d) => d.launch ?? [])} onLaunch={(c, name) => { const o = act.newId(); run(act.placeOrder(slot, { id: o, kind: 'move', name: `Launch ${name}`, said: '', result: 'Launching' }, [], { effect: null, due: { id: `${o}l`, text: `${turn.who}: launch ${name}`, strain: 0, hull: 0, zone: '', launch: c } })) }} />
           {canOrder(turn.orders, 'action') && info && <><h3>Special actions</h3>
             {info.actions.map((a, i) => skills[a.skill] && <Special key={a.name} name={a.name} effect={a.effect} skill={skills[a.skill].name} gives={info.gives?.[i]} teams={departments} busy={busy}
               dice={withEffects(officerDice(sheet!, a.skill, skills), helping(effects, { skill: a.skill, officer: true }))}

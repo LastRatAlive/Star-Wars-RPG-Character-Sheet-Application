@@ -15,6 +15,7 @@ export interface Turn { who: string; done: boolean; key?: string } // key: who t
 export interface Encounter {
   id: string
   round: number
+  out?: string[] // slots to pass over, worked out on each screen and never saved
   init: Record<string, Score & { who: string }> // one player slot for each character or lent NPC, under its key
   turns: Record<string, Turn> // player slots used this round, by slot
   allies?: Record<string, Foe> // lent NPCs with a slot, by NPC id
@@ -29,7 +30,7 @@ export interface Slot { id: string; side: 'pc' | 'foe'; name: string; score: Sco
 // player, so it belongs to whoever takes it. A downed enemy's slot is passed over, and so is one
 // player slot for each lent NPC that goes down before its turn.
 export function slots(e: Encounter): Slot[] {
-  const pcs = Object.entries(e.init).map(([id, i]): Slot => ({ id, side: 'pc', name: i.who, score: { s: i.s, a: i.a }, who: e.turns[id]?.who ?? '', key: e.turns[id]?.key, done: !!e.turns[id]?.done, skip: false }))
+  const pcs = Object.entries(e.init).map(([id, i]): Slot => ({ id, side: 'pc', name: i.who, score: { s: i.s, a: i.a }, who: e.turns[id]?.who ?? '', key: e.turns[id]?.key, done: !!e.turns[id]?.done, skip: !!e.out?.includes(id) }))
   const foes = Object.entries(e.foes).filter(([, f]) => f.init).map(([id, f]): Slot => ({ id, side: 'foe', name: f.name, score: f.init!, who: f.name, done: !!e.foeTurns[id], skip: f.down }))
   const all = [...pcs, ...foes].sort((x, y) => y.score.s - x.score.s || y.score.a - x.score.a || (x.side === y.side ? x.id.localeCompare(y.id) : x.side === 'pc' ? -1 : 1))
   // Their own slot goes if it's still free, or else the last free one.

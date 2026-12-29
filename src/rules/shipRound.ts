@@ -3,6 +3,7 @@ import { currentSlot, type Encounter, nextEncounterRound, type Score } from './e
 import { POWER_ACTIONS } from './power'
 import type { Die, RollResult } from './roller'
 import type { Shot, ShownShip } from './shipFire'
+import type { Wing } from './wings'
 
 // A ship fight. A turn is one officer spending orders, and the teams do the work. Turn order
 // works as it does between people, so this builds on the same record.
@@ -37,11 +38,13 @@ export type OrderKind = 'action' | 'team' | 'move'
 export interface Order { id: string; kind: OrderKind; name: string; team?: string; said: string; result: string; gun?: string }
 export interface ShipTurn { who: string; by: string; station: StationId | ''; done: boolean; orders: Order[] }
 // Changes to the ship itself wait for the GM's app, which makes them and can take them back.
-export interface Due { id: string; text: string; strain: number; hull: number; zone: ZoneId | ''; ammo?: string; hit?: { foe: string; shot: Shot } }
+export interface Due { id: string; text: string; strain: number; hull: number; zone: ZoneId | ''; ammo?: string; launch?: string; hit?: { foe: string; shot: Shot } }
 export interface ShipRound extends Omit<Encounter, 'turns' | 'foes'> {
   foes: Record<string, ShownShip>
   fired?: Record<string, number> // the round each weapon last fired; enemy ones are "ship:number"
   turns: Record<string, ShipTurn>
+  wings?: Record<string, Wing> // our other ships in the fight; each has a slot in `init` under wing:id
+  launched?: Record<string, number> // the round each ship left the hangar
   alone: Record<string, string> // teams that acted without an officer, and what came of it
   effects: Effect[]
   due: Due[]

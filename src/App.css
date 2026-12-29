@@ -364,3 +364,5 @@ canvas.art-full { touch-action: none; cursor: grab; } canvas.art-full:active { c
 .text-die { display: inline-block; width: 0.95em; height: 0.95em; margin: 0 1px; vertical-align: -0.12em; border-radius: 2px; box-sizing: border-box; } .text-die.die-g, .text-die.die-p { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); width: 1.1em; height: 1.1em; } .text-die.die-y, .text-die.die-r, .text-die.die-w { clip-path: polygon(50% 0, 100% 38%, 82% 100%, 18% 100%, 0 38%); width: 1.05em; height: 1.05em; }
 .symbol-key { margin: 0.4rem 0; font-size: 0.85rem; } .symbol-key summary { cursor: pointer; color: var(--accent); padding: 0.25rem 0; } .symbol-key div { display: flex; flex-wrap: wrap; gap: 0.35rem 1.1rem; margin: 0.35rem 0; }
 .on-drugs small, .poisons .item small { display: block; margin: 0.15rem 0; }
+.add-wing details[open] { display: grid; gap: .5rem; }
+.add-wing details > :not(summary) { margin-top: .5rem; }

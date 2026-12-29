@@ -4,7 +4,9 @@ import { advanceRound, beginCombat, finishCombat, log } from './actions'
 import { at } from './campaign'
 import { encounterOver } from './careActions'
 import { db } from './firebase'
-import type { Ship, StationId, ZoneId } from './model'
+import type { Craft, Ship, StationId, ZoneId } from './model'
+import { movedTo, placeOf } from './rules/hangar'
+import { type CraftChange, hitCraft, unhitCraft, type Wing, wingKey } from './rules/wings'
 import type { Score } from './rules/encounter'
 import { loadCrits } from './useCharacters'
 import { type EnemyChange, type EnemyShip, hitEnemy, hitUs, type OurChange, type Shot, shown, unhitEnemy, unhitUs } from './rules/shipFire'
@@ -14,6 +16,7 @@ export const newId = () => Math.random().toString(36).slice(2, 10)
 const roundRef = () => doc(db, at('combat/ship'))
 const shipRef = () => doc(db, at('ship/state'))
 const enemyRef = (id: string) => doc(db, at(`gm/shipFight/list/${id}`))
+const craftRef = (id: string) => doc(db, at(`craft/${id}`))
 const changeRef = (id: string) => doc(db, at(`gm/shipChanges/list/${id}`))
 const enemies = () => getDocs(collection(db, at('gm/shipFight/list')))
 const change = (fn: (r: ShipRound) => Partial<ShipRound>) => runTransaction(db, async (tx) => {
@@ -45,6 +48,18 @@ export async function endShip(who: string) {
 
 export const shipInitiative = (player: string, who: string, score: Score) => updateDoc(roundRef(), new FieldPath('init', player), { who, ...score })
 export const dropShipSlot = (slot: string) => updateDoc(roundRef(), new FieldPath('init', slot), deleteField(), new FieldPath('turns', slot), deleteField())
+export const addWing = (w: Wing, init: Score) => {
+  const id = newId()
+  return updateDoc(roundRef(), new FieldPath('wings', id), w, new FieldPath('init', wingKey(id)), { who: w.name, ...init })
+}
+export const dropWing = (slot: string) => updateDoc(roundRef(), new FieldPath('wings', slot.slice(5)), deleteField(), new FieldPath('init', slot), deleteField(), new FieldPath('turns', slot), deleteField())
+// Each of a wing's weapons fires once a round.
+export const wingFired = (slot: string, who: string, order: Order & { gun: string }) => change((r) => {
+  const turn = r.turns[slot]
+  if (turn?.done) throw new Error('That turn is over')
+  if (r.fired?.[order.gun] === r.round) throw new Error('That weapon has already fired this round')
+  return { turns: { ...r.turns, [slot]: { who, by: '', station: '', done: false, orders: [...(turn?.orders ?? []), order] } }, fired: { ...r.fired, [order.gun]: r.round } }
+})
 // The full record stays with the GM; the round holds only what players can see.
 export async function addEnemyShip(e: EnemyShip, init: Score) {
   const id = newId(), batch = writeBatch(db)
@@ -109,12 +124,13 @@ export const addEffect = (e: Effect) => change((r) => ({ effects: [...r.effects,
 export const dropEffect = (id: string) => change((r) => ({ effects: r.effects.filter((e) => e.id !== id) }))
 
 // The GM's app makes waiting changes. Another open tab may have got there first.
-export type Did = { repair: Done } | { ammo: string } | { foe: string; enemy: EnemyChange } | { us: OurChange }
+export type Did = { repair: Done } | { ammo: string } | { foe: string; enemy: EnemyChange } | { us: OurChange } | { craft: string; hit: CraftChange } | { launch: string }
 export interface ShipChange { at: Timestamp; text: string; did: Did }
 export async function makeDue(due: Due) {
   const rows = due.hit?.shot.crit ? (await loadCrits())?.hits ?? null : null
   return runTransaction(db, async (tx) => {
     const r = await tx.get(roundRef()), s = await tx.get(shipRef()), e = due.hit ? await tx.get(enemyRef(due.hit.foe)) : null
+    const c = due.launch ? await tx.get(craftRef(due.launch)) : null
     const round = r.data() as ShipRound | undefined
     if (!round?.due.some((d) => d.id === due.id)) return ''
     const rest = { due: round.due.filter((d) => d.id !== due.id) }
@@ -128,6 +144,14 @@ export async function makeDue(due: Due) {
       tx.update(roundRef(), { ...rest, [`foes.${foe}`]: shown(ship, round.foes[foe]?.init) })
       note(`${due.text}: ${text}`, { foe, enemy: did })
       return text
+    }
+    if (due.launch) {
+      const x = c?.data() as Craft | undefined
+      if (!x || x.destroyed || placeOf(x) !== 'hangar') { tx.update(roundRef(), rest); return 'It is not in the hangar.' }
+      tx.set(craftRef(due.launch), movedTo(x, 'formation'))
+      tx.update(roundRef(), { due: rest.due, launched: { ...round.launched, [due.launch]: round.round } })
+      note(`${x.name} launched`, { launch: due.launch })
+      return `${x.name} is in formation.`
     }
     const ship = s.data() as Ship
     tx.update(roundRef(), rest)
@@ -163,12 +187,28 @@ export async function enemyHits(who: string, what: string, zone: ZoneId, shot: S
   await log(who, `${what}: ${text}`)
   return text
 }
+export async function enemyHitsCraft(who: string, what: string, id: string, shot: Shot) {
+  const rows = shot.crit ? (await loadCrits())?.hits ?? null : null
+  const text = await runTransaction(db, async (tx) => {
+    const c = await tx.get(craftRef(id))
+    if (!c.exists()) throw new Error('That ship is gone')
+    const r = hitCraft(c.data() as Craft, shot, rows), text = `${r.craft.name}: ${r.text}`
+    tx.set(craftRef(id), r.craft)
+    tx.set(changeRef(newId()), { at: serverTimestamp(), text: `${what}: ${text}`, did: { craft: id, hit: r.did } })
+    return text
+  })
+  await log(who, `${what}: ${text}`)
+  return text
+}
 export async function undoShipChange(who: string, id: string) {
   const text = await runTransaction(db, async (tx) => {
     const c = await tx.get(changeRef(id)), s = await tx.get(shipRef()), r = await tx.get(roundRef())
     if (!c.exists()) return ''
     const { did, text } = c.data() as ShipChange, ship = s.data() as Ship
-    if ('enemy' in did) {
+    if ('craft' in did || 'launch' in did) {
+      const x = await tx.get(craftRef('craft' in did ? did.craft : did.launch))
+      if (x.exists()) tx.set(x.ref, 'craft' in did ? unhitCraft(x.data() as Craft, did.hit) : movedTo(x.data() as Craft, 'hangar'))
+    } else if ('enemy' in did) {
       const e = await tx.get(enemyRef(did.foe))
       if (e.exists()) {
         const back = unhitEnemy(e.data() as EnemyShip, did.enemy)

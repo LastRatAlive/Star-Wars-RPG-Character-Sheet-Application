@@ -7,9 +7,11 @@ import { Casualties } from './Casualties'
 import { useCollection } from './data'
 import { at } from './campaign'
 import type { Run } from './Encounter'
-import type { Arc, CrewMember, Department, Ship, ZoneId } from './model'
+import type { Arc, Craft, CrewMember, Department, Ship, ZoneId } from './model'
+import { at as placed } from './rules/hangar'
+import { canFight, craftState } from './rules/wings'
 import { DicePool, useRoll } from './Rolls'
-import { d100, hullLimit, speedNow, strainLimit } from './rules/crits'
+import { d100, hullLimit, shieldsNow, speedNow, strainLimit } from './rules/crits'
 import { type Die, parsePool, type RollResult } from './rules/roller'
 import { aimDice, ARCS, blankShip, canCrit, type EnemyShip, gunLines, gunQualities, ourDefense, parseGuns, reloading, shipState, type Shot, spend } from './rules/shipFire'
 import type { Effect, ShipRound } from './rules/shipRound'
@@ -17,7 +19,7 @@ import * as act from './shipRoundActions'
 
 const ZONES: ZoneId[] = ['fore', 'port', 'starboard', 'aft', 'bridge', 'core']
 export interface Gun { id: string; name: string; damage: number; crit: number | null; arc: string; range: string; qualities: string; why: string; dice?: Die[]; bonus?: number }
-export interface Target { id: string; name: string; state: string; sil: number; defense: Record<Arc, number> }
+export interface Target { id: string; name: string; state: string; sil: number; defense: Record<Arc, number>; ship?: boolean } // ship: our cruiser, with zones to hit
 
 // One shot, from either side: pick a weapon, a target and the side of it being hit, then roll.
 export function FireDialog({ who, dice, guns, targets, sil, against = [], zones, onRoll, onHit, after, onClose }: {
@@ -26,13 +28,13 @@ export function FireDialog({ who, dice, guns, targets, sil, against = [], zones,
   zones?: Record<ZoneId, { name: string }> // our own zones, when we're the target
   onRoll: (gun: Gun, target: Target, r: RollResult) => Promise<unknown>
   onHit: (gun: Gun, target: Target, shot: Shot, zone: ZoneId) => Promise<string | void>
-  after?: (zone: ZoneId) => ReactNode
+  after?: (zone: ZoneId, target: Target) => ReactNode
   onClose: () => void
 }) {
   const rollIt = useRoll()
   const free = guns.filter((g) => !g.why)
   const [gunId, setGun] = useState((free[0] ?? guns[0])?.id ?? '')
-  const [targetId, setTarget] = useState(targets.length === 1 ? targets[0].id : '')
+  const [targetId, setTarget] = useState(targets.length === 1 || zones ? targets[0]?.id ?? '' : '')
   const [arc, setArc] = useState<Arc>('fore')
   const [zone, setZone] = useState<ZoneId>('fore')
   const [boost, setBoost] = useState(0)
@@ -50,7 +52,7 @@ export function FireDialog({ who, dice, guns, targets, sil, against = [], zones,
   const target = aimed ?? targets.find((t) => t.id === targetId)
   if (!gun) return <BottomSheet title={who} onClose={onClose}><p className="muted">No weapons to fire.</p></BottomSheet>
   const q = gunQualities(gun.qualities)
-  const pool = [...(gun.dice ?? dice), ...(target ? aimDice(sil, target.sil, target.defense[arc], gun.qualities, against) : []), ...Array<Die>(boost).fill('b'), ...Array<Die>(setback).fill('s')]
+  const pool = [...(gun.dice ?? dice), ...(target ? aimDice(sil, target.sil, target.defense[arc], gun.qualities, zones && !target.ship ? [] : against) : []), ...Array<Die>(boost).fill('b'), ...Array<Die>(setback).fill('s')]
   const extra = hits.length > 0 // this would be another hit from a linked weapon
   const left = extra ? spend(purse, 0, gun.crit, true) : purse
   const triggers = result?.succeeded ? canCrit(left, gun.crit) : 0
@@ -80,7 +82,7 @@ export function FireDialog({ who, dice, guns, targets, sil, against = [], zones,
         {targets.length > 1 && <><h3>Target</h3><div className="targets">{targets.map((t) => <button key={t.id} aria-pressed={t.id === targetId} onClick={() => setTarget(t.id)}>{t.name}<small>{t.state}</small></button>)}</div></>}
         {target && <><h3>Which side of {target.name}?</h3>
           <div className="targets bands">{ARCS.map((a) => <button key={a} aria-pressed={arc === a} onClick={() => { setArc(a); setZone(a) }}>{a}<small>defense {target.defense[a]}</small></button>)}</div></>}
-        {zones && <label className="row">Zone hit <select value={zone} onChange={(e) => setZone(e.target.value as ZoneId)}>{ZONES.map((z) => <option key={z} value={z}>{zones[z].name}</option>)}</select></label>}
+        {zones && target?.ship && <label className="row">Zone hit <select value={zone} onChange={(e) => setZone(e.target.value as ZoneId)}>{ZONES.map((z) => <option key={z} value={z}>{zones[z].name}</option>)}</select></label>}
         <div className="row wrap">{step('Boost', 'b', boost, setBoost)}{step('Setback', 's', setback, setSetback)}</div>
         <p><DicePool dice={pool} /></p>
         <p className="muted small">{gun.qualities && `${gun.qualities}. `}Size, shields and what's in effect are already in. Check that the target is within {gun.range.toLowerCase()} range and in the weapon's arc.</p>
@@ -96,22 +98,23 @@ export function FireDialog({ who, dice, guns, targets, sil, against = [], zones,
             {triggers > 0 && <button className="primary roll-now" disabled={busy} onClick={() => land(true)}>Hit {target!.name} and roll crit</button>}
             <button className={triggers ? '' : 'primary roll-now'} disabled={busy} onClick={() => land(false)}>Hit {target!.name}{triggers > 0 && ', no crit'}</button></div></>}
         <Hints r={{ ...result, ...purse }} where={['ship']} noCrit />
-        {hits.length > 0 && after?.(zone)}
+        {hits.length > 0 && after?.(zone, target!)}
       </div>}
     </BottomSheet>
   )
 }
 
 // For the GM: an enemy ship's numbers, its weapons, and what it's suffering.
-export function EnemyPanel({ id, e, acting, round, ship, departments, crew, effects, who, run }: {
-  id: string; e: EnemyShip; acting: boolean; round: ShipRound; ship: Ship; departments: Record<string, Department>; crew: Record<string, CrewMember>; effects: Effect[]; who: string; run: Run
+export function EnemyPanel({ id, e, acting, round, ship, craft, departments, crew, effects, who, run }: {
+  id: string; e: EnemyShip; acting: boolean; round: ShipRound; ship: Ship; craft: Record<string, Craft>; departments: Record<string, Department>; crew: Record<string, CrewMember>; effects: Effect[]; who: string; run: Run
 }) {
   const [firing, setFiring] = useState<number | null>(null)
   const [editing, setEditing] = useState(false)
   const [saved, setSaved] = useState(false)
   const against = effects.filter((x) => x.enemy)
   const guns: Gun[] = e.weapons.map((w, i) => ({ ...w, id: String(i), why: w.ammo === 0 ? 'Out of ammunition' : reloading(round.fired, `${id}:${i}`, round.round, w.qualities) ? 'Reloading' : '' }))
-  const us: Target = { id: 'us', name: ship.name, state: '', sil: ship.silhouette, defense: Object.fromEntries(ARCS.map((a) => [a, ourDefense(ship, a, effects)])) as Record<Arc, number> }
+  const us: Target = { id: 'us', ship: true, name: ship.name, state: '', sil: ship.silhouette, defense: Object.fromEntries(ARCS.map((a) => [a, ourDefense(ship, a, effects)])) as Record<Arc, number> }
+  const others: Target[] = placed(craft, 'formation').filter(([, c]) => canFight(c)).map(([k, c]) => ({ id: k, name: c.name, state: craftState(c), sil: c.silhouette, defense: Object.fromEntries(ARCS.map((a) => [a, shieldsNow(c, c.defense?.[a] ?? 0, a)])) as Record<Arc, number> }))
   const bump = (k: 'hullTrauma' | 'systemStrain', n: number) => run(act.changeEnemy(id, (x) => ({ ...x, [k]: Math.max(0, x[k] + n) })))
   const meter = (label: string, k: 'hullTrauma' | 'systemStrain', max: number) => <span className="stepper">{label} <button aria-label={`${e.name} ${label} down`} onClick={() => bump(k, -1)}>−</button><b>{e[k]}/{max}</b><button aria-label={`${e.name} ${label} up`} onClick={() => bump(k, 1)}>+</button></span>
   return (
@@ -125,9 +128,9 @@ export function EnemyPanel({ id, e, acting, round, ship, departments, crew, effe
       {e.notes && <p className="muted small">{e.notes}</p>}
       {editing ? <EnemyForm first={e} label="Save" onSave={(x) => { run(act.changeEnemy(id, (now) => ({ ...x, art: now.art ?? '', hullTrauma: now.hullTrauma, systemStrain: now.systemStrain, crits: now.crits }))); setEditing(false) }} onCancel={() => setEditing(false)} />
         : <div className="row wrap"><button onClick={() => setEditing(true)}>Edit stats</button><button title="Also remembers its damage, for the next time they meet" onClick={() => { setSaved(true); run(act.saveToShipyard(e)) }}>{saved ? 'Saved' : 'Save to ship list'}</button><button onClick={() => run(act.dropEnemyShip(id))}>Leaves the fight</button></div>}
-      {firing !== null && <FireDialog who={e.name} dice={parsePool(e.gunners)} guns={[...guns.slice(firing, firing + 1), ...guns.filter((_, i) => i !== firing)]} targets={[us]} sil={e.silhouette} against={against} zones={ship.zones}
-        onRoll={(g) => act.enemyFired(id, +g.id)} onHit={(g, _t, shot, zone) => act.enemyHits(who, `${e.name}, ${g.name}`, zone, shot)}
-        after={(zone) => <Casualties ship={ship} zone={zone} departments={departments} crew={crew} run={run} who={who} />} onClose={() => setFiring(null)} />}
+      {firing !== null && <FireDialog who={e.name} dice={parsePool(e.gunners)} guns={[...guns.slice(firing, firing + 1), ...guns.filter((_, i) => i !== firing)]} targets={[us, ...others]} sil={e.silhouette} against={against} zones={ship.zones}
+        onRoll={(g) => act.enemyFired(id, +g.id)} onHit={(g, t, shot, zone) => t.ship ? act.enemyHits(who, `${e.name}, ${g.name}`, zone, shot) : act.enemyHitsCraft(who, `${e.name}, ${g.name}`, t.id, shot)}
+        after={(zone, t) => t.ship && <Casualties ship={ship} zone={zone} departments={departments} crew={crew} run={run} who={who} />} onClose={() => setFiring(null)} />}
     </section>
   )
 }

@@ -1,7 +1,7 @@
 import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut, type User } from 'firebase/auth'
 import { CareEngine, RecoverStrips } from './Treat'
 import { PoisonEngine, ToxinStrips } from './Poison'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { BridgeBoard } from './BridgeBoard'
 import { Characters } from './Characters'
 import { ConnectObsidian } from './ConnectObsidian'
@@ -10,6 +10,7 @@ import { CombatStrip, EncounterProvider } from './Encounter'
 import { RepairEngine, ShipPage, ShipStrip } from './ShipCombat'
 import { startShip } from './shipRoundActions'
 import type { ShipRound } from './rules/shipRound'
+import { withWings } from './rules/wings'
 import { type Encounter, type Person, turnKey } from './rules/encounter'
 import { GMPanel } from './GMPanel'
 import { useSendTable } from './table'
@@ -80,7 +81,8 @@ function Console({ user }: { user: User }) {
   const drill = useDoc<{ active: boolean }>(at('gm/drill'), ok && member?.role === 'gm')
   const fight = useDoc<Encounter>(at('combat/state'), ok), enc = fight ?? null
   useSendTable(isGM, campaign?.name, fight)
-  const round = useDoc<ShipRound>(at('combat/ship'), shipOn) ?? null
+  const savedRound = useDoc<ShipRound>(at('combat/ship'), shipOn) ?? null
+  const round = useMemo(() => savedRound && craft ? withWings(savedRound, craft) : savedRound, [savedRound, craft])
   const [view, setView] = useHashView()
   // Which fight the Combat page shows, when there's a choice.
   const [scale, setScale] = useState<'people' | 'ship' | null>(null)
@@ -160,7 +162,7 @@ function Console({ user }: { user: User }) {
         : current === 'threads' ? <Threads threads={threads ?? {}} picks={picks ?? {}} members={members} email={email} isGM={isGM} who={member.name} />
         : current === 'characters' ? <Characters guest={guest} sample={sample} key={visit} start={sheetStart} onStarted={sheetStarted} bios={bios} npcCards={npcCards ?? {}} members={members} email={email} isGM={isGM} who={member.name} morality={!!campaign?.modules?.morality} obligation={{ on: obligationOn, locked: obligationOn && !!obligation?.locked }} />
         : current === 'combat' && shipFight ? (!round ? <div className="sheet"><section className="panel"><h2>Ship combat</h2><p className="muted">Officers take turns giving two orders each, and the teams carry them out. This starts the ship's round counter and clears the power tokens spent.</p><button className="primary" onClick={() => { startShip(member.name).catch((e) => alert(e.message)) }}>Start ship combat</button></section></div>
-          : ship && departments && crew ? <ShipPage round={round} ship={ship} departments={departments} crew={crew} bios={bios ?? {}} members={members ?? {}} me={me} /> : <p className="loading">Loading ship status…</p>)
+          : ship && departments && crew ? <ShipPage round={round} ship={ship} craft={craft ?? {}} departments={departments} crew={crew} bios={bios ?? {}} members={members ?? {}} me={me} /> : <p className="loading">Loading ship status…</p>)
         : current === 'combat' ? <CombatPage enc={enc} isGM={isGM} who={member.name} email={email} npcs={npcs ?? {}} bios={bios ?? {}} members={members ?? {}} focus={focus} onShow={show} onFull={full} />
         : current === 'notes' ? <NotesPage email={email} isGM={isGM} who={member.name} members={members} />
         : current === 'obligation' && isGM ? (bios ? <ObligationPage bios={bios} on={obligationOn} morality={!!campaign?.modules?.morality} email={email} who={member.name} /> : <p className="loading">Loading characters…</p>)
