@@ -1,14 +1,15 @@
 import { useMemo, useState } from 'react'
 import { byName } from './rules/order'
-import { hasStats } from './model'
 import type { Arc, Craft, CrewMember, Department, Ship, StationId, ZoneId } from './model'
 import { crewSetback, teamStatus, teamStrength } from './rules/crew'
 import { teamRoll } from './rules/dice'
 import { weaponReady } from './rules/combat'
 import { tokensSpent } from './rules/power'
 import { CritLine } from './Crits'
-import { hullLimit, shieldsNow, speedNow, strainLimit } from './rules/crits'
+import { hullLimit, speedNow, strainLimit } from './rules/crits'
 import { netDefense } from './rules/zones'
+import { Bar } from './Bar'
+import { Hangar } from './Hangar'
 import { Fold, WideOnly } from './Fold'
 import { usePhone } from './usePhone'
 import { Portrait } from './Portrait'
@@ -19,13 +20,6 @@ import * as act from './actions'
 const ZONE_ORDER: ZoneId[] = ['bridge', 'fore', 'port', 'core', 'starboard', 'aft']
 const STATION_LABEL: Record<StationId, string> = {
   command: 'Command', xo: 'Executive Officer', science: 'Science & Ops', engineering: 'Engineering', helm: 'Helm & Flight', gunnery: 'Gunnery',
-}
-
-function Bar({ value, max, invert = false }: { value: number; max: number; invert?: boolean }) {
-  const pct = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0
-  const health = invert ? 100 - pct : pct
-  const tone = health > 66 ? 'ok' : health > 33 ? 'warn' : 'bad'
-  return <div className="bar"><div className={`bar-fill ${tone}`} style={{ width: `${pct}%` }} /></div>
 }
 
 function Copy({ text }: { text: string }) {
@@ -43,8 +37,8 @@ function teamNote(teams: { status: string }[]) {
   return hurt ? <em className="warn-text">{hurt} of {teams.length} with losses</em> : `${teams.length} ${teams.length === 1 ? 'team' : 'teams'}, full strength`
 }
 
-export function BridgeBoard({ ship, departments, crew, craft, isGM }: {
-  isGM: boolean
+export function BridgeBoard({ ship, departments, crew, craft, isGM, who }: {
+  isGM: boolean; who: string
   ship: Ship
   departments: Record<string, Department>
   crew: Record<string, CrewMember>
@@ -67,7 +61,6 @@ export function BridgeBoard({ ship, departments, crew, craft, isGM }: {
   const hullLeft = hullMax - ship.hullTrauma
   const arcs: Arc[] = ['fore', 'port', 'starboard', 'aft']
 
-  const others = Object.entries(craft).filter(([, c]) => !hasStats(c)).sort(([, a], [, b]) => a.name.localeCompare(b.name))
   return (
     <div className="board">
       <section className="panel vitals">
@@ -153,26 +146,7 @@ export function BridgeBoard({ ship, departments, crew, craft, isGM }: {
         )}
       </section>
 
-      <section className="panel craft">
-        <h2>Small craft</h2>
-        <div className="craft-grid">
-          {Object.entries(craft).filter(([, c]) => hasStats(c)).sort(([a], [b]) => a.localeCompare(b)).map(([id, c]) => (
-            <div key={id} className={`craft-card ${c.destroyed ? 'down' : ''}`}>
-              <div className="vital-head"><span className="with-face">{(isGM || c.art) && <Portrait name={c.name} art={c.art} onChange={isGM ? (art) => act.setCraftArt(id, art) : undefined} note="Everyone in the campaign can see it." />}<span>{c.name}</span></span><em className={c.launched ? 'ok-text' : 'muted'}>{c.destroyed ? 'DESTROYED' : c.launched ? 'LAUNCHED' : 'IN HANGAR'}</em></div>
-              <small className="muted">{c.pilot}</small>
-              <div className="vital-head"><span>Hull</span><b>{c.hullTrauma} / {hullLimit(c)}</b></div>
-              <Bar value={c.hullTrauma} max={hullLimit(c)} invert />
-              <div className="vital-head"><span>Strain</span><b>{c.systemStrain} / {strainLimit(c)}</b></div>
-              <Bar value={c.systemStrain} max={strainLimit(c)} invert />
-              <small>Speed {speedNow(c)} · Handling {c.handling} · Armor {c.armor}{c.defense && ` · Def ${shieldsNow(c, c.defense.fore, 'fore')}/${shieldsNow(c, c.defense.aft, 'aft')}`}</small>
-              <small className="muted">{c.weapons}</small>
-              {(c.crits ?? []).map((x, i) => <small key={i}><CritLine c={x} /></small>)}
-            </div>
-          ))}
-        </div>
-        {others.length > 0 && <><h3>Other ships</h3>
-          {others.map(([id, c]) => <div key={id} className="row item"><span className="with-face">{(isGM || c.art) && <Portrait name={c.name} art={c.art} onChange={isGM ? (art) => act.setCraftArt(id, art) : undefined} note="Everyone in the campaign can see it." />}<span>{c.name}<small className="muted">{c.type} · {c.pilot}</small></span></span><small>{c.notes || 'No stats yet'}</small></div>)}</>}
-      </section>
+      <Hangar craft={craft} size={ship.hangar} isGM={isGM} who={who} />
       <section className="panel teams">
         <h2>Departments {ship.combat.active && <span className="round">Round {ship.combat.round}</span>}</h2>
         <div className="station-grid">

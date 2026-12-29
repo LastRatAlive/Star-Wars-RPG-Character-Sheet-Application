@@ -64,6 +64,11 @@ td { border-bottom: 1px solid var(--rule); padding: 0.35rem 0.3rem; } tr.offline
 
 .craft-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.6rem; }
 .craft-card { background: var(--inset); border: 1px solid var(--line); border-radius: 4px; padding: 0.5rem 0.6rem; font-size: 0.85rem; }
+.bays { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: dense; gap: 0.5rem; margin-bottom: 0.7rem; }
+.bay { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.3rem; min-width: 0; min-height: 6rem; padding: 0.6rem 0.4rem; text-align: center; font-size: 0.85rem; background: var(--inset); border: 1px solid var(--line); border-radius: 4px; }
+.bay.wide { grid-column: span 2; } .bay.free { border-style: dashed; } .bay .bar { width: 100%; } .bay .row { flex-wrap: wrap; justify-content: center; } .bay b { overflow-wrap: anywhere; }
+.app.phone .bays { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.craft-card .with-face small { display: block; }
 .craft-card.down { border-color: var(--bad); opacity: 0.7; }
 .test-logins { margin-top: 1.5rem; color: var(--warn); font-size: 0.85rem; }
 .zone li span { flex: 1; } .zone li em, td:nth-child(7), td:last-child { white-space: nowrap; }

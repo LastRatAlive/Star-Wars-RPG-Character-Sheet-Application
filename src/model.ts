@@ -1,5 +1,6 @@
 // Shapes of the records the console stores (design plan, section 6).
 
+import type { Place } from './rules/hangar'
 import type { Gives } from './rules/shipRound'
 
 export type ZoneId = 'bridge' | 'fore' | 'aft' | 'port' | 'starboard' | 'core'
@@ -48,6 +49,7 @@ export interface Crit {
 
 export interface Ship {
   name: string
+  hangar?: number // berths
   hullTrauma: number
   hullThreshold: number
   systemStrain: number
@@ -123,9 +125,11 @@ export interface Craft {
   strainThreshold: number
   speed: number
   handling: number
-  defense: { fore: number; aft: number } | null
+  defense: { fore: number; aft: number; port?: number; starboard?: number } | null // big ships have all four
   weapons: string
   launched: boolean
+  place?: Place
+  berths?: number // hangar space it takes; 0 is too big
   destroyed: boolean
   crits?: Crit[]
 }

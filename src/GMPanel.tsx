@@ -10,6 +10,7 @@ import { at, campaignId } from './campaign'
 import { startTable, stopTable, useTableFeed } from './table'
 import { tableCode } from './rules/table'
 import { hasStats } from './model'
+import { PLACES, placeOf } from './rules/hangar'
 import type { Craft, CrewMember, Department, Member, Ship, ZoneId } from './model'
 import { Casualties } from './Casualties'
 import { weaponReady } from './rules/combat'
@@ -184,11 +185,11 @@ function CraftControl({ craft, run, who }: { craft: Record<string, Craft>; run: 
   return (
     <section className="panel gm-craft">
       <h2>Small craft</h2>
+      <p className="muted small">Launch, dock and add ships on the Bridge page.</p>
       {Object.entries(craft).filter(([, c]) => hasStats(c)).sort(([a], [b]) => a.localeCompare(b)).map(([id, c]) => (
         <div key={id} className="row wrap craft-row">
           <b>{c.name}</b>
-          <span className="muted">HT {c.hullTrauma}/{hullLimit(c)} · SS {c.systemStrain}/{strainLimit(c)}{c.destroyed && ' · DESTROYED'}</span>
-          <button onClick={() => run(act.changeCraft(who, id, (x) => ({ ...x, launched: !x.launched }), c.launched ? 'docked' : 'launched'))}>{c.launched ? 'Dock' : 'Launch'}</button>
+          <span className="muted">HT {c.hullTrauma}/{hullLimit(c)} · SS {c.systemStrain}/{strainLimit(c)}{' · '}{c.destroyed ? 'DESTROYED' : PLACES[placeOf(c)]}</span>
           <button onClick={() => run(act.damageCraft(who, id, 1, 0))}>Hull +1</button>
           <button onClick={() => run(act.damageCraft(who, id, -1, 0))}>Hull −1</button>
           <button onClick={() => run(act.damageCraft(who, id, 0, 1))}>Strain +1</button>

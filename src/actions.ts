@@ -10,6 +10,7 @@ import { db } from './firebase'
 import { breakSystem, critCraft, type CritRow, critShip, healInjury, type Injury, repairCrit } from './rules/crits'
 import type { Arc, Craft, Crit, DutyStatus, PowerSpend, Ship, ZoneId } from './model'
 import { playSound } from './sound'
+import { HANGAR_SIZE, movedTo, noDock, type Place, PLACES, placeOf } from './rules/hangar'
 import { adjust, endCombat, hitCraft, nextRound, repairZone, startCombat } from './rules/combat'
 import { destinyShift } from './rules/morality'
 import { canSpend } from './rules/power'
@@ -126,6 +127,27 @@ export async function changeCraft(who: string, id: string, fn: (c: Craft) => Cra
 }
 export const damageCraft = (who: string, id: string, hull: number, strain: number) =>
   changeCraft(who, id, (c) => hitCraft(c, hull, strain), `hull ${hull >= 0 ? '+' : ''}${hull}, strain ${strain >= 0 ? '+' : ''}${strain}`)
+
+// Moves one between the hangar, the formation and away, if there's room.
+export const moveCraft = (who: string, id: string, place: Place, fleet: string[]) => runTransaction(db, async (tx) => {
+  const all = await Promise.all(fleet.map(async (x) => [x, (await tx.get(doc(db, at(`craft/${x}`)))).data() as Craft | undefined] as const))
+  const now = Object.fromEntries(all.filter(([, c]) => c)) as Record<string, Craft>
+  const size = ((await tx.get(doc(db, at('ship/state')))).data() as Ship).hangar ?? HANGAR_SIZE
+  if (!now[id]) throw new Error('That ship is gone')
+  const no = place === 'hangar' ? noDock(now, id, size) : ''
+  if (no) throw new Error(`${now[id].name} can't dock. ${no}.`)
+  tx.set(doc(db, at(`craft/${id}`)), movedTo(now[id], place))
+  return now[id].name
+}).then((name) => log(who, `${name}: ${PLACES[place].toLowerCase()}`))
+export const setHangarSize = (by: number) => changeShip((s) => ({ ...s, hangar: Math.max(1, (s.hangar ?? HANGAR_SIZE) + by) }))
+export type CraftDetails = Pick<Craft, 'name' | 'type' | 'pilot' | 'silhouette' | 'speed' | 'handling' | 'armor' | 'hullThreshold' | 'strainThreshold' | 'defense' | 'weapons' | 'notes'> & { berths: number }
+export const addCraft = (who: string, c: CraftDetails, place: Place, art = '') => setDoc(doc(collection(db, at('craft'))), { ...c, hullTrauma: 0, systemStrain: 0, destroyed: false, place, launched: place === 'formation', ...(art && { art }) } satisfies Craft).then(() => log(who, `${c.name} added`))
+// Giving a ship stats shouldn't make it jump into the hangar, so its place is written down too.
+export const editCraft = (id: string, c: CraftDetails) => runTransaction(db, async (tx) => {
+  const ref = doc(db, at(`craft/${id}`)), was = (await tx.get(ref)).data() as Craft
+  tx.update(ref, { ...c, place: placeOf(was) })
+})
+export const removeCraft = (id: string) => deleteDoc(doc(db, at(`craft/${id}`)))
 
 // Messages: one per player, keyed by their email. An empty text clears it.
 export const sendMessage = (email: string, text: string) =>

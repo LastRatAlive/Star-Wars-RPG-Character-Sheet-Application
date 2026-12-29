@@ -1,3 +1,4 @@
+import { PLACES, placeOf } from '../src/rules/hangar'
 import { type Arc, type Bio, type Captive, type Craft, type CrewMember, type Department, hasStats, type Logistics, type Ship, type Thread, type ZoneId } from '../src/model'
 import { CHARACTERISTICS, type CharKey, carried, derive, type GameData, type Sheet, type SkillInfo, type CareerInfo, skillDice, type SpecInfo, talentRanks } from '../src/rules/character'
 import { teamStatus, teamStrength } from '../src/rules/crew'
@@ -46,7 +47,7 @@ async function ship(c: Source) {
       return [plain(d.name), `${t.active} / ${t.max}`, teamStatus(t.active, t.efficiency).toLowerCase(), plain(s.zones[d.currentZone ?? d.zone]?.name)]
     }))),
     titled('Small craft and prize ships', table(['Craft', 'Type', 'Pilot', 'Hull', 'Status'], flying.map(([, x]) => [plain(x.name), plain(x.type), plain(x.pilot),
-      hasStats(x) ? `${x.hullTrauma} / ${hullLimit(x)}` : '', x.destroyed ? '**Destroyed**' : !hasStats(x) ? 'Captured' : x.launched ? 'Launched' : 'Docked']))),
+      hasStats(x) ? `${x.hullTrauma} / ${hullLimit(x)}` : '', x.destroyed ? '**Destroyed**' : PLACES[placeOf(x)]]))),
   )
 }
 
