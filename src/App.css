@@ -79,7 +79,7 @@ td { border-bottom: 1px solid var(--rule); padding: 0.35rem 0.3rem; } tr.offline
 .tabs button.active { border-color: var(--accent); color: var(--accent); }
 .tabs select { margin-left: 0.5rem; }
 .gm-message { margin: 0.8rem 1.5rem 0; padding: 0.6rem 1rem; border: 1px solid var(--warn); border-radius: 6px; background: #1f1a0c; }
-.error-bar { grid-column: span 12; border-color: var(--bad); color: var(--bad); }
+.error-bar { grid-column: 1 / -1; border-color: var(--bad); color: var(--bad); }
 .row { display: flex; gap: 0.6rem; align-items: center; margin: 0.4rem 0; }
 .row.wrap { flex-wrap: wrap; } .row.tight { gap: 0.3rem; margin: 0; }
 .grow { flex: 1; }
