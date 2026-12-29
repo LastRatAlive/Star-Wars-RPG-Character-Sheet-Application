@@ -16,6 +16,7 @@ import { total } from './rules/drives'
 import { TalentTree } from './TalentTree'
 import { ReadTree, TreeBrowser } from './TreeBrowser'
 import { type DraftRecord, type SpecIndex, useCreation, useGameData } from './useCharacters'
+import { RulesText, SymbolKey } from './Symbols'
 
 type Change = (fn: (d: Draft) => Draft) => void
 interface StepProps { d: Draft; change: Change; rules: Rules; built: Built; index: SpecIndex }
@@ -248,17 +249,17 @@ function SpeciesStep({ d, change, rules }: StepProps) {
       <div className="chars">{CHARS.map((k) => <div key={k} className="char"><b>{s.chars[k]}</b><span>{CHARACTERISTICS[k]}</span></div>)}</div>
       <p>Wounds {s.wounds} + Brawn · strain {s.strain} + Willpower · {s.xp} starting XP</p>
       {Object.keys(s.skills).length > 0 && <p>Free ranks: {names(s.skills)}</p>}
-      {s.talents.map((t) => <p key={t.key} className="talent-line"><b>{t.name}</b> {t.text}</p>)}
+      {s.talents.map((t) => <p key={t.key} className="talent-line"><b>{t.name}</b> <RulesText text={t.text} /></p>)}
       {s.subs.length > 0 && <><h3>Which kind?</h3><Options list={s.subs.map((x) => ({ key: x.key, name: x.name, text: [x.text, names(x.skills), ...x.talents.map((t) => t.name)].filter(Boolean).join(' · ') }))} value={d.sub} onPick={(sub) => change((x) => chooseSub(x, sub))} /></>}
       {speciesChoices(d, s).map((c) => c.options.length === 1
-        ? <p key={c.key} className="talent-line"><b>{c.options[0].name}</b> {c.options[0].text}</p>
+        ? <p key={c.key} className="talent-line"><b>{c.options[0].name}</b> <RulesText text={c.options[0].text} /></p>
         : <div key={c.key}><h3>{c.name}: choose one</h3><Options list={c.options.map((o) => ({ key: o.key, name: o.name, text: [o.text, o.xp && `${o.xp > 0 ? '+' : ''}${o.xp} XP`].filter(Boolean).join(' · ') }))} value={d.options[c.key]} onPick={(o) => change((x) => ({ ...x, options: { ...x.options, [c.key]: o }, training: {} }))} /></div>)}
     </>
   )
 }
 
 const Options = ({ list, value, onPick }: { list: { key: string; name: string; text: string }[]; value: string | undefined; onPick: (key: string) => void }) => (
-  <div className="species-list">{list.map((o) => <button key={o.key} className={o.key === value ? 'chosen' : ''} aria-pressed={o.key === value} onClick={() => onPick(o.key)}><b>{o.name}</b>{o.text && <small>{o.text}</small>}</button>)}</div>
+  <div className="species-list">{list.map((o) => <button key={o.key} className={o.key === value ? 'chosen' : ''} aria-pressed={o.key === value} onClick={() => onPick(o.key)}><b>{o.name}</b>{o.text && <small><RulesText text={o.text} /></small>}</button>)}</div>
 )
 
 function Career({ d, change, rules, built, index }: StepProps) {
@@ -310,6 +311,7 @@ function SpendXp({ d, change, rules, built, index }: StepProps) {
       })}</div>
       <h3>Skills</h3>
       <SkillShop d={d} rules={rules} built={built} data={data} left={left} onStep={(k, by) => change((x) => ({ ...x, ranks: step(x.ranks, k, by) }))} />
+      <SymbolKey />
       {has.map((key) => {
         const spec = data.specs[key]
         const bought = built.sheet.specs.find((s) => s.key === key)?.bought ?? []
@@ -349,7 +351,7 @@ function PowerShop({ d, change, rules, built }: Omit<StepProps, 'index'>) {
         return { look: can ? 'open' : '', can, title: !p.ok ? p.why : can ? `Buy for ${p.cost} XP` : 'Not enough XP' }
       }} /></div> })}
     <label>{mine.length ? 'Look at another power' : 'Look at a power'} <select value={mine.includes(look) ? '' : look} onChange={(e) => setLook(e.target.value)}><option value="">Choose one</option>{others.map(([k, p]) => <option key={k} value={k}>{p.name} ({p.cells[0].cost} XP{p.rating > 1 ? `, Force rating ${p.rating}` : ''})</option>)}</select></label>
-    {price && <><p>{all[look].text}</p>
+    {price && <><p><RulesText text={all[look].text} /></p>
       <button className="primary" disabled={!price.ok || price.cost > left} onClick={() => { buy(look, 0); setLook('') }}>{!price.ok ? price.why : price.cost > left ? `Costs ${price.cost} XP, ${left} left` : `Buy ${all[look].name} for ${price.cost} XP`}</button>
       <PowerTree info={all[look]} /></>}
   </>

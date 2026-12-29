@@ -22,6 +22,7 @@ import { usePatients } from './patients'
 import { usePowers } from './useCharacters'
 import { type Npc, npcRank } from './rules/npc'
 import type { Die, RollResult } from './rules/roller'
+import { RulesText } from './Symbols'
 
 type Run = (p: Promise<unknown>) => void
 interface Part { name: string; text: string; ranks: number }
@@ -93,7 +94,7 @@ function ForceDialog({ who, name, hidden, rating, dark, conflict, skills, dice, 
   const spend = (what: string, costs: number[]) => <span className="row tight">
     {count(what) > 0 && <><b>×{count(what)}</b><button aria-label={`Undo ${what}`} onClick={() => undo(what)}>Undo</button></>}
     {costs.map((c) => <button key={c} disabled={left < c} aria-label={`Spend ${c} on ${what}`} onClick={() => buy(what, c)}>Spend {c}</button>)}</span>
-  const parts = (use: boolean) => source?.parts.map((p) => <div key={p.name} className="force-part"><div className="row wrap"><b>{p.name}{p.ranks > 1 && ` (${p.ranks} bought)`}</b>{use && spend(p.name, pointCosts(p.text))}</div><p className="small">{p.text}</p></div>)
+  const parts = (use: boolean) => source?.parts.map((p) => <div key={p.name} className="force-part"><div className="row wrap"><b>{p.name}{p.ranks > 1 && ` (${p.ranks} bought)`}</b>{use && spend(p.name, pointCosts(p.text))}</div><p className="small"><RulesText text={p.text} /></p></div>)
   return (
     <BottomSheet wide title={`${name} uses the Force`} onClose={onClose} footer={r ? <><span role="status"><b>{left}</b> of {total} Force {total === 1 ? 'point' : 'points'} left</span><button className="primary" onClick={done}>Done</button></>
       : <><DicePool dice={all} /><button className="primary" disabled={rolling || force < 1 || (!!aimed && (!aimed.targets.length || !met))} onClick={go}>{rolling ? 'Rolling…' : aimed && !aimed.targets.length ? 'Pick a target' : 'Roll'}</button></>}>
@@ -166,7 +167,7 @@ export function ForcePanel({ id, name, sheet, data, dice, run }: { id: string; n
       {isGM && id !== SAMPLE && !sheet.morality && <><button onClick={() => run(startMorality(id))}>Use Morality</button><label><input type="checkbox" checked={!!sheet.darkSide} onChange={(e) => run(setDarkSide(id, e.target.checked))} /> Dark side Force user</label></>}</p>
     <Ongoing held={held} free={free} more={lasting(powers, talents, held)} onChange={change} />
     {sources.map((s, i) => <div key={s.name} className="talent-line"><div className="row wrap"><b>{s.name}</b>{use(i)}</div>
-      {i < powers.length && <><p>{s.parts[0].text}</p>{s.parts.length > 1 && <ul>{s.parts.slice(1).map((p) => <li key={p.name}><b>{p.name}{p.ranks > 1 && ` ×${p.ranks}`}</b> {p.text}</li>)}</ul>}</>}</div>)}
+      {i < powers.length && <><p><RulesText text={s.parts[0].text} /></p>{s.parts.length > 1 && <ul>{s.parts.slice(1).map((p) => <li key={p.name}><b>{p.name}{p.ranks > 1 && ` ×${p.ranks}`}</b> <RulesText text={p.text} /></li>)}</ul>}</>}</div>)}
     {open !== null && <ForceDialog who={{ kind: 'character', id }} name={name} rating={free} dark={!!sheet.darkSide} conflict={!!sheet.morality} skills={data.skills} dice={dice} sources={sources} first={open} user={{ will: now.WIL, intellect: now.INT, medicine: sheet.skills.MED ?? 0 }} stance={sheet.stance} onClose={() => setOpen(null)} />}
   </>
 }

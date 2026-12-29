@@ -35,6 +35,7 @@ import { ForcePanel } from './ForceUse'
 import { OwnedSignature, SignatureBrowser } from './Signatures'
 import { TreeBrowser } from './TreeBrowser'
 import { BLANK_WEAPON, WeaponForm } from './WeaponForm'
+import { RulesText, SymbolKey } from './Symbols'
 
 type Tab = 'actions' | 'talents' | 'equipment' | 'background' | 'notes'
 const TABS: Record<Tab, string> = { actions: 'Actions', talents: 'Talents', equipment: 'Equipment', background: 'Background', notes: 'Notes' }
@@ -294,13 +295,13 @@ function Actions({ id, name, species, sheet, data, run }: { id: string; name: st
       <Attacks id={id} name={name} sheet={sheet} data={data} run={run} />
       <TreatFrom id={id} name={name} species={species} sheet={sheet} data={data} />
       {(sheet.abilities ?? []).length > 0 && <h3>Species abilities</h3>}
-      {(sheet.abilities ?? []).map((a) => <p key={a.name} className="talent-line"><b>{a.name}</b> {a.text}</p>)}
+      {(sheet.abilities ?? []).map((a) => <p key={a.name} className="talent-line"><b>{a.name}</b> <RulesText text={a.text} /></p>)}
       {(sheet.signatures ?? []).length > 0 && <h3>Signature abilities</h3>}
-      {(sheet.signatures ?? []).map((s) => { const info = data.signatures?.[s.key]; return info && <div key={s.key} className="talent-line"><p><b>{info.name}</b> {info.short}</p>
-        {s.bought.length > 0 && <ul>{s.bought.map((i) => <li key={i}><b>{info.cells[i].name}</b> {info.cells[i].text}</li>)}</ul>}</div> })}
+      {(sheet.signatures ?? []).map((s) => { const info = data.signatures?.[s.key]; return info && <div key={s.key} className="talent-line"><p><b>{info.name}</b> <RulesText text={info.short} /></p>
+        {s.bought.length > 0 && <ul>{s.bought.map((i) => <li key={i}><b>{info.cells[i].name}</b> <RulesText text={info.cells[i].text} /></li>)}</ul>}</div> })}
       <ForcePanel id={id} name={name} sheet={sheet} data={data} dice={(k) => [...skillDice(sheet, k, data), ...hinder(effectsNow(sheet.effects, enc, name))]} run={run} />
       {active.length > 0 && <h3>Active talents</h3>}
-      {active.map(({ cell, ranks }) => <p key={cell.key} className="talent-line"><b>{cell.name}{ranks > 1 && ` ${ranks}`}</b> <em className="muted">{cell.type}</em> {cell.text}</p>)}
+      {active.map(({ cell, ranks }) => <p key={cell.key} className="talent-line"><b>{cell.name}{ranks > 1 && ` ${ranks}`}</b> <em className="muted">{cell.type}</em> <RulesText text={cell.text} /></p>)}
       <Injuries who={name} list={sheet.crits} durable={talentRanks(sheet, data.specs).find((t) => t.cell.name === 'Durable')?.ranks} run={run} onChange={(fn, strain) => act.changeInjuries(id, fn, strain)} />
     </>
   )
@@ -329,6 +330,7 @@ function Talents({ id, sheet, data, index, locked, run }: { locked: boolean; id:
   return (
     <>
       <p className="muted">{phone ? 'Tap' : 'Click'} a lit talent to ask the GM for it. Green is bought, blue is available, dashed is waiting for approval.{phone && ' Swipe a tree sideways to see all of it.'}</p>
+      <SymbolKey />
       {sheet.specs.map(({ key, bought }) => {
         const spec = data.specs[key]
         return (

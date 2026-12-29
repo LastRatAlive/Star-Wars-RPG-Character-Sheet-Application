@@ -3,6 +3,7 @@ import { BottomSheet } from './BottomSheet'
 import type { GameData, Request, Sheet } from './rules/character'
 import { forceRating, lines, type PowerInfo, powerPrice } from './rules/forcePower'
 import type { CellState } from './TalentTree'
+import { RulesText } from './Symbols'
 
 type Ask = (r: Omit<Extract<Request, { kind: 'power' }>, 'id'>) => void
 
@@ -17,7 +18,7 @@ export function PowerTree({ info, cell, onPick }: { info: PowerInfo; cell?: (i: 
         // The gaps between columns are 18px, so a line's place shifts with how far along it is.
         const inside = <>
           {down.map((at) => <i key={at} className="to-below" style={{ left: `calc(${at * 100}% + ${at * 18 - 9}px)` }} />)}
-          <span className="node-head"><b>{c.name}</b><span>{c.cost}</span></span><span className="node-text">{c.text}</span>
+          <span className="node-head"><b>{c.name}</b><span>{c.cost}</span></span><span className="node-text"><RulesText text={c.text} /></span>
         </>
         return state && i > 0 ? <button key={i} style={style} className={`node ${look}`} disabled={!state.can} title={state.title} onClick={() => onPick?.(i)}>{inside}</button>
           : <div key={i} style={style} className={`node read ${look}`}>{inside}</div>
@@ -59,7 +60,7 @@ export function ForcePowers({ sheet, after, data, locked, onAsk }: { sheet: Shee
     </>}
     {info && <BottomSheet wide title={info.name} onClose={() => setOpen('')} footer={<><span className="muted">{state(open)}</span>
       {price?.ok && !waiting(open, 0) && <button className="primary" disabled={!!stop} onClick={() => onAsk({ kind: 'power', power: open, cell: 0 })}>{stop || 'Ask the GM for it'}</button>}</>}>
-      <p>{info.text}</p>
+      <p><RulesText text={info.text} /></p>
       <p className="muted">Needs Force rating {Math.max(1, info.rating)}. From {info.books.join(', ')}.</p>
       <PowerTree info={info} />
     </BottomSheet>}

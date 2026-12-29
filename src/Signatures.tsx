@@ -3,13 +3,14 @@ import { BottomSheet } from './BottomSheet'
 import type { GameData, Request, Sheet } from './rules/character'
 import { careerSignatures, careerTrees, type SignatureInfo, signaturePrice, upgradePrice } from './rules/signature'
 import { type CellState, TalentTree } from './TalentTree'
+import { RulesText } from './Symbols'
 
 type Ask = (r: Omit<Extract<Request, { kind: 'signature' }>, 'id'> | Omit<Extract<Request, { kind: 'upgrade' }>, 'id'>) => void
 
 // The ability itself across the top, with its eight upgrades hanging from it.
 function SignatureTree({ info, owned, cell, onPick }: { info: SignatureInfo; owned?: boolean; cell?: (i: number) => CellState; onPick?: (i: number) => void }) {
   return <TalentTree cells={info.cells} cell={cell} onPick={onPick} top={{ joins: info.base, node: (
-    <div className={`node read signature ${owned ? 'bought' : ''}`}><span className="node-head"><b>{info.name}</b><span>{info.cost}</span></span><span className="node-text">{info.short}</span></div>
+    <div className={`node read signature ${owned ? 'bought' : ''}`}><span className="node-head"><b>{info.name}</b><span>{info.cost}</span></span><span className="node-text"><RulesText text={info.short} /></span></div>
   ) }} />
 }
 
@@ -51,7 +52,7 @@ export function SignatureBrowser({ sheet, after, data, locked, onAsk }: { sheet:
     {info && <BottomSheet wide title={info.name} onClose={() => setOpen('')} footer={<><span className="muted">{state(open)}</span>
       {prices.some((p) => p.price.ok) && (stop ? <button className="primary" disabled>{stop}</button>
         : <span className="row wrap">{prices.filter((p) => p.price.ok).map((p) => <button key={p.spec} className="primary" onClick={() => onAsk({ kind: 'signature', ability: open, spec: p.spec })}>Ask to attach to {p.name}</button>)}</span>)}</>}>
-      <p>{info.text}</p>
+      <p><RulesText text={info.text} /></p>
       {!settled && <p className="muted">Needs the {places(info.needs)} talents in the bottom row of one of your {data.careers[sheet.career].name} trees.{trees.length === 0 && " You don't have one yet."}</p>}
       {prices.map((p) => !p.price.ok && <p key={p.spec} className="warn-text">{p.price.why}.</p>)}
       <SignatureTree info={info} />

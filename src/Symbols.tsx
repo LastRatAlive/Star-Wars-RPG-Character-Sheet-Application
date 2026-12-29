@@ -1,14 +1,16 @@
 import { Fragment, useEffect, useState } from 'react'
 import { canSpend, type Hint, hintsFor, netSymbols, type Setting } from './rules/hints'
 import { describe, type Die, type RollResult, usesDice } from './rules/roller'
+import { DICE, pieces, RESULTS, wordFor } from './rules/symbolText'
 import { loadSymbols } from './useCharacters'
 
 // The dice symbols and the spending hints both come from the campaign's data. Without them,
 // rolls read in words.
 export interface SymbolData { paths: Record<string, string>; hints: Hint[] }
+let ready: SymbolData | null = null // so text drawn later doesn't start out as words
 function useSymbols() {
-  const [data, setData] = useState<SymbolData | null>(null)
-  useEffect(() => { let live = true; loadSymbols().then((d) => live && setData(d), () => {}); return () => { live = false } }, [])
+  const [data, setData] = useState(ready)
+  useEffect(() => { let live = true; loadSymbols().then((d) => { ready = d; if (live) setData(d) }, () => {}); return () => { live = false } }, [])
   return data
 }
 const Glyph = ({ d }: { d: string }) => <svg className="sym" viewBox="0 0 110 115" aria-hidden="true"><path d={d} fillRule="evenodd" /></svg>
@@ -41,5 +43,27 @@ export function Hints({ r, where, noCrit }: { r: RollResult; where: Setting[]; n
     {groups.map((g) => <div key={g.on} className={g.on === 'T' || g.on === 'D' ? 'against' : ''}>
       {(g.on === 'T' || g.on === 'D') && <small className="muted">{WORD[g.on][0].toUpperCase() + WORD[g.on].slice(1)} works against whoever rolled. The other side picks.</small>}
       <ul>{g.hints.map((h) => <li key={h.text}><span className="cost" aria-label={h.cost ? `${h.cost} ${WORD[g.on]}` : `${WORD[g.on]}, cost varies`}>{data.paths[g.on] && Array.from({ length: h.cost || 1 }, (_, i) => <Glyph key={i} d={data.paths[g.on]} />)}{!h.cost && '×'}</span><span>{h.text}</span></li>)}</ul></div>)}
+  </details>
+}
+
+const Mark = ({ word, syms, paths }: { word: string; syms: string; paths: Record<string, string> }) => (
+  <span className={`mark ${/[LN]/.test(syms) ? 'force' : ''}`} role="img" aria-label={word} title={word}>{[...syms].map((c) => <Glyph key={c} d={paths[c]} />)}</span>
+)
+const TextDie = ({ word, die }: { word: string; die: Die }) => <i className={`text-die die-${die}`} role="img" aria-label={word} title={word} />
+
+// Rules text with its bracketed dice and results drawn as symbols. Pointing at one names it.
+export function RulesText({ text }: { text: string | undefined }) {
+  const data = useSymbols()
+  return <>{pieces(text ?? '').map((p, i) => 'text' in p ? <Fragment key={i}>{p.text}</Fragment>
+    : 'die' in p ? <TextDie key={i} {...p} />
+      : data && [...p.syms].every((c) => data.paths[c]) ? <Mark key={i} {...p} paths={data.paths} /> : <Fragment key={i}>[{p.word}]</Fragment>)}</>
+}
+
+// Phones can't point at a symbol, so this lists them all.
+export function SymbolKey() {
+  const data = useSymbols()
+  return <details className="symbol-key"><summary>What the symbols mean</summary>
+    <div>{Object.keys(RESULTS).map((k) => data?.paths && <span key={k}><RulesText text={`[${k}]`} /> {wordFor(k)}</span>)}</div>
+    <div>{Object.keys(DICE).map((k) => <span key={k}><RulesText text={`[${k}]`} /> {wordFor(k)}</span>)}</div>
   </details>
 }

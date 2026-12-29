@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { TalentCell } from './rules/character'
+import { RulesText } from './Symbols'
 
 export interface CellState { look: 'bought' | 'waiting' | 'open' | ''; can: boolean; title: string }
 
@@ -20,7 +21,7 @@ export function TalentTree({ cells, cell, onPick, top }: {
         const inside = <>
           {up}
           <span className="node-head"><b>{c.name}</b><span>{c.cost}</span></span>
-          <em className="muted">{c.type}{c.ranked && ' · ranked'}</em><span className="node-text">{c.text}</span>
+          <em className="muted">{c.type}{c.ranked && ' · ranked'}</em><span className="node-text"><RulesText text={c.text} /></span>
         </>
         if (!cell) return <div key={i} className={`node read ${lines}`}>{inside}</div>
         const { look, can, title } = cell(i)

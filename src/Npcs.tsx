@@ -22,6 +22,7 @@ import { BLANK_WEAPON, WeaponForm } from './WeaponForm'
 import { useCollection } from './data'
 import { at } from './campaign'
 import type { CrewMember, Member } from './model'
+import { RulesText } from './Symbols'
 
 const KINDS: Record<NpcKind, string> = { minion: 'Minions', rival: 'Rival', nemesis: 'Nemesis' }
 const newId = () => Math.random().toString(36).slice(2, 12)
@@ -237,8 +238,8 @@ export function Statblock({ id, n, skills, rollIt, run, gm, brief }: {
       <Treat who={{ kind: 'npc', id }} name={name} droid={npcIsDroid(n)} dice={(k) => [...npcDice(n, k, skills), ...off]} kit="basic" steady={ranksIn(n.talents, TALENTS.steady) > 0} hidden={secret} care={n.care} />
       <NpcForce id={id} npc={n} name={name} skills={skills} dice={(k) => [...npcDice(n, k, skills), ...off]} hidden={secret} />
       {brief && <details open={(n.crits ?? []).some((c) => !c.healed)}><summary>Wounds and injuries by hand</summary>{health}</details>}
-      {n.talents.length > 0 && <><h3>Talents and abilities</h3><ul className="plain">{n.talents.map((t, i) => <li key={i}><b>{t.name}</b>{t.text && `: ${t.text}`}</li>)}</ul></>}
-      {!brief && n.gear && <><h3>Gear</h3><p>{n.gear}</p></>}
+      {n.talents.length > 0 && <><h3>Talents and abilities</h3><ul className="plain">{n.talents.map((t, i) => <li key={i}><b>{t.name}</b>{t.text && <>: <RulesText text={t.text} /></>}</li>)}</ul></>}
+      {!brief && n.gear && <><h3>Gear</h3><p><RulesText text={n.gear} /></p></>}
       {gm?.notes && <><h3>GM notes</h3><p className="pre">{gm.notes}</p></>}
     </section>
   )

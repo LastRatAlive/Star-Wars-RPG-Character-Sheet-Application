@@ -7,6 +7,7 @@ import { CHARACTERISTICS } from './rules/character'
 import { DicePool, useAnnounce } from './Rolls'
 import type { Die } from './rules/roller'
 import { loadCrits } from './useCharacters'
+import { RulesText } from './Symbols'
 
 type Run = (p: Promise<unknown>) => void
 
@@ -58,7 +59,7 @@ export function Injuries({ who, list, durable = 0, secret = false, run, onChange
       {list.map((c, i) => (
         <div key={i} className={`injury ${c.healed ? 'muted' : ''}`}>
           <div><b>{c.name}</b>{c.char && <em className="bad-text"> {CHARACTERISTICS[c.char]} −1</em>}{c.healed && <em> healed, but permanent</em>}
-            {c.effect && <p>{c.effect}</p>}
+            {c.effect && <p><RulesText text={c.effect} /></p>}
             {!c.healed && !!c.severity && <small>{difficulty(c.severity)} Medicine check to heal</small>}</div>
           <button onClick={() => run(act.healOne(onChange, i, c))}>{c.healed ? 'Remove' : 'Healed'}</button>
         </div>
@@ -77,7 +78,7 @@ export function Injuries({ who, list, durable = 0, secret = false, run, onChange
 
 export function CritLine({ c, ship }: { c: Crit; ship?: Ship }) {
   const where = c.shields ? `${c.arc} arc` : ship?.zones[c.zone]?.name ?? c.zone
-  return <><b>{c.name}</b> <span className="muted">({where})</span> {c.effect}
+  return <><b>{c.name}</b> <span className="muted">({where})</span> <RulesText text={c.effect} />
     {c.broke && ship && <em className="bad-text"> {ship.zones[c.broke.zone].systems[c.broke.id]?.name} offline.</em>}
     {' '}<span className="muted">{c.severity ? <>Repair: {difficulty(c.severity)} Mechanics</> : `Repair: ${c.repair}`}</span></>
 }
@@ -120,7 +121,7 @@ export function ShipCrits({ ship, craft, run, who }: { ship: Ship; craft: Record
       </div>
       {tables && <CritRoller rows={tables.hits} label="Roll a critical hit" already={target === ENEMY ? 0 : (hit ? hit.crits ?? [] : ship.crits).length}
         hint={`${target === ENEMY ? "Add 10 for each critical hit the enemy ship already has. " : ''}Add 10 for each extra time the attacker triggers the critical. Vicious doesn't count against ships.`} onResult={suffer} />}
-      {target === ENEMY && enemy && <p className="note"><b>{enemy.row.name}</b> {enemy.how && `(${enemy.how}) `}{enemy.row.text}</p>}
+      {target === ENEMY && enemy && <p className="note"><b>{enemy.row.name}</b> {enemy.how && `(${enemy.how}) `}<RulesText text={enemy.row.text} /></p>}
       {!target && <div className="row"><input placeholder="Or type one in" aria-label="Type a critical hit in" value={typed} onChange={(e) => setTyped(e.target.value)} />
         <button disabled={!typed.trim()} onClick={() => run(act.addCrit(who, { name: typed.trim(), zone, effect: '', repair: 'Ask the GM' }).then(() => setTyped('')))}>Add</button></div>}
     </section>

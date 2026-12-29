@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useState } from 'react'
 import { BottomSheet } from './BottomSheet'
 import type { GameData, SpecInfo } from './rules/character'
 import { careersWith, findSpecs, OWN, UNIVERSAL } from './rules/trees'
+import { SymbolKey } from './Symbols'
 import { TalentTree } from './TalentTree'
 import { loadSpec, type SpecIndex } from './useCharacters'
 
@@ -48,6 +49,7 @@ function Tree({ id, data }: { id: string; data: GameData }) {
 export function ReadTree({ spec, data }: { spec: SpecInfo; data: GameData }) {
   return <>
     {spec.skills.length > 0 && <p>Career skills it adds: {spec.skills.map((k) => data.skills[k]?.name ?? k).sort().join(', ')}</p>}
+    <SymbolKey />
     <TalentTree cells={spec.cells} />
   </>
 }
