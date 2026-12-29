@@ -1,6 +1,6 @@
 import type { Craft } from '../model'
 import { currentSlot, type Encounter, slots } from './encounter'
-import { type Die, summary, tally } from './roller'
+import { isScore, type Die, summary, tally } from './roller'
 import type { ShipRound } from './shipRound'
 import { craftState, flyingIn, wingOf } from './wings'
 
@@ -55,7 +55,7 @@ export function tableView(title: string, enc: Encounter | null, rolls: SharedRol
       const result = tally(r.faces), check = r.faces.some((f) => f.die !== 'w')
       return {
         id: r.id, title: r.who === r.player ? r.what : `${r.who}: ${r.what}`, faces: r.faces.map((f) => f.die).join(''),
-        line: r.faces.length ? summary(result, r.damage) : '', good: check ? result.succeeded : null,
+        line: r.faces.length ? summary(result, r.damage, r.what) : '', good: check && !isScore(r.what) ? result.succeeded : null,
       }
     }),
   }

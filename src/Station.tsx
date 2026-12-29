@@ -10,7 +10,7 @@ import { crewSetback, teamStatus, teamStrength } from './rules/crew'
 import { commandDice } from './rules/dice'
 import type { Die } from './rules/roller'
 import { RedAlertSwitch } from './RedAlert'
-import { DicePool, useRoll } from './Rolls'
+import { DicePool, useAsk } from './Rolls'
 import { teamSound } from './rules/sounds'
 import { canSpend, POWER_ACTIONS, tokensSpent } from './rules/power'
 import { weaponReady } from './rules/combat'
@@ -91,7 +91,7 @@ export function Station({ station, ship, departments, crew, canAct, isGM, email,
 function TeamRow({ t, officer, helps, skills, rapport = { boost: 0, setback: 0 }, showActed, quiet, onActed, onRapport }: {
   quiet: boolean; t: Team; officer: Officer; helps: (skill: string) => Die[]; skills: Record<string, SkillInfo>; rapport?: Rapport; showActed: boolean; onActed?: () => void; onRapport?: (r: Rapport) => void
 }) {
-  const rollIt = useRoll()
+  const ask = useAsk()
   const skill = t.d.commandSkill ?? Object.keys(skills).find((k) => skills[k].name === t.d.skill) ?? ''
   const command = officer && [...commandDice(t.d.rank, officer.sheet.skills[skill] ?? 0, t.setback, rapport), ...helps(skill)]
   const alone = commandDice(t.d.rank, 0, t.setback)
@@ -114,9 +114,9 @@ function TeamRow({ t, officer, helps, skills, rapport = { boost: 0, setback: 0 }
       <div className="team-line team-actions">
         {officer && command && !quiet && <>
           <DicePool dice={command} />
-          <button className="primary" disabled={down} title={`Team rank ${t.d.rank}, ${officer.name}'s ${skills[skill]?.name ?? t.d.skill} ${officer.sheet.skills[skill] ?? 0}`} onClick={() => rollIt(officer.name, `commands ${t.d.name}`, command, undefined, sound)}>Command ({skills[skill]?.name ?? t.d.skill})</button>
+          <button className="primary" disabled={down} title={`Team rank ${t.d.rank}, ${officer.name}'s ${skills[skill]?.name ?? t.d.skill} ${officer.sheet.skills[skill] ?? 0}`} onClick={() => ask({ who: officer.name, what: `commands ${t.d.name}`, dice: command, sound })}>Command ({skills[skill]?.name ?? t.d.skill})</button>
         </>}
-        {!quiet && <button disabled={down} title={`${alone.join('')}: the team without an officer`} onClick={() => rollIt(t.d.name, t.d.skill, alone, undefined, sound)}>Team alone</button>}
+        {!quiet && <button disabled={down} title={`${alone.join('')}: the team without an officer`} onClick={() => ask({ who: t.d.name, what: t.d.skill, dice: alone, sound })}>Team alone</button>}
         {onActed && <button onClick={onActed}>{t.d.acted ? 'Undo acted' : 'Mark acted'}</button>}
         {onRapport && (['boost', 'setback'] as const).map((k) => (
           <span key={k} className="stepper">Rapport {k}
@@ -129,7 +129,7 @@ function TeamRow({ t, officer, helps, skills, rapport = { boost: 0, setback: 0 }
 }
 
 function SpecialActions({ info, officer, helps, skills }: { info: StationInfo; officer: Officer; helps: (skill: string) => Die[]; skills: Record<string, SkillInfo> }) {
-  const rollIt = useRoll()
+  const ask = useAsk()
   return (
     <section className="panel">
       <h2>Special actions</h2>
@@ -140,7 +140,7 @@ function SpecialActions({ info, officer, helps, skills }: { info: StationInfo; o
           <div key={a.name} className="team">
             <div className="team-head"><b>{a.name}</b><span className="muted">{s?.name ?? a.skill}</span></div>
             <p className="action-effect">{a.effect}</p>
-            {officer && <div className="team-line team-actions"><DicePool dice={dice} /><button className="primary" onClick={() => rollIt(officer.name, a.name, dice)}>Roll</button></div>}
+            {officer && <div className="team-line team-actions"><DicePool dice={dice} /><button className="primary" onClick={() => ask({ who: officer.name, what: a.name, dice })}>Roll</button></div>}
           </div>
         )
       })}

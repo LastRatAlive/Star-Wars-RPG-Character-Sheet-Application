@@ -77,13 +77,32 @@ export function describe(r: RollResult) {
   return parts.join(', ') || 'nothing'
 }
 
+// Dice someone added to a pool by hand, or took out of it (below zero). Talent marks stay put.
+export type Change = Partial<Record<RealDie, number>>
+export function adjust(pool: Die[], change: Change): Die[] {
+  const out = [...pool]
+  for (const [d, n] of Object.entries(change) as [RealDie, number][]) {
+    for (let i = 0; i < n; i++) out.push(d)
+    for (let i = 0; i < -n; i++) { const at = out.lastIndexOf(d); if (at >= 0) out.splice(at, 1) }
+  }
+  return out
+}
+
+// Initiative and catching your breath are scores, not something you pass or fail.
+export const isScore = (what: string) => /^(Initiative|Catches their breath)\b/.test(what)
+export function scoreText(r: RollResult) {
+  const s = Math.max(0, r.success), a = r.advantage
+  return [`${s} success${s === 1 ? '' : 'es'}`, a < 0 ? `${-a} threat` : `${a} advantage`, r.triumph && `${r.triumph} triumph`, r.despair && `${r.despair} despair`].filter(Boolean).join(', ')
+}
+
 // Whether a roll used any of these dice.
 export const usesDice = (faces: { die: Die }[], dice: string) => faces.some((f) => dice.includes(f.die))
 
 // One line for the roll feed. Damage is the weapon's, plus one for each net success, on a hit.
 // A roll of only Force dice has no success or failure.
-export function summary(r: RollResult, damage: number | null) {
+export function summary(r: RollResult, damage: number | null, what = '') {
   if (r.faces.length === 0) return '' // a table result: its title says it all
+  if (isScore(what)) return scoreText(r)
   if (!usesDice(r.faces, 'gyprbs')) return describe(r)
   return `${r.succeeded ? 'Success' : 'Failure'}: ${describe(r)}${r.succeeded && damage !== null ? ` · ${damage + r.success} damage` : ''}`
 }

@@ -58,7 +58,6 @@ function Acting({ enc, isGM, who, email, npcs, bios, focus, onShow, onFull, run 
 }) {
   const sheets = useSheets(isGM, email)
   const { skills } = useSkills()
-  const rollIt = useRoll()
   const top = useRef<HTMLDivElement>(null)
   const now = currentSlot(enc)
   const has = (p: Person | null) => (p && (p.kind === 'npc' ? npcs[p.id] : sheets?.[p.id] && bios[p.id]) ? p : null)
@@ -78,7 +77,7 @@ function Acting({ enc, isGM, who, email, npcs, bios, focus, onShow, onFull, run 
     <div ref={top} className={`acting ${!isGM && now?.side === 'pc' && acting ? 'mine' : ''}`}>
       {mine.length > 1 && <div className="row wrap subtabs">{mine.map((x) => <button key={x.kind + x.id} className={same(x, p) ? 'active' : ''} onClick={() => onShow(x)}>{nameOf(x)}</button>)}</div>}
       {isGM && picked && !same(picked, acting) && now && <p className="muted small">Looking at {nameOf(picked)}. The next turn brings back whoever is acting.</p>}
-      {p?.kind === 'npc' ? <Statblock key={p.id} id={p.id} n={npcs[p.id]} skills={skills} rollIt={rollIt} run={run} brief={{ isGM, onFull: () => onFull(p) }} />
+      {p?.kind === 'npc' ? <Statblock key={p.id} id={p.id} n={npcs[p.id]} skills={skills} run={run} brief={{ isGM, onFull: () => onFull(p) }} />
         : p ? <CharacterTurn key={p.id} id={p.id} name={bios[p.id].name} species={bios[p.id].species} sheet={sheets[p.id]} run={run} onFull={() => onFull(p)} />
         : isGM && <section className="panel">
             {!now ? <p className="muted">{slots(enc).length ? 'Everyone has gone. Start the next round when you are ready.' : 'Roll initiative to begin. Whoever is up first opens here.'}</p>

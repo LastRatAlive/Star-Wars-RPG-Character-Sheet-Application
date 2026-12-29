@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as act from './actions'
-import { DicePool, type RollIt, useRoll } from './Rolls'
+import { DicePool, useAsk } from './Rolls'
 import type { Die } from './rules/roller'
 import { Turn, useEncounter } from './Encounter'
 import { isClose, pairDice } from './rules/encounter'
@@ -37,7 +37,6 @@ type Editing = { id: string; npc: Npc; notes: string; isNew: boolean; build?: Np
 // `start` opens a crew member's statblock, or begins one, when the GM arrives from the roster.
 export function Npcs({ first, npcs, members, start, onStarted }: { first?: string | null; npcs: Record<string, Npc>; members: Record<string, Member>; start: CrewMember | null; onStarted: () => void }) {
   const { skills, error: skillError } = useSkills()
-  const rollIt = useRoll()
   const notes = useCollection<{ text: string }>(at('gm/npcNotes/list'))
   const builds = useCollection<NpcBuild>(at('gm/npcBuilds/list'))
   const [building, setBuilding] = useState<string | null>(null)
@@ -120,7 +119,7 @@ export function Npcs({ first, npcs, members, start, onStarted }: { first?: strin
                   run(act.saveNpc(editing.id, live ? { ...n, taken: live.taken, strainTaken: live.strainTaken, crits: live.crits ?? [], player: live.player } : n, text).then(() => (editing.build ? act.copyNpcBuild(editing.id, editing.build) : undefined)).then(() => { setOpen(editing.id); setEditing(null) }))
                 }} />
             : shown && open ? <>
-                <Statblock key={open} id={open} n={shown} skills={skills} rollIt={rollIt} run={run}
+                <Statblock key={open} id={open} n={shown} skills={skills} run={run}
                   gm={{ players, notes: notes[open]?.text ?? '',
                   onEdit: () => setEditing({ id: open, npc: structuredClone(shown), notes: notes[open]?.text ?? '', isNew: false }),
                   onCopy: () => setEditing({ id: newId(), npc: { ...structuredClone(shown), name: `${shown.name} (copy)`, crewId: '', taken: 0, strainTaken: 0, shared: false, player: '', temp: false }, notes: notes[open]?.text ?? '', isNew: true, build: builds?.[open] }),
@@ -164,7 +163,6 @@ function Picker({ over, onPick, onCancel }: { over: Partial<Npc>; onPick: (n: Np
 // What a player sees: the NPCs lent to them, ready to roll and take damage.
 export function Squad({ npcs }: { npcs: Record<string, Npc> }) {
   const { skills, error: skillError } = useSkills()
-  const rollIt = useRoll()
   const [error, setError] = useState('')
   const run = (p: Promise<unknown>) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }
   if (skillError) return <p className="loading">Couldn't load the skill list: {skillError}</p>
@@ -172,7 +170,7 @@ export function Squad({ npcs }: { npcs: Record<string, Npc> }) {
   return (
     <div className="sheet npcs squad">
       {error && <div className="panel error-bar">{error}</div>}
-      {Object.entries(npcs).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, n]) => <Statblock key={id} id={id} n={n} skills={skills} rollIt={rollIt} run={run} />)}
+      {Object.entries(npcs).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, n]) => <Statblock key={id} id={id} n={n} skills={skills} run={run} />)}
     </div>
   )
 }
@@ -195,9 +193,10 @@ function Lend({ id, n, players, run }: { id: string; n: Npc; players: [string, M
 }
 
 // `brief` is the version for a fight: health, weapons and skills, with the rest folded away.
-export function Statblock({ id, n, skills, rollIt, run, gm, brief }: {
-  id: string; n: Npc; skills: Record<string, SkillInfo>; rollIt: RollIt; run: (p: Promise<unknown>) => void; gm?: GmTools; brief?: { isGM: boolean; onFull: () => void }
+export function Statblock({ id, n, skills, run, gm, brief }: {
+  id: string; n: Npc; skills: Record<string, SkillInfo>; run: (p: Promise<unknown>) => void; gm?: GmTools; brief?: { isGM: boolean; onFull: () => void }
 }) {
+  const ask = useAsk()
   const [hit, setHit] = useState(5)
   const [sure, setSure] = useState(false)
   const top = useRef<HTMLElement>(null)
@@ -214,7 +213,7 @@ export function Statblock({ id, n, skills, rollIt, run, gm, brief }: {
   const base = { melee: n.meleeDefense, ranged: n.rangedDefense }, defense = defenseNow(base, n.stance, enc, n.name, id)
   const on = effectsNow(n.effects, enc, n.name, id), off = hinder(on)
   const guard = (...used: string[]): Die[] => [...(guardedNow(n.stance, enc, n.name, id) ? ['s' as const] : []), ...hinder(on, used.some(isClose))]
-  const rollFor = (what: string, dice: Die[]) => rollIt(name, what, dice, undefined, undefined, secret)
+  const askFor = (k: string) => ask({ who: name, what: skills[k].name, dice: [...npcDice(n, k, skills), ...off], hidden: secret })
   const now = charsNow(n.chars, n.crits)
   const damage = (w: Weapon) => (w.damage === null ? undefined : w.damage + (w.addBrawn ? now.BR : 0))
   const known = Object.keys(n.skills).filter((k) => skills[k]).sort((a, b) => skills[a].name.localeCompare(skills[b].name))
@@ -259,9 +258,9 @@ export function Statblock({ id, n, skills, rollIt, run, gm, brief }: {
       <h3>Skills</h3>
       {known.length === 0 && <p className="muted">None listed.</p>}
       <div className="npc-skills">{known.map((k) => (
-        <div key={k} className="skill"><button className="skill-roll" title={`Roll ${skills[k].name}`} onClick={() => rollFor(skills[k].name, [...npcDice(n, k, skills), ...off])}>{skills[k].name}</button><span className="rank">{npcRank(n, k)}</span><DicePool dice={npcDice(n, k, skills)} /></div>
+        <div key={k} className="skill"><button className="skill-roll" title={`Roll ${skills[k].name}`} onClick={() => askFor(k)}>{skills[k].name}</button><span className="rank">{npcRank(n, k)}</span><DicePool dice={npcDice(n, k, skills)} /></div>
       ))}</div>
-      <label className="row">Any other skill <select value="" onChange={(e) => e.target.value && rollFor(skills[e.target.value].name, [...npcDice(n, e.target.value, skills), ...off])}>
+      <label className="row">Any other skill <select value="" onChange={(e) => e.target.value && askFor(e.target.value)}>
         <option value="">Choose one to roll</option>{Object.entries(skills).filter(([k]) => !(k in n.skills)).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}</select></label>
       <Treat who={{ kind: 'npc', id }} name={name} droid={npcIsDroid(n)} dice={(k) => [...npcDice(n, k, skills), ...off]} kit="basic" steady={ranksIn(n.talents, TALENTS.steady) > 0} hidden={secret} care={n.care} />
       <NpcForce id={id} npc={n} name={name} skills={skills} dice={(k) => [...npcDice(n, k, skills), ...off]} hidden={secret} />

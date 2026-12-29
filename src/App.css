@@ -284,7 +284,7 @@ html:has(.sheet-up[open]) { overflow: hidden; }
 .name-link { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 0.2em; cursor: pointer; }
 .name-link:hover { color: var(--accent); }
 .app.phone .name-link { padding: 0.7rem 0; margin: -0.7rem 0; }
-.app:not(.phone) .sheet-up { inset: 0; margin: auto; width: 28rem; height: fit-content; border: 1px solid var(--line); border-radius: 10px; }
+html:not(:has(.on-phone)) .sheet-up { inset: 0; margin: auto; width: 28rem; height: fit-content; border: 1px solid var(--line); border-radius: 10px; }
 
 .notes-page { display: grid; grid-template-columns: minmax(16rem, 22rem) 1fr; gap: 1rem; align-items: start; }
 .notes-page .error-bar { grid-column: 1 / -1; }
@@ -297,7 +297,7 @@ html:has(.sheet-up[open]) { overflow: hidden; }
 .app.phone .note-row { min-height: 2.9rem; align-items: center; } .app.phone .note-open textarea { min-height: 45dvh; font-size: 1rem; } .app.phone .note-title { font-size: 1rem; min-height: 2.75rem; }
 .about-note { margin-top: 0.6rem; } .about-note textarea { width: 100%; }
 .app > .notes-page { padding: 1rem; } .app.phone > .notes-page { padding: 0.7rem; } .notes-page h2 { align-items: center; }
-.node.read { color: var(--text); border: 1px solid var(--line); border-radius: 4px; } .app:not(.phone) .sheet-up.wide { width: min(60rem, 94vw); }
+.node.read { color: var(--text); border: 1px solid var(--line); border-radius: 4px; } html:not(:has(.on-phone)) .sheet-up.wide { width: min(60rem, 94vw); }
 .node.signature { grid-column: 1 / -1; } .node.read.bought { border-color: var(--ok); } .to-below { position: absolute; top: 100%; height: 19px; width: 2px; background: var(--muted); } .to-top { position: absolute; bottom: 100%; left: 50%; height: 19px; width: 2px; background: var(--muted); }
 .app.phone .signature > span { position: sticky; left: 0.6rem; width: calc(100vw - 5.5rem); }
 

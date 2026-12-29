@@ -13,7 +13,7 @@ import { Hangar } from './Hangar'
 import { Opposing } from './Opposing'
 import type { ShipRound } from './rules/shipRound'
 import { Fold } from './Fold'
-import { useRoll } from './Rolls'
+import { useAsk } from './Rolls'
 import { teamSound } from './rules/sounds'
 import { usePhone } from './usePhone'
 import { Portrait } from './Portrait'
@@ -52,7 +52,7 @@ export function BridgeBoard({ ship, departments, crew, craft, round, isGM, who }
 
   const stations = (Object.keys(STATION_LABEL) as StationId[]).filter((st) => teams.some((t) => t.d.station === st))
   const phone = usePhone()
-  const rollIt = useRoll()
+  const ask = useAsk()
   const picture = useDoc<{ art: string }>(at('ship/art'))
   const hullMax = hullLimit(ship), strainMax = strainLimit(ship)
   const hullLeft = hullMax - ship.hullTrauma
@@ -160,7 +160,7 @@ export function BridgeBoard({ ship, departments, crew, craft, round, isGM, who }
                     <span>{t.active} / {t.max} crew</span>
                     <span className={`status s-${t.status.replace(/ /g, '-').toLowerCase()}`}>{t.status}</span>
                     <span>{t.d.skill} {t.d.rank}{t.setback > 0 && `, ${t.setback} setback`}</span>
-                    {!round && <button className="copy" disabled={t.active === 0} title="Rolls for the team without an officer" onClick={() => rollIt(t.d.name, t.d.skill, t.dice, undefined, teamSound(t.d.commandSkill ?? (t.d.skill === 'Gunnery' ? 'GUNN' : '')))}>Roll</button>}
+                    {!round && <button className="copy" disabled={t.active === 0} title="Rolls for the team without an officer" onClick={() => ask({ who: t.d.name, what: t.d.skill, dice: t.dice, sound: teamSound(t.d.commandSkill ?? (t.d.skill === 'Gunnery' ? 'GUNN' : '')) })}>Roll</button>}
                   </div>
                 </div>
               ))}
