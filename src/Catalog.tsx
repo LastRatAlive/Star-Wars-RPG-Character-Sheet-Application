@@ -31,8 +31,8 @@ function Catalog<T extends CatalogWeapon | CatalogGear>({ part, noun, groups, gr
   useEffect(() => { loadCatalog<T>(part).then(setList).catch((e) => setError(e.message)) }, [part])
   const armory = useArmory()
   const issued = armory?.[part] ?? []
-  // Players start with what they can take for free. The GM starts with everything.
-  const shown = group ?? (!isGM && issued.length ? ARMORY : '')
+  // Characters start with what's in the armory. NPCs don't draw from it, so theirs starts with everything.
+  const shown = group ?? (onBuy && issued.length ? ARMORY : '')
   const inGroup = (x: T) => !shown || (shown === ARMORY ? issued.includes(x.name) : groupOf(x) === shown)
   const ready = list && armory
   const found = search(ready ? list : [], q, inGroup)
