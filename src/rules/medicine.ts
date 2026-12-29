@@ -159,7 +159,7 @@ export function useOne(gear: Gear[], item: RegExp): Gear[] | null {
   const at = gear.findIndex((g) => item.test(g.name) && g.quantity > 0)
   return at < 0 ? null : gear.flatMap((g, i) => (i !== at ? [g] : g.quantity > 1 ? [{ ...g, quantity: g.quantity - 1 }] : []))
 }
-export function putBack(gear: Gear[], one: Gear): Gear[] {
+export function putBack(gear: Gear[], one: Gear, n = 1): Gear[] {
   const at = gear.findIndex((g) => g.name === one.name)
-  return at < 0 ? [...gear, { ...one, quantity: 1 }] : gear.map((g, i) => (i === at ? { ...g, quantity: g.quantity + 1 } : g))
+  return at < 0 ? [...gear, { ...one, quantity: n }] : gear.map((g, i) => (i === at ? { ...g, quantity: g.quantity + n } : g))
 }

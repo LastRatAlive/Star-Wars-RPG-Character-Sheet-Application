@@ -35,6 +35,7 @@ import { ForcePanel } from './ForceUse'
 import { OwnedSignature, SignatureBrowser } from './Signatures'
 import { TreeBrowser } from './TreeBrowser'
 import { BLANK_WEAPON, WeaponForm } from './WeaponForm'
+import { UsePoison } from './Poison'
 import { OnDrugs, UseDrug } from './Drugs'
 import { RulesText, SymbolKey } from './Symbols'
 
@@ -66,7 +67,7 @@ export function CharacterSheet({ id, bio, sheet, members, isGM, who, obligation,
   const section = <>
     {tab === 'actions' && <Actions id={id} name={bio.name} species={bio.species} sheet={sheet} data={data} run={run} />}
     {tab === 'talents' && <Talents id={id} sheet={sheet} data={data} index={index} locked={obligation.locked} run={run} />}
-    {tab === 'equipment' && <Equipment id={id} sheet={sheet} data={data} limit={stats.encumbrance} isGM={isGM} who={who} run={run} />}
+    {tab === 'equipment' && <Equipment id={id} name={bio.name} sheet={sheet} data={data} limit={stats.encumbrance} isGM={isGM} who={who} run={run} />}
     {tab === 'background' && <Background id={id} bio={bio} sheet={sheet} isGM={isGM} who={who} obligationOn={obligation.on} run={run} />}
     {tab === 'notes' && (id === SAMPLE ? <p className="muted">Players keep private notes here, which only they and the GM can read, and notes the whole table shares.</p> : isGM ? <PlayerNotes owner={sheet.owner} /> : <NotesPage email={sheet.owner} isGM={false} who={who} members={members} />)}
   </>
@@ -361,7 +362,7 @@ function Talents({ id, sheet, data, index, locked, run }: { locked: boolean; id:
 
 const BLANK_GEAR: Gear = { name: '', quantity: 1, encumbrance: 0, note: '', worn: false, soak: 0, defense: 0 }
 
-function Equipment({ id, sheet, data, limit, isGM, who, run }: { id: string; sheet: Sheet; data: GameData; limit: Derived; isGM: boolean; who: string; run: Run }) {
+function Equipment({ id, name, sheet, data, limit, isGM, who, run }: { id: string; name: string; sheet: Sheet; data: GameData; limit: Derived; isGM: boolean; who: string; run: Run }) {
   const [weapon, setWeapon] = useState<{ at: number; w: Weapon } | null>(null)
   const [gear, setGear] = useState<{ at: number; g: Gear } | null>(null)
   const [picking, setPicking] = useState<'weapon' | 'gear' | null>(null)
@@ -386,7 +387,7 @@ function Equipment({ id, sheet, data, limit, isGM, who, run }: { id: string; she
       <h3>Armor and gear</h3>
       {sheet.gear.map((g, i) => <div key={i} className="row item"><span>{g.name}{g.quantity !== 1 && ` ×${g.quantity}`}{(g.soak > 0 || g.defense > 0) && <em className={g.worn ? 'ok-text' : 'muted'}> {g.worn ? 'worn' : 'not worn'} · soak {g.soak} · defense {g.defense}</em>}<small className="muted">{g.note}<RulesLink href={g.link} /></small></span>
         <span className="row tight">{(g.soak > 0 || g.defense > 0) && <button onClick={() => run(act.updateSheet(id, { gear: wear(sheet.gear, i) }))}>{g.worn ? 'Take off' : 'Wear'}</button>}
-          <UseDrug id={id} item={g} skills={data.skills} run={run} /><button onClick={() => setGear({ at: i, g })}>Edit</button><button onClick={() => run(act.updateSheet(id, { gear: sheet.gear.filter((_, j) => j !== i) }))}>Remove</button></span></div>)}
+          <UseDrug id={id} item={g} skills={data.skills} run={run} /><UsePoison id={id} name={name} item={g} /><button onClick={() => setGear({ at: i, g })}>Edit</button><button onClick={() => run(act.updateSheet(id, { gear: sheet.gear.filter((_, j) => j !== i) }))}>Remove</button></span></div>)}
       {gear ? <div className="form">
         <label>Name <input value={gear.g.name} onChange={(e) => setGear({ ...gear, g: { ...gear.g, name: e.target.value } })} /></label>
         {([['quantity', 'Quantity'], ['encumbrance', 'Encumbrance'], ['soak', 'Soak'], ['defense', 'Defense']] as const).map(([k, l]) => <label key={k}>{l} <input type="number" min={0} value={gear.g[k]} onChange={(e) => setGear({ ...gear, g: { ...gear.g, [k]: +e.target.value } })} /></label>)}

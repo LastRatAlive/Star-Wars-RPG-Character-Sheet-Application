@@ -581,6 +581,28 @@ describe('a fight', () => {
   })
 })
 
+describe('poisons', () => {
+  const ask = (over = {}) => ({ at: serverTimestamp(), by: MATT, player: 'H4-M3R', source: 'gunner', item: 'Vial', key: 'k', doses: 1, target: { kind: 'pc', id: 'gunner' }, ...over })
+  const one = (who: string, id = 'one') => doc(as(who), C, 'poisonings', id)
+  it('lets a player ask to use one their own character carries', async () => {
+    await assertSucceeds(setDoc(one(MATT), ask()))
+    await assertSucceeds(getDoc(one(MATT)))
+    await assertFails(getDoc(one(ENGINEER)))
+    await assertFails(setDoc(one(ENGINEER, 'two'), ask({ by: ENGINEER, player: 'Lucien' })))
+    await assertFails(setDoc(one(MATT, 'three'), ask({ doses: 0 })))
+    await assertFails(setDoc(one(MATT, 'four'), ask({ target: { kind: 'npc', id: 'nobody-knows' } })))
+    await assertFails(setDoc(one(MATT, 'five'), ask({ extra: 1 })))
+    await assertFails(getDoc(doc(as(MATT), C, 'gm/poisons/list/one')))
+  })
+  it("doesn't let a player give themself a poison to resist", async () => {
+    const mine = doc(as(MATT), C, 'sheets', 'gunner')
+    await assertFails(updateDoc(mine, { toxins: [{ id: 'a' }] }))
+    await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), C, 'sheets', 'gunner'), { toxins: [{ id: 'a', name: '', dice: 'pp' }] }))
+    await assertSucceeds(updateDoc(mine, { toxins: [{ id: 'a', name: '', dice: 'pp', roll: { success: 1 } }] }))
+    await assertSucceeds(updateDoc(mine, { toxins: [] }))
+  })
+})
+
 describe('treatments', () => {
   const t = (over: object = {}) => ({ at: serverTimestamp(), state: 'asked', by: MATT, player: 'H4-M3R', healer: { kind: 'pc', id: 'gunner' }, patient: { kind: 'pc', id: 'gunner' }, method: 'medicine', kit: 'basic', steady: false, ...over })
   const one = (who: string, id = 'one') => doc(as(who), C, 'treatments', id)

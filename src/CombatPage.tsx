@@ -11,6 +11,7 @@ import type { Bio, Member } from './model'
 import { Statblock } from './Npcs'
 import { useRoll } from './Rolls'
 import { CarePanel } from './Treat'
+import { PoisonPanel } from './Poison'
 import { condition, currentSlot, type Encounter, fromKey, keyOf, type Person, personFor, slots, stillToAct, turnKey } from './rules/encounter'
 import { isHidden, type Npc, npcDice } from './rules/npc'
 import { useSheets, useSkills } from './useCharacters'
@@ -35,7 +36,7 @@ export function CombatPage({ enc, isGM, who, email, npcs, bios, members, focus, 
             <div className="combat-side"><Order enc={enc} isGM={isGM} run={run} />
               {isGM ? <Waiting enc={enc} members={members} email={email} bios={bios} npcs={npcs} run={run} /> : <><Sighted enc={enc} /><Bench enc={enc} email={email} bios={bios} npcs={npcs} /></>}</div>
             <div className="sheet-right">{panel}
-              {isGM && <><Foes enc={enc} npcs={npcs} run={run} onShow={(id) => onShow({ kind: 'npc', id })} /><Hits run={run} /><CarePanel />
+              {isGM && <><Foes enc={enc} npcs={npcs} run={run} onShow={(id) => onShow({ kind: 'npc', id })} /><Hits run={run} /><CarePanel /><PoisonPanel />
                 <section className="panel"><EndButton onEnd={() => run(act.endEncounter(who))} /></section></>}</div>
           </div>}
     </div>

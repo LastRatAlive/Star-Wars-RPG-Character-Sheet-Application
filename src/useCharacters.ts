@@ -1,3 +1,4 @@
+import type { Poison } from './rules/poison'
 import { collection, doc, getDoc, getDocs, onSnapshot, query, where } from 'firebase/firestore'
 import { useEffect, useMemo, useState } from 'react'
 import { at } from './campaign'
@@ -134,6 +135,12 @@ export function useDrugs() {
   const [drugs, setDrugs] = useState<Record<string, Drug>>({})
   useEffect(() => { optional<Drug>('drugs').then(setDrugs).catch(() => {}) }, [])
   return drugs
+}
+
+export function usePoisons() {
+  const [poisons, setPoisons] = useState<Record<string, Poison>>({})
+  useEffect(() => { optional<Poison>('poisons').then(setPoisons).catch(() => {}) }, [])
+  return poisons
 }
 
 // Every Force power's tree, for a statblock that uses them.

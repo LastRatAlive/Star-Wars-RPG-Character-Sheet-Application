@@ -154,8 +154,9 @@ service cloud.firestore {
         allow read: if isGM() || (isMember() && resource.data.owner == email());
         allow write: if isGM();
         allow update: if isPlayer() && resource.data.owner == email()
-          && changesOnly(['wounds', 'strain', 'crits', 'credits', 'weapons', 'gear', 'background', 'drives', 'obligationNotes', 'obligationRequests', 'requests', 'stance', 'spent', 'recovered', 'doses', 'effects', 'committed', 'conflict', 'moralityStory'])
+          && changesOnly(['wounds', 'strain', 'crits', 'credits', 'weapons', 'gear', 'background', 'drives', 'obligationNotes', 'obligationRequests', 'requests', 'stance', 'spent', 'recovered', 'doses', 'toxins', 'effects', 'committed', 'conflict', 'moralityStory'])
           && request.resource.data.get('doses', []) is list && request.resource.data.get('doses', []).size() <= 40
+          && request.resource.data.get('toxins', []) is list && request.resource.data.get('toxins', []).size() <= resource.data.get('toxins', []).size()
           && request.resource.data.get('moralityStory', {}) is map && request.resource.data.get('moralityStory', {}).keys().hasOnly(['strength', 'weakness', 'note'])
           && request.resource.data.get('committed', []) is list && request.resource.data.get('committed', []).size() <= 20
           && request.resource.data.get('conflict', 0) is int && request.resource.data.get('conflict', 0) >= resource.data.get('conflict', 0)
@@ -294,22 +295,24 @@ service cloud.firestore {
           && (request.resource.data.crit == null || (request.resource.data.crit.roll is int && request.resource.data.crit.bonus is int));
       }
 
+      // Who a player can act as, and who they know about.
+      function runs(who) {
+        return isGM() || (who.kind == 'pc' ? ownsSheet(who.id) : lentTo(who.id));
+      }
+      function lentTo(npc) {
+        return get(/databases/$(database)/documents/campaigns/$(campaign)/npcs/$(npc)).data.player == email();
+      }
+      function known(who) {
+        let fight = /databases/$(database)/documents/campaigns/$(campaign)/combat/state;
+        return isGM()
+          || (who.kind == 'pc' && exists(/databases/$(database)/documents/campaigns/$(campaign)/characters/$(who.id)))
+          || (who.kind == 'npc' && (exists(/databases/$(database)/documents/campaigns/$(campaign)/npcBios/$(who.id))
+            || (exists(fight) && (who.id in get(fight).data.foes || who.id in get(fight).data.get('allies', {}))) || lentTo(who.id)));
+      }
+
       // Treatments waiting for the GM's app, which alone knows how hurt the patient is. A player
       // treats as someone they run, only people they know about, and reads only their own requests.
       match /treatments/{id} {
-        function runs(who) {
-          return isGM() || (who.kind == 'pc' ? ownsSheet(who.id) : lentTo(who.id));
-        }
-        function lentTo(npc) {
-          return get(/databases/$(database)/documents/campaigns/$(campaign)/npcs/$(npc)).data.player == email();
-        }
-        function known(who) {
-          let fight = /databases/$(database)/documents/campaigns/$(campaign)/combat/state;
-          return isGM()
-            || (who.kind == 'pc' && exists(/databases/$(database)/documents/campaigns/$(campaign)/characters/$(who.id)))
-            || (who.kind == 'npc' && (exists(/databases/$(database)/documents/campaigns/$(campaign)/npcBios/$(who.id))
-              || (exists(fight) && (who.id in get(fight).data.foes || who.id in get(fight).data.get('allies', {}))) || lentTo(who.id)));
-        }
         allow read: if isGM() || (isPlayer() && resource.data.by == email());
         allow create: if isPlayer()
           && request.resource.data.keys().hasOnly(['at', 'state', 'by', 'player', 'healer', 'patient', 'method', 'kit', 'steady', 'force'])
@@ -329,6 +332,20 @@ service cloud.firestore {
           && request.resource.data.roll.advantage is int && request.resource.data.roll.advantage <= 60
           && request.resource.data.roll.triumph is int && request.resource.data.roll.despair is int);
         allow delete: if isGM() || (isPlayer() && resource.data.by == email());
+      }
+
+      // A player asking the GM to let them use a poison their own character carries.
+      match /poisonings/{id} {
+        allow read, delete: if isGM() || (isPlayer() && resource.data.by == email());
+        allow create: if isPlayer()
+          && request.resource.data.keys().hasOnly(['at', 'by', 'player', 'source', 'item', 'key', 'doses', 'target'])
+          && request.resource.data.at == request.time
+          && request.resource.data.by == email() && request.resource.data.player == me().name
+          && request.resource.data.source is string && runs({'kind': 'pc', 'id': request.resource.data.source})
+          && request.resource.data.item is string && request.resource.data.item.size() <= 200
+          && request.resource.data.key is string && request.resource.data.key.size() <= 60
+          && request.resource.data.doses is int && request.resource.data.doses >= 1 && request.resource.data.doses <= 20
+          && request.resource.data.target.keys().hasOnly(['kind', 'id']) && known(request.resource.data.target);
       }
 
       // Dice rolls: everyone sees them. A player can only add rolls under their own name, at the

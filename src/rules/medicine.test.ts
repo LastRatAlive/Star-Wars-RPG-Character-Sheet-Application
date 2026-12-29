@@ -101,6 +101,8 @@ describe('who and what', () => {
     expect(useOne([], /^stimpack/i)).toBeNull()
     expect(putBack([], g)).toEqual([g])
     expect(putBack([g], g)[0].quantity).toBe(2)
+    expect(putBack([g], g, 2)[0].quantity).toBe(3)
+    expect(putBack([], g, 2)[0].quantity).toBe(2)
   })
 })
 

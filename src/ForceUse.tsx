@@ -62,7 +62,7 @@ function ForceDialog({ who, name, hidden, rating, dark, conflict, skills, dice, 
   const [aimed, setAimed] = useState<Aimed | null>(null)
   const [paid, setPaid] = useState(0) // points that went into what landed on a target
   const source = sources[picked], power = who.id === SAMPLE ? null : source?.gift
-  const patients = usePatients({ who: { kind: who.kind === 'npc' ? 'npc' : 'pc', id: who.id }, name, droid: false, dice, kit: 'none', steady: false })
+  const patients = usePatients({ who: { kind: who.kind === 'npc' ? 'npc' : 'pc', id: who.id }, name, droid: false })
   // An NPC the GM runs goes for the players' side; everyone else goes for the enemy.
   const list = (m: Mode) => (m === 'heal' ? patients.flatMap(([, l]) => l).filter((p) => !p.droid).map((p) => ({ id: p.who.id, name: p.name, state: '', kind: p.who.kind === 'pc' ? 'pc' as const : 'foe' as const }))
     : targetsOf(who.kind === 'npc' && isGM && !npcs[who.id]?.player ? 'pc' : 'foe'))

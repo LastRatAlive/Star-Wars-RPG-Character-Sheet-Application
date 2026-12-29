@@ -1,5 +1,6 @@
 import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut, type User } from 'firebase/auth'
 import { CareEngine, RecoverStrips } from './Treat'
+import { PoisonEngine, ToxinStrips } from './Poison'
 import { useCallback, useEffect, useState } from 'react'
 import { BridgeBoard } from './BridgeBoard'
 import { Characters } from './Characters'
@@ -148,7 +149,8 @@ function Console({ user }: { user: User }) {
       <DestinyCall />
       {enc && <CombatStrip enc={enc} isGM={isGM} player={member.name} email={email} bios={bios ?? {}} lent={isGM ? {} : npcs ?? {}} onOpen={current === 'combat' && !shipFight ? null : () => openFight('people')} />}
       {round && <ShipStrip round={round} me={me} bios={bios ?? {}} onOpen={current === 'combat' && shipFight ? null : () => openFight('ship')} />}
-      {isGM && <CareEngine />}
+      {isGM && <><CareEngine /><PoisonEngine /></>}
+      {!isGM && !guest && <ToxinStrips email={email} names={bios ?? {}} />}
       {!isGM && !guest && !round && <RecoverStrips email={email} names={bios ?? {}} />}
       {round && isGM && <RepairEngine round={round} />}
       {current === 'combat' && shipOn && (isGM || (enc && round)) && <nav className="tabs scale" aria-label="Kind of fight"><button className={shipFight ? '' : 'active'} onClick={() => setScale('people')}>People</button><button className={shipFight ? 'active' : ''} onClick={() => setScale('ship')}>Ships</button></nav>}

@@ -1,3 +1,4 @@
+import type { Toxin } from './poison'
 import type { Stance } from './stance'
 import type { Effects } from './effects'
 import type { Spent } from './turn'
@@ -82,6 +83,7 @@ export interface Sheet {
   effects?: Effects // what hits in the current fight did to them
   spent?: Spent // what they've used of their turn
   doses?: Dose[] // drugs taken, until they've fully worn off
+  toxins?: Toxin[] // poisons they have yet to resist
   under?: Under[] // what those are doing now: worked out by the app, never saved
   recovered?: number // the scene they last caught their breath after
   adjustments: Adjustment[]
