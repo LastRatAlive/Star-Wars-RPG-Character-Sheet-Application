@@ -6,8 +6,10 @@ import { log } from './actions'
 import { encounterOver } from './careActions'
 import { at } from './campaign'
 import { db } from './firebase'
-import { derive, type Sheet, type SpecInfo, talentRanks } from './rules/character'
-import { charsNow, type CritRow, type Injury } from './rules/crits'
+import { derive, nowChars, type Sheet, type SpecInfo, talentRanks } from './rules/character'
+import { type CritRow, type Injury } from './rules/crits'
+import { withDrugs } from './rules/drugs'
+import { CLOCK } from './rules/medicine'
 import { resistance } from './rules/forceFight'
 import { type Change, type Encounter, foeFrom, type Foe, type Hit, hitNpc, hitPc, newEncounter, nextEncounterRound, type Score, takeBack } from './rules/encounter'
 import { hurt, type Npc } from './rules/npc'
@@ -103,11 +105,12 @@ export const takeTurn = (kind: 'character' | 'npc', id: string, e: Pick<Encounte
 export const sendHit = (h: Hit) => addDoc(collection(db, at('combatHits')), { ...h, at: serverTimestamp() }).then((r) => r.id)
 
 // A player character's numbers, for the GM's side only.
-export async function pcStats(sheet: Sheet) {
+export async function pcStats(saved: Sheet) {
+  const sheet = saved.doses?.length ? withDrugs(saved, { ...CLOCK, ...(await getDoc(doc(db, at('settings/medical')))).data() }) : saved
   const keys = sheet.specs.map((s) => s.key)
   const specs: Record<string, SpecInfo> = Object.fromEntries(await Promise.all(keys.map(async (k) => [k, await loadSpec(k)])))
   const d = derive(sheet, specs)
-  return { soak: d.soak.value, melee: d.meleeDefense.value, ranged: d.rangedDefense.value, held: heldDefense(sheet.weapons).ranged, stance: sheet.stance, effects: sheet.effects, resist: resistance(charsNow(sheet.chars, sheet.crits).WIL, sheet.skills.DISC ?? 0), adversary: 0, durable: durable(sheet, specs) }
+  return { soak: d.soak.value, melee: d.meleeDefense.value, ranged: d.rangedDefense.value, held: heldDefense(sheet.weapons).ranged, stance: sheet.stance, effects: sheet.effects, resist: resistance(nowChars(sheet).WIL, sheet.skills.DISC ?? 0), adversary: 0, durable: durable(sheet, specs) }
 }
 export const durable = (sheet: Sheet, specs: Record<string, SpecInfo>) => talentRanks(sheet, specs).find((t) => t.cell.name === 'Durable')?.ranks ?? 0
 export const pcStatsById = async (id: string) => pcStats((await getDoc(doc(db, at(`sheets/${id}`)))).data() as Sheet)

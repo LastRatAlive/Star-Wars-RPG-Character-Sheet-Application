@@ -9,6 +9,7 @@ import type { Bio, Member } from './model'
 import {
   careerSkills, carried, CHARACTERISTICS, DEDICATION, derive, preview, skillDice, skillPrice, specPrice, talentPrice, talentRanks, wear,
   type CharKey, type Derived, type GameData, type Gear, type Request, type Sheet, type Weapon,
+  nowChars,
 } from './rules/character'
 import type { Die } from './rules/roller'
 import { useArmory, useGameData, type SpecIndex } from './useCharacters'
@@ -16,7 +17,6 @@ import { usePhone } from './usePhone'
 import { GearCatalog, RulesLink, WeaponCatalog } from './Catalog'
 import { addGear, limitOf, overLimit, toWeapon } from './rules/catalog'
 import { Injuries } from './Crits'
-import { charsNow } from './rules/crits'
 import { isDroid, kitFrom, TALENTS } from './rules/medicine'
 import { isClose, pairDice } from './rules/encounter'
 import { effectsNow, hinder } from './rules/effects'
@@ -35,6 +35,7 @@ import { ForcePanel } from './ForceUse'
 import { OwnedSignature, SignatureBrowser } from './Signatures'
 import { TreeBrowser } from './TreeBrowser'
 import { BLANK_WEAPON, WeaponForm } from './WeaponForm'
+import { OnDrugs, UseDrug } from './Drugs'
 import { RulesText, SymbolKey } from './Symbols'
 
 type Tab = 'actions' | 'talents' | 'equipment' | 'background' | 'notes'
@@ -69,10 +70,10 @@ export function CharacterSheet({ id, bio, sheet, members, isGM, who, obligation,
     {tab === 'background' && <Background id={id} bio={bio} sheet={sheet} isGM={isGM} who={who} obligationOn={obligation.on} run={run} />}
     {tab === 'notes' && (id === SAMPLE ? <p className="muted">Players keep private notes here, which only they and the GM can read, and notes the whole table shares.</p> : isGM ? <PlayerNotes owner={sheet.owner} /> : <NotesPage email={sheet.owner} isGM={false} who={who} members={members} />)}
   </>
-  const now = charsNow(sheet.chars, sheet.crits)
+  const now = nowChars(sheet)
   const chars = (
     <div className="chars">
-      {(Object.keys(CHARACTERISTICS) as CharKey[]).map((k) => <div key={k} className="char"><b className={now[k] < sheet.chars[k] ? 'bad-text' : ''} title={now[k] < sheet.chars[k] ? `${sheet.chars[k]} before injuries` : ''}>{now[k]}</b><span>{CHARACTERISTICS[k]}</span></div>)}
+      {(Object.keys(CHARACTERISTICS) as CharKey[]).map((k) => <div key={k} className="char"><b className={now[k] < sheet.chars[k] ? 'bad-text' : now[k] > sheet.chars[k] ? 'ok-text' : ''} title={now[k] === sheet.chars[k] ? '' : `Usually ${sheet.chars[k]}`}>{now[k]}</b><span>{CHARACTERISTICS[k]}</span></div>)}
     </div>
   )
   const wounds = <Tracker label="Wounds" now={sheet.wounds} max={stats.wounds} over="Incapacitated" onBump={(d) => run(act.bump(id, 'wounds', d))} />
@@ -229,7 +230,7 @@ function Attacks({ id, name, sheet, data, run }: { id: string; name: string; she
   const hold = (i: number) => run(act.updateSheet(id, { weapons: sheet.weapons.map((w, j) => (j === i ? { ...w, held: !w.held } : w)) }))
   const { enc, attack } = useEncounter()
   const guard = (...used: string[]): Die[] => [...(guardedNow(sheet.stance, enc, name) ? ['s' as const] : []), ...hinder(effectsNow(sheet.effects, enc, name), used.some(isClose))]
-  const damage = (w: Weapon) => (w.damage === null ? undefined : w.damage + (w.addBrawn ? charsNow(sheet.chars, sheet.crits).BR : 0))
+  const damage = (w: Weapon) => (w.damage === null ? undefined : w.damage + (w.addBrawn ? nowChars(sheet).BR : 0))
   return (
     <>
       <h3>Attacks</h3>
@@ -239,7 +240,7 @@ function Attacks({ id, name, sheet, data, run }: { id: string; name: string; she
         <tbody>{sheet.weapons.map((w, i) => (
           <tr key={i}><td>{w.name}<small className="muted">{[data.skills[w.skill]?.name, w.qualities].filter(Boolean).join(' · ')}</small>{guards(w) && <label className="toggle small"><input type="checkbox" checked={!!w.held} onChange={() => hold(i)} /> In hand ({guards(w)} defense)</label>}</td>
             <td data-label="Damage">{damage(w) ?? '—'}</td><td data-label="Crit">{w.crit ?? '—'}</td><td data-label="Range">{w.range || '—'}</td>
-            <td className="act-cell"><button className="primary" disabled={!data.skills[w.skill]} title={data.skills[w.skill] ? '' : 'Choose its skill under Equipment first'} onClick={() => attack({ me: { kind: 'character', id }, stance: sheet.stance, burden: (x) => burden(x, charsNow(sheet.chars, sheet.crits)), who: name, weapon: w, dice: [...skillDice(sheet, w.skill, data), ...guard(w.skill)], damage: damage(w), pair: { weapons: sheet.weapons.filter((_, j) => j !== i).map((x) => ({ weapon: x, damage: damage(x) })), dice: (a, b) => [...pairDice(charsNow(sheet.chars, sheet.crits), (k) => sheet.skills[k] ?? 0, data.skills, a, b), ...guard(a, b)] }, at: 'foe', lethal: talentRanks(sheet, data.specs).find((t) => t.cell.name === 'Lethal Blows')?.ranks })}>Attack</button></td></tr>
+            <td className="act-cell"><button className="primary" disabled={!data.skills[w.skill]} title={data.skills[w.skill] ? '' : 'Choose its skill under Equipment first'} onClick={() => attack({ me: { kind: 'character', id }, stance: sheet.stance, burden: (x) => burden(x, nowChars(sheet)), who: name, weapon: w, dice: [...skillDice(sheet, w.skill, data), ...guard(w.skill)], damage: damage(w), pair: { weapons: sheet.weapons.filter((_, j) => j !== i).map((x) => ({ weapon: x, damage: damage(x) })), dice: (a, b) => [...pairDice(nowChars(sheet), (k) => sheet.skills[k] ?? 0, data.skills, a, b), ...guard(a, b)] }, at: 'foe', lethal: talentRanks(sheet, data.specs).find((t) => t.cell.name === 'Lethal Blows')?.ranks })}>Attack</button></td></tr>
         ))}</tbody>
       </table>}
     </>
@@ -250,7 +251,7 @@ function Attacks({ id, name, sheet, data, run }: { id: string; name: string; she
 export function CharacterTurn({ id, name, species, sheet, run, onFull }: { id: string; name: string; species: string; sheet: Sheet; run: Run; onFull: () => void }) {
   const { data, error } = useGameData(sheet)
   const phone = usePhone()
-  const { enc } = useEncounter()
+  const { enc, people: { isGM } } = useEncounter()
   const rollFor = useRoll()
   const stats = useMemo(() => data && derive(sheet, data.specs), [sheet, data])
   if (error) return <section className="panel"><p className="bad-text">Couldn't load the rules data: {error}</p></section>
@@ -265,6 +266,7 @@ export function CharacterTurn({ id, name, species, sheet, run, onFull }: { id: s
       <h2>{name}<button onClick={onFull}>Full sheet</button></h2>
       {phone ? <><div className="vitals-bar">{wounds}<Stat label="Soak" stat={stats.soak} />{strain}</div><p className="muted small">Melee defense {defense.melee} · Ranged defense {defense.ranged}</p></>
         : <div className="trackers">{wounds}{strain}<Stat label="Soak" stat={stats.soak} /><div className="tracker"><span>Defense M / R</span><b>{defense.melee} / {defense.ranged}</b></div></div>}
+      <OnDrugs id={id} sheet={sheet} skills={data.skills} isGM={isGM} run={run} />
       <Attacks id={id} name={name} sheet={sheet} data={data} run={run} />
       <Turn kind="character" id={id} name={name} stance={sheet.stance} spent={sheet.spent} effects={sheet.effects} base={base} run={run} />
       <TreatFrom id={id} name={name} species={species} sheet={sheet} data={data} />
@@ -287,11 +289,12 @@ function TreatFrom({ id, name, species, sheet, data }: { id: string; name: strin
 }
 
 function Actions({ id, name, species, sheet, data, run }: { id: string; name: string; species: string; sheet: Sheet; data: GameData; run: Run }) {
-  const { enc } = useEncounter()
+  const { enc, people: { isGM } } = useEncounter()
   const active = talentRanks(sheet, data.specs).filter((t) => t.cell.type !== 'Passive')
   return (
     <>
       {id !== SAMPLE && <Recover id={id} name={name} sheet={sheet} data={data} run={run} />}
+      <OnDrugs id={id} sheet={sheet} skills={data.skills} isGM={isGM} run={run} />
       <Attacks id={id} name={name} sheet={sheet} data={data} run={run} />
       <TreatFrom id={id} name={name} species={species} sheet={sheet} data={data} />
       {(sheet.abilities ?? []).length > 0 && <h3>Species abilities</h3>}
@@ -383,7 +386,7 @@ function Equipment({ id, sheet, data, limit, isGM, who, run }: { id: string; she
       <h3>Armor and gear</h3>
       {sheet.gear.map((g, i) => <div key={i} className="row item"><span>{g.name}{g.quantity !== 1 && ` ×${g.quantity}`}{(g.soak > 0 || g.defense > 0) && <em className={g.worn ? 'ok-text' : 'muted'}> {g.worn ? 'worn' : 'not worn'} · soak {g.soak} · defense {g.defense}</em>}<small className="muted">{g.note}<RulesLink href={g.link} /></small></span>
         <span className="row tight">{(g.soak > 0 || g.defense > 0) && <button onClick={() => run(act.updateSheet(id, { gear: wear(sheet.gear, i) }))}>{g.worn ? 'Take off' : 'Wear'}</button>}
-          <button onClick={() => setGear({ at: i, g })}>Edit</button><button onClick={() => run(act.updateSheet(id, { gear: sheet.gear.filter((_, j) => j !== i) }))}>Remove</button></span></div>)}
+          <UseDrug id={id} item={g} skills={data.skills} run={run} /><button onClick={() => setGear({ at: i, g })}>Edit</button><button onClick={() => run(act.updateSheet(id, { gear: sheet.gear.filter((_, j) => j !== i) }))}>Remove</button></span></div>)}
       {gear ? <div className="form">
         <label>Name <input value={gear.g.name} onChange={(e) => setGear({ ...gear, g: { ...gear.g, name: e.target.value } })} /></label>
         {([['quantity', 'Quantity'], ['encumbrance', 'Encumbrance'], ['soak', 'Soak'], ['defense', 'Defense']] as const).map(([k, l]) => <label key={k}>{l} <input type="number" min={0} value={gear.g[k]} onChange={(e) => setGear({ ...gear, g: { ...gear.g, [k]: +e.target.value } })} /></label>)}

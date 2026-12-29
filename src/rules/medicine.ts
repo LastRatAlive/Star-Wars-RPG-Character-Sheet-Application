@@ -15,7 +15,12 @@ export const METHODS: Record<Method, { label: string; droid: boolean; takes: str
 
 // The campaign's calendar, kept by the GM. Limits compare against it, so nothing has to be reset
 // on every sheet when a day passes or a new scene starts.
-export interface Clock { day: number; scene: number; rest?: number } // rest: the scene that just ended in a chance to catch their breath
+export interface Clock {
+  day: number; scene: number
+  rest?: number // the scene that just ended in a chance to catch their breath
+  over?: number // scenes and fights that have ended. Starting a fight is a new scene, but doesn't end one.
+  session?: number // sessions that have ended
+}
 // Before the GM first moves it on. Scenes start at 0 because the first step adds 1 to nothing.
 export const CLOCK: Clock = { day: 1, scene: 0 }
 const NEVER = -1

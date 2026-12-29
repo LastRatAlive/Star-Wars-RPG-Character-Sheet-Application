@@ -11,9 +11,9 @@ import { Initiative, type Run } from './Encounter'
 import { db } from './firebase'
 import type { Bio, CrewMember, Department, Member, Ship, StationId, StationInfo, ZoneId } from './model'
 import { DicePool, useAnnounce, useRoll } from './Rolls'
-import type { Sheet, SkillInfo } from './rules/character'
+import { nowChars, type Sheet, type SkillInfo } from './rules/character'
 import { weaponReady } from './rules/combat'
-import { charsNow } from './rules/crits'
+import { drugged } from './rules/drugs'
 import { commandDice } from './rules/dice'
 import { currentSlot, slots } from './rules/encounter'
 import { describe, type Die, type RollResult } from './rules/roller'
@@ -230,7 +230,7 @@ function Officer({ slot, turn, ship, round, teams, skills, effects, bios, depart
   )
 }
 const skillOf = (t: Team, skills: Record<string, SkillInfo>) => t.d.commandSkill ?? Object.keys(skills).find((k) => skills[k].name === t.d.skill) ?? ''
-const officerDice = (s: Sheet, skill: string, skills: Record<string, SkillInfo>) => commandDice(charsNow(s.chars, s.crits)[skills[skill].char], s.skills[skill] ?? 0, 0)
+const officerDice = (s: Sheet, skill: string, skills: Record<string, SkillInfo>) => drugged(commandDice(nowChars(s)[skills[skill].char], s.skills[skill] ?? 0, 0), s.under, skill, skills[skill].char)
 
 function Special({ name, effect, skill, gives, teams, dice, busy, onGive }: { name: string; effect: string; skill: string; gives?: Gives; teams: Record<string, Department>; dice: Die[]; busy: boolean; onGive: (pick: { team?: string; zone?: ZoneId }) => void }) {
   const [pick, setPick] = useState('')

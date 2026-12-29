@@ -13,7 +13,7 @@ import { commitDice, type ForceUser, giveIn, setDarkSide, setNpcPowers } from '.
 import { useGuest } from './guest'
 import { DicePool, useAnnounce, useRoll } from './Rolls'
 import { SAMPLE } from './sample'
-import { type GameData, type Sheet, type SkillInfo, talentRanks } from './rules/character'
+import { type GameData, nowChars, type Sheet, type SkillInfo, talentRanks } from './rules/character'
 import { addPower, commitCost, type Committed, committedDice, forceRating, pointCosts, pointsFrom, type OwnedPower, type PowerInfo, statblockForce, upgrades } from './rules/forcePower'
 import { facing, findPower, type Gift, gift, isAttack, type Mode, usedDark, type User } from './rules/forceFight'
 import { charsNow } from './rules/crits'
@@ -153,7 +153,7 @@ export function ForcePanel({ id, name, sheet, data, dice, run }: { id: string; n
   const [open, setOpen] = useState<number | null>(null)
   const rating = forceRating(sheet, data), mine = (sheet.powers ?? []).flatMap((p) => { const info = data.powers?.[p.key]; return info ? [{ ...p, info }] : [] })
   if (rating < 1 && mine.length === 0) return null
-  const now = charsNow(sheet.chars, sheet.crits), held = sheet.committed ?? [], free = Math.max(0, rating - committedDice(held))
+  const now = nowChars(sheet), held = sheet.committed ?? [], free = Math.max(0, rating - committedDice(held))
   const talents = talentRanks(sheet, data.specs).map(({ cell, ranks }): Part => ({ name: cell.name, text: cell.text, ranks }))
   const powers = mine.map(({ key, info, bought }) => sourceFrom(key, info, bought, !!sheet.darkSide))
   const withPoints = talents.filter((t) => pointCosts(t.text).length > 0)

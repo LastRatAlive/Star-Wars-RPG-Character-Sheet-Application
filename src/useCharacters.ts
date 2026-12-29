@@ -1,9 +1,12 @@
 import { collection, doc, getDoc, getDocs, onSnapshot, query, where } from 'firebase/firestore'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { at } from './campaign'
 import { db } from './firebase'
 import { type Armory, EMPTY_ARMORY } from './rules/catalog'
 import type { CritTables } from './rules/crits'
+import { useDoc } from './data'
+import { type Drug, withDrugs } from './rules/drugs'
+import { CLOCK, type Clock } from './rules/medicine'
 import type { SymbolData } from './Symbols'
 import type { CareerInfo, GameData, Sheet, SkillInfo, SpecInfo } from './rules/character'
 import type { CreationInfo, Draft, SpeciesInfo } from './rules/creation'
@@ -25,7 +28,8 @@ export function useSheets(isGM: boolean, email: string) {
       setData(Object.fromEntries(s.docs.map((d) => [d.id, d.data() as Sheet])))
     }, () => setData({}))
   }, [isGM, email])
-  return data
+  const clock = useDoc<Clock>(at('settings/medical'))
+  return useMemo(() => data && Object.fromEntries(Object.entries(data).map(([id, s]) => [id, withDrugs(s, { ...CLOCK, ...clock })])), [data, clock])
 }
 
 // Rules data hardly ever changes, so each record is read once per visit and kept.
@@ -123,6 +127,13 @@ export function useArmory() {
   const [armory, setArmory] = useState<Armory | undefined>(undefined)
   useEffect(() => onSnapshot(doc(db, at('settings/armory')), (s) => setArmory({ ...EMPTY_ARMORY, ...s.data() }), () => setArmory(EMPTY_ARMORY)), [])
   return armory
+}
+
+// What each drug does. A campaign without this data simply has no Use buttons.
+export function useDrugs() {
+  const [drugs, setDrugs] = useState<Record<string, Drug>>({})
+  useEffect(() => { optional<Drug>('drugs').then(setDrugs).catch(() => {}) }, [])
+  return drugs
 }
 
 // Every Force power's tree, for a statblock that uses them.

@@ -3,7 +3,7 @@ import * as act from './actions'
 import { at } from './campaign'
 import { useDoc } from './data'
 import type { Arc, Bio, CrewMember, Department, Member, PowerActionId, Rapport, Ship, StationId, StationInfo } from './model'
-import type { Sheet, SkillInfo } from './rules/character'
+import { nowChars, type Sheet, type SkillInfo } from './rules/character'
 import { useSheets, useSkills } from './useCharacters'
 import { crewSetback, teamStatus, teamStrength } from './rules/crew'
 import { commandDice } from './rules/dice'
@@ -13,7 +13,7 @@ import { WideOnly } from './Fold'
 import { teamSound } from './rules/sounds'
 import { canSpend, POWER_ACTIONS, tokensSpent } from './rules/power'
 import { weaponReady } from './rules/combat'
-import { charsNow } from './rules/crits'
+import { drugged } from './rules/drugs'
 import { netDefense } from './rules/zones'
 
 export const STATIONS: Record<StationId, string> = {
@@ -138,7 +138,7 @@ function SpecialActions({ info, officer, skills }: { info: StationInfo; officer:
       <h2>Special actions</h2>
       {info.actions.map((a) => {
         const s = skills[a.skill]
-        const dice = officer && s ? commandDice(charsNow(officer.sheet.chars, officer.sheet.crits)[s.char], officer.sheet.skills[a.skill] ?? 0, 0) : []
+        const dice = officer && s ? drugged(commandDice(nowChars(officer.sheet)[s.char], officer.sheet.skills[a.skill] ?? 0, 0), officer.sheet.under, a.skill, s.char) : []
         return (
           <div key={a.name} className="team">
             <div className="team-head"><b>{a.name}</b><span className="muted">{s?.name ?? a.skill}</span></div>

@@ -204,6 +204,11 @@ describe('character sheets', () => {
     await assertFails(updateDoc(mine, { forceRating: 5 }))
     await assertFails(updateDoc(mine, { powers: [{ key: 'X', bought: [0] }] }))
     await assertFails(updateDoc(doc(as(ENGINEER), C, 'sheets', 'gunner'), { stance: { fight: 'f', cover: 1 } }))
+    await assertSucceeds(updateDoc(doc(as(MATT), C, 'sheets', 'gunner'), { doses: [{ id: 'a', key: 'k' }] }))
+    await assertFails(updateDoc(doc(as(MATT), C, 'sheets', 'gunner'), { doses: 'lots' }))
+    await assertFails(updateDoc(doc(as(MATT), C, 'sheets', 'gunner'), { doses: Array(41).fill({}) }))
+    await assertFails(updateDoc(doc(as(ENGINEER), C, 'sheets', 'gunner'), { doses: [] }))
+    await assertFails(updateDoc(doc(as(MATT), C, 'settings', 'medical'), { session: 9 }))
     await assertSucceeds(updateDoc(doc(as(GM), C, 'sheets', 'gunner'), { xpAvailable: 5 }))
   })
   it('lets a player write their own obligation, duty and motivation, and nobody else\'s', async () => {

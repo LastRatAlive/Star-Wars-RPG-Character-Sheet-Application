@@ -37,18 +37,19 @@ export const sendRoll = (id: string, pick: string, { success, advantage, triumph
 export const drop = (id: string) => deleteDoc(ref(id))
 
 // The GM's calendar. A new day is also a new scene.
-export const newScene = () => setDoc(clockRef(), { scene: increment(1) }, { merge: true })
+export const newScene = () => setDoc(clockRef(), { scene: increment(1), over: increment(1) }, { merge: true })
+export const endSession = () => setDoc(clockRef(), { scene: increment(1), over: increment(1), session: increment(1) }, { merge: true })
 export const passDays = (n: number, rested: string[]) => runTransaction(db, async (tx) => {
-  const c = { ...CLOCK, ...(await tx.get(clockRef())).data() }
+  const c: Clock = { ...CLOCK, ...(await tx.get(clockRef())).data() }
   const sheets = await Promise.all(rested.map((id) => tx.get(doc(db, at(`sheets/${id}`)))))
-  tx.set(clockRef(), { day: c.day + n, scene: c.scene + 1 })
+  tx.set(clockRef(), { day: c.day + n, scene: c.scene + 1, over: (c.over ?? 0) + 1, session: c.session ?? 0 })
   for (const s of sheets) if (s.exists()) tx.update(s.ref, slept(s.data() as Sheet, n))
 })
 // Everyone can catch their breath. `fresh` starts a new scene first, for an encounter that the
 // Combat page didn't run.
 export const encounterOver = (fresh: boolean) => runTransaction(db, async (tx) => {
-  const c = { ...CLOCK, ...(await tx.get(clockRef())).data() }, scene = c.scene + (fresh ? 1 : 0)
-  tx.set(clockRef(), { ...c, scene, rest: scene })
+  const c: Clock = { ...CLOCK, ...(await tx.get(clockRef())).data() }, scene = c.scene + (fresh ? 1 : 0)
+  tx.set(clockRef(), { ...c, scene, rest: scene, over: (c.over ?? 0) + 1 })
 })
 // One strain back for each success, once per encounter.
 export const recover = (id: string, successes: number) => runTransaction(db, async (tx) => {

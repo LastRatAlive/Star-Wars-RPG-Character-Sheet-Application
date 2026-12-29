@@ -4,6 +4,7 @@ import { BottomSheet } from './BottomSheet'
 import { at } from './campaign'
 import * as care from './careActions'
 import { useDoc } from './data'
+import { endObligation } from './actions'
 import { takeTurn } from './encounterActions'
 import { useEncounter } from './Encounter'
 import { db } from './firebase'
@@ -12,6 +13,7 @@ import { usePatients } from './patients'
 import { DicePool, useRoll } from './Rolls'
 import { SAMPLE } from './sample'
 import { type Care, canRecover, CLOCK, type Clock, dosesToday, type Kit, type Method, METHODS, type Option } from './rules/medicine'
+import { dulled } from './rules/drugs'
 import type { Die } from './rules/roller'
 import { type GameData, type Sheet, skillDice } from './rules/character'
 import { useGameData, useSheets } from './useCharacters'
@@ -114,6 +116,8 @@ export function Recover({ id, name, sheet, data, run, strip }: RecoverProps & { 
   const [busy, setBusy] = useState(false)
   if (enc || !sheet.strain || !canRecover(clock, sheet.recovered)) return null
   const go = (skill: string, label: string) => { setBusy(true); rollIt(name, `Catches their breath (${label})`, skillDice(sheet, skill, data), undefined, undefined, undefined, (r) => run(care.recover(id, r.success).finally(() => setBusy(false)))) }
+  const dull = dulled(sheet.under)
+  if (dull) return strip ? null : <p className="muted">{dull} keeps you from shaking off strain this session.</p>
   return (
     <div className={strip ? 'gm-message' : 'row wrap'} role="status">
       <span><b>{strip ? `${name} can catch their breath.` : 'Catch your breath.'}</b> Recover 1 strain for each success.</span>
@@ -150,7 +154,10 @@ export function CareEngine() {
 
 // The GM's calendar and the latest treatments, each with an Undo.
 export function CarePanel() {
-  const { bios } = useEncounter().people
+  const { bios, player } = useEncounter().people, sheets = Object.values(useSheets(true, '') ?? {})
+  const [ending, setEnding] = useState(false)
+  const owed = sheets.some((s) => s.obligationNow), moral = sheets.some((s) => s.morality)
+  const endSession = () => { run(care.endSession().then(() => (owed ? endObligation(player) : undefined))); setEnding(false) }
   const [days, setDays] = useState(0) // how much time is about to pass
   const [awake, setAwake] = useState<string[]>([]) // those who don't get their rest
   const pass = () => { run(care.passDays(days, Object.keys(bios).filter((id) => !awake.includes(id)))); setDays(0) }
@@ -163,14 +170,16 @@ export function CarePanel() {
   useEffect(() => onSnapshot(q, (s) => setList(s.docs.map((d) => ({ ...(d.data() as care.CareLog), id: d.id }))), () => setList([])), [q])
   return (
     <section className="panel">
-      <h2>Healing <span className="round">Day {clock.day}</span></h2>
+      <h2>Time and healing <span className="round">Day {clock.day}</span></h2>
       {error && <p className="bad-text">{error}</p>}
-      <div className="row wrap"><button onClick={() => run(care.newScene())}>New scene</button><button onClick={() => run(care.encounterOver(true))}>Let everyone catch their breath</button><button aria-expanded={days === 1} onClick={() => wait(1)}>New day</button><button aria-expanded={days === 7} onClick={() => wait(7)}>A week passes</button></div>
+      <div className="row wrap"><button onClick={() => run(care.newScene())}>End scene</button><button onClick={() => run(care.encounterOver(true))}>Let everyone catch their breath</button><button aria-expanded={days === 1} onClick={() => wait(1)}>New day</button><button aria-expanded={days === 7} onClick={() => wait(7)}>A week passes</button><button aria-expanded={ending} onClick={() => setEnding(!ending)}>End session…</button></div>
+      {ending && <div className="form"><p className="full">This ends the scene, and wears off everything that lasts until the end of the session, such as the crash after a drug.{owed && ' It also clears the obligation roll and restores strain thresholds.'}{moral && ' Morality is separate: roll for it under Morality on the Characters page.'}</p>
+        <span className="row full"><button className="primary" onClick={endSession}>End the session</button><button onClick={() => setEnding(false)}>Cancel</button></span></div>}
       {days > 0 && <div className="form">
         <p className="full">Who got a full night's rest{days > 1 && ' every night'}? Each heals {days === 1 ? '1 wound' : `${days} wounds`} and clears their strain.</p>
         {Object.entries(bios).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, b]) => <label key={id}><input type="checkbox" checked={!awake.includes(id)} onChange={(e) => setAwake(e.target.checked ? awake.filter((x) => x !== id) : [...awake, id])} /> {b.name}</label>)}
         <span className="row full"><button className="primary" onClick={pass}>Move to day {clock.day + days}</button><button onClick={() => setDays(0)}>Cancel</button></span></div>}
-      <p className="muted small">A new scene, or starting a fight, lets everyone have another check for wounds. A new day also resets stimpacks and repair patches. An injury can be tried again after a week. Players can catch their breath when a fight ends, or when you let them after any other tense scene.</p>
+      <p className="muted small">Ending a scene, or starting a fight, lets everyone have another check for wounds. Drugs last until the scene or fight ends. A new day also resets stimpacks and repair patches. An injury can be tried again after a week. Players can catch their breath when a fight ends, or when you let them after any other tense scene.</p>
       {list.map((e) => <div key={e.id} className="row item"><span>{e.text}{e.alert && <em className="warn-text"> Only you see this: {e.alert}</em>}</span><button onClick={() => run(care.undoCare(e.id))}>Undo</button></div>)}
     </section>
   )

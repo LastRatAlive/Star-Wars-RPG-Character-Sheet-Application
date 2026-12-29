@@ -8,6 +8,7 @@ import { type Morality, type MoralityStory, thresholds } from './morality'
 import { type OwnedSignature, type SignatureInfo, signaturePrice, upgradePrice } from './signature'
 import type { Drive } from './drives'
 import type { Care } from './medicine'
+import { type Dose, drugged, raised, type Under } from './drugs'
 import type { Obligation, ObligationChange, ObligationNow, ObligationRequest } from './obligation'
 import { dicePool } from './dice'
 import type { Die } from './roller'
@@ -80,6 +81,8 @@ export interface Sheet {
   stance?: Stance // cover and guarded stance in the current fight
   effects?: Effects // what hits in the current fight did to them
   spent?: Spent // what they've used of their turn
+  doses?: Dose[] // drugs taken, until they've fully worn off
+  under?: Under[] // what those are doing now: worked out by the app, never saved
   recovered?: number // the scene they last caught their breath after
   adjustments: Adjustment[]
   abilities?: { name: string; text: string }[] // from the species
@@ -101,6 +104,9 @@ export interface GameData {
   signatures?: Record<string, SignatureInfo>
   powers?: Record<string, PowerInfo>
 }
+
+// Characteristics as they are now, with injuries and drugs counted.
+export const nowChars = (s: Pick<Sheet, 'chars' | 'crits' | 'under'>) => raised(charsNow(s.chars, s.crits), s.under)
 
 export interface Derived { value: number; parts: { label: string; amount: number }[] }
 
@@ -135,7 +141,7 @@ export const wear = (gear: Gear[], at: number): Gear[] => {
 
 export function derive(sheet: Sheet, specs: Record<string, SpecInfo>): Record<StatKey, Derived> {
   const shield = heldDefense(sheet.weapons)
-  const worn = wornNow(sheet.gear), chars = charsNow(sheet.chars, sheet.crits)
+  const worn = wornNow(sheet.gear), chars = nowChars(sheet)
   const best = (key: 'soak' | 'defense') => worn.reduce((m, g) => (g[key] > m.amount ? { label: g.name, amount: g[key] } : m), { label: '', amount: 0 })
   const moral = thresholds(sheet), side = sheet.darkSide ? 'Dark side' : 'Light side paragon'
   const base: Record<StatKey, Derived['parts']> = {
@@ -178,8 +184,8 @@ export function careerSkills(sheet: Sheet, data: GameData) {
 export function skillDice(sheet: Sheet, skill: string, data: GameData): Die[] {
   const info = data.skills[skill]
   if (!info) return []
-  const { yellow, green } = dicePool(charsNow(sheet.chars, sheet.crits)[info.char], sheet.skills[skill] ?? 0)
-  return [...Array<Die>(yellow).fill('y'), ...Array<Die>(green).fill('g')]
+  const { yellow, green } = dicePool(nowChars(sheet)[info.char], sheet.skills[skill] ?? 0)
+  return drugged([...Array<Die>(yellow).fill('y'), ...Array<Die>(green).fill('g')], sheet.under, skill, info.char)
 }
 
 // Spending XP. Each function gives the cost, or the reason it isn't allowed.
