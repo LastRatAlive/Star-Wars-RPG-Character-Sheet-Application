@@ -9,12 +9,13 @@ import { useGuest } from './guest'
 import { type Patient, usePatients } from './patients'
 import * as act from './poisonActions'
 import { DicePool, useRoll } from './Rolls'
-import { type GameData, type Gear, type Sheet, skillDice } from './rules/character'
+import { type GameData, type Gear, type Sheet, skillDice, talentRanks } from './rules/character'
 import { effectsNow, hinder } from './rules/effects'
 import type { CheckRoll } from './rules/medicine'
 import { npcDice } from './rules/npc'
 import { against, type Poison, poisonFor, type Toxin } from './rules/poison'
 import { type Die, parsePool } from './rules/roller'
+import { purposeDice } from './rules/talentDice'
 import { SAMPLE } from './sample'
 import { RulesText } from './Symbols'
 import { loadCrits, useGameData, usePoisons, useSheets, useSkills } from './useCharacters'
@@ -77,7 +78,7 @@ function Strip({ id, name, sheet }: { id: string; name: string; sheet: Sheet }) 
 }
 function PcCheck({ name, sheet, data, toxin, hidden, run, onRoll }: { name: string; sheet: Sheet; data: GameData; toxin: Pick<Toxin, 'dice'>; hidden?: boolean; run: Run; onRoll: (r: CheckRoll) => Promise<unknown> }) {
   const { enc } = useEncounter()
-  return <Check who={name} dice={[...skillDice(sheet, RESIST, data), ...hinder(effectsNow(sheet.effects, enc, name)), ...parsePool(toxin.dice)]} hidden={hidden} run={run} onRoll={onRoll} />
+  return <Check who={name} dice={[...skillDice(sheet, RESIST, data), ...purposeDice(talentRanks(sheet, data.specs), 'poison'), ...hinder(effectsNow(sheet.effects, enc, name)), ...parsePool(toxin.dice)]} hidden={hidden} run={run} onRoll={onRoll} />
 }
 function Check({ who, dice, hidden, run, onRoll }: { who: string; dice: Die[]; hidden?: boolean; run: Run; onRoll: (r: CheckRoll) => Promise<unknown> }) {
   const rollIt = useRoll(), [busy, setBusy] = useState(false)

@@ -13,6 +13,7 @@ import { type Dose, drugged, raised, type Under } from './drugs'
 import type { Obligation, ObligationChange, ObligationNow, ObligationRequest } from './obligation'
 import { dicePool } from './dice'
 import type { Die } from './roller'
+import { talentDice } from './talentDice'
 
 // Character sheet rules for FFG Star Wars. Every number on the sheet that can be worked out
 // is worked out here, with the parts that make it up, so the page can show why it is what it is.
@@ -183,11 +184,12 @@ export function careerSkills(sheet: Sheet, data: GameData) {
   ])
 }
 
-export function skillDice(sheet: Sheet, skill: string, data: GameData): Die[] {
+// `plain` leaves talents out, for a roll where the player picks them.
+export function skillDice(sheet: Sheet, skill: string, data: GameData, plain = false): Die[] {
   const info = data.skills[skill]
   if (!info) return []
   const { yellow, green } = dicePool(nowChars(sheet)[info.char], sheet.skills[skill] ?? 0)
-  return drugged([...Array<Die>(yellow).fill('y'), ...Array<Die>(green).fill('g')], sheet.under, skill, info.char)
+  return [...drugged([...Array<Die>(yellow).fill('y'), ...Array<Die>(green).fill('g')], sheet.under, skill, info.char), ...(plain ? [] : talentDice(talentRanks(sheet, data.specs), skill))]
 }
 
 // Spending XP. Each function gives the cost, or the reason it isn't allowed.

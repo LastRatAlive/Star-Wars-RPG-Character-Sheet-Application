@@ -12,11 +12,13 @@ import { db } from './firebase'
 import type { Bio, NpcCard } from './model'
 import { Portrait } from './Portrait'
 import { DicePool, useRoll } from './Rolls'
-import { type Sheet, skillDice, type Weapon } from './rules/character'
+import { type Sheet, skillDice, talentRanks, type Weapon } from './rules/character'
 import { d100 } from './rules/crits'
 import { against, type Band, bandsFor, EXTRA_COST, MISSED_BLAST_COST, oneHanded, pairAgainst, pairBands, pay, critTriggers, currentSlot, type Encounter, foeFrom, type Foe, type Hit, isClose, pastRange, fromKey, type Person, personFor, slots, stillToAct, turnKey } from './rules/encounter'
 import { type Npc, npcDice, standing } from './rules/npc'
 import { type Die, type RollResult } from './rules/roller'
+import { purposeDice, type Situation, tickedDice } from './rules/talentDice'
+import { Situations } from './Situations'
 import { aimDice, aimNow, coverNow, defenseNow, guardedNow, type Stance } from './rules/stance'
 import { type Active, EFFECTS, type EffectKind, effectsNow, type Effects, turnsLeft } from './rules/effects'
 import { edge, edgeText, qualities, type Trigger, triggers as triggersOf } from './rules/qualities'
@@ -28,6 +30,8 @@ export type Run = (p: Promise<unknown>) => void
 export interface AttackSpec {
   who: string; weapon: Weapon; dice: Die[]; damage?: number
   lethal?: number // ranks of Lethal Blows
+  maybe?: Situation[] // talents that depend on the target or the moment
+  plus?: (skill: string, band?: Band) => { amount: number; names: string[] } // damage talents add to one hit
   at: 'foe' | 'pc'
   hidden?: boolean // the attacker is an NPC the players haven't seen
   me: Person; stance?: Stance
@@ -52,7 +56,7 @@ export function EncounterProvider({ enc, isGM, player, email, npcs, bios, cards,
   const [error, setError] = useState('')
   const used = (a: AttackSpec, moves: number) => { if (enc) { setError(''); act.takeTurn(a.me.kind, a.me.id, enc, { actions: 1, moves }).catch((e) => setError(e.message ?? String(e))) } }
   // Attacking uses the action, and any aiming not already counted.
-  const plain = (a: AttackSpec, aim: Die[] = aimDice(aimNow(a.stance, enc), false), moves = 0) => { rollIt(a.who, a.weapon.name + edgeText(edge(a.weapon.qualities)), [...a.dice, ...aim], a.damage, weaponSound(a.weapon), a.hidden); used(a, moves) }
+  const plain = (a: AttackSpec, aim: Die[] = aimDice(aimNow(a.stance, enc), false), moves = 0, plus = a.plus?.(a.weapon.skill).amount ?? 0) => { rollIt(a.who, a.weapon.name + edgeText(edge(a.weapon.qualities)), [...a.dice, ...aim], a.damage === undefined ? undefined : a.damage + plus, weaponSound(a.weapon), a.hidden); used(a, moves) }
   // NPCs lent to players are on their side. Only the GM's app attacks that side, and it knows them all.
   const lent = !isGM || !enc ? [] : Object.entries(npcs ?? {}).filter(([id, n]) => n.player && !enc.foes[id] && standing(n)).map(([id, n]) => ({ id, name: n.name, state: foeFrom(n, undefined, enc, id).state, kind: 'ally' as const }))
   const targets = (a: Pick<AttackSpec, 'at'>): Target[] => (!enc ? [] : a.at === 'pc' ? [...Object.entries(bios).map(([id, b]) => ({ id, name: b.name, state: '', kind: 'pc' as const })), ...lent] : Object.entries(enc.foes).filter(([, f]) => !f.down).map(([id, f]) => ({ id, name: f.name, state: f.state, kind: 'foe' as const })))
@@ -67,7 +71,7 @@ export function EncounterProvider({ enc, isGM, player, email, npcs, bios, cards,
       {peek && <Peek bio={peek.kind === 'character' ? bios[peek.id] : undefined} card={peek.kind === 'npc' ? cards[peek.id] : undefined} onClose={() => setPeek(null)} />}
       {error && <div className="gm-message" role="alert"><span className="bad-text">Their turn couldn't be updated: {error}</span></div>}
       {isGM && enc && npcs && <HitEngine enc={enc} npcs={npcs} bios={bios} email={email} player={player} />}
-      {enc && spec && <AttackDialog enc={enc} spec={spec} targets={targets(spec)} near={near} npcs={npcs ?? {}} isGM={isGM} player={player} email={email} onRolled={(moves) => used(spec, moves)} onPlain={(aim, moves) => { plain(spec, aim, moves); setSpec(null) }} onClose={() => setSpec(null)} />}
+      {enc && spec && <AttackDialog enc={enc} spec={spec} targets={targets(spec)} near={near} npcs={npcs ?? {}} isGM={isGM} player={player} email={email} onRolled={(moves) => used(spec, moves)} onPlain={(aim, moves, plus) => { plain(spec, aim, moves, plus); setSpec(null) }} onClose={() => setSpec(null)} />}
     </EncounterContext.Provider>
   )
 }
@@ -151,7 +155,7 @@ export interface Target { id: string; name: string; state: string; kind: Hit['ki
 const NO_STATS = { melee: 0, ranged: 0, adversary: 0 }
 
 function AttackDialog({ enc, spec, targets, near, npcs, isGM, player, email, onRolled, onPlain, onClose }: {
-  enc: Encounter; spec: AttackSpec; targets: Target[]; near: Caught[]; npcs: Record<string, Npc>; isGM: boolean; player: string; email: string; onRolled: (moves: number) => void; onPlain: (aim: Die[], moves: number) => void; onClose: () => void
+  enc: Encounter; spec: AttackSpec; targets: Target[]; near: Caught[]; npcs: Record<string, Npc>; isGM: boolean; player: string; email: string; onRolled: (moves: number) => void; onPlain: (aim: Die[], moves: number, plus: number) => void; onClose: () => void
 }) {
   const w = spec.weapon
   const [other, setOther] = useState('') // the weapon in their other hand
@@ -173,6 +177,8 @@ function AttackDialog({ enc, spec, targets, near, npcs, isGM, player, email, onR
   const held = aimNow(spec.stance, enc) // aimed already, this turn or last
   const [aim, setAim] = useState(held) // maneuvers spent aiming
   const [spot, setSpot] = useState(false)
+  const [ticked, setTicked] = useState<string[]>([])
+  const helps = tickedDice(spec.maybe ?? [], ticked), plus = spec.plus?.(w.skill, band) ?? { amount: 0, names: [] }
   const [boost, setBoost] = useState(0)
   const [setback, setSetback] = useState(0)
   const [stun, setStun] = useState(q.stunOnly)
@@ -197,7 +203,7 @@ function AttackDialog({ enc, spec, targets, near, npcs, isGM, player, email, onR
   const loads = [spec.burden(w), second ? spec.burden(second.weapon) : 0]
   const luck = edge(w.qualities) + (second ? edge(second.weapon.qualities) : 0) // advantage or threat that comes with the weapon
   const dice = second ? spec.pair!.dice(w.skill, second.weapon.skill) : spec.dice
-  const extra = [...(second ? pairAgainst(w, second.weapon, band, stats ?? NO_STATS, spray ? 1 : 0, loads) : against(w, band, stats ?? NO_STATS, (spray ? 1 : 0) + loads[0])), ...aimDice(aim, spot), ...Array<Die>(boost).fill('b'), ...Array<Die>(setback).fill('s')]
+  const extra = [...(second ? pairAgainst(w, second.weapon, band, stats ?? NO_STATS, spray ? 1 : 0, loads) : against(w, band, stats ?? NO_STATS, (spray ? 1 : 0) + loads[0])), ...aimDice(aim, spot), ...helps, ...Array<Die>(boost).fill('b'), ...Array<Die>(setback).fill('s')]
   const triggers = result ? critTriggers({ ...result, ...purse }, inHand.weapon.crit) : 0
   const bonus = (q.vicious + (spec.lethal ?? 0) + (uses - 1)) * 10
 
@@ -205,7 +211,7 @@ function AttackDialog({ enc, spec, targets, near, npcs, isGM, player, email, onR
     const targetName = targets.find((t) => t.id === target)?.name ?? ''
     setName(targetName); setMark(target)
     onRolled(Math.max(0, aim - held))
-    rollIt(spec.who, `${w.name}${second ? ` and ${second.weapon.name}` : ''} at ${targetName}${edgeText(luck)}`, [...dice, ...extra], spec.damage, weaponSound(w), spec.hidden, (raw) => { const r = { ...raw, advantage: raw.advantage + luck }; setResult(r); setPurse({ advantage: r.advantage, triumph: r.triumph }); setDamage((spec.damage ?? 0) + Math.max(0, r.success)) })
+    rollIt(spec.who, `${w.name}${second ? ` and ${second.weapon.name}` : ''} at ${targetName}${edgeText(luck)}`, [...dice, ...extra], spec.damage === undefined ? undefined : spec.damage + plus.amount, weaponSound(w), spec.hidden, (raw) => { const r = { ...raw, advantage: raw.advantage + luck }; setResult(r); setPurse({ advantage: r.advantage, triumph: r.triumph }); setDamage((spec.damage ?? 0) + plus.amount + Math.max(0, r.success)) })
   }
   const send = (crit: boolean) => {
     setError('')
@@ -245,12 +251,14 @@ function AttackDialog({ enc, spec, targets, near, npcs, isGM, player, email, onR
         <div className="targets">{['No', 'One maneuver', 'Two maneuvers'].map((l, i) => <button key={l} aria-pressed={aim === i} onClick={() => setAim(i)}>{l}</button>)}</div>
         {aim > held && <p className="muted small">Uses {aim - held === 1 ? 'a maneuver' : 'both maneuvers'} this turn.</p>}
         {aim > 0 && <label className="toggle"><input type="checkbox" checked={spot} onChange={(e) => setSpot(e.target.checked)} /> At something in particular, such as a weapon or a leg (setback instead of boost)</label>}
+        {!!spec.maybe?.length && <><h3>Talents</h3><Situations list={spec.maybe} ticked={ticked} onChange={setTicked} /></>}
+        {plus.amount > 0 && <p className="muted small">{plus.names.join(' and ')}: +{plus.amount} damage on this hit.</p>}
         <div className="row wrap">{step('Boost', boost, setBoost)}{step('Setback', setback, setSetback)}</div>
         {q.canStun && <label className="toggle"><input type="checkbox" checked={stun} onChange={(e) => setStun(e.target.checked)} /> Set to stun</label>}
         {q.canStun && stun && !['Engaged', 'Short'].includes(band) && <p className="warn-text">Set to stun, a weapon only reaches short range.</p>}
         <p><DicePool dice={[...dice, ...extra]} /></p>
         <p className="muted small">Difficulty and the target's defenses are already in. Dice you set in the tray join too.</p>
-        <div className="row wrap"><button className="primary roll-now" disabled={!target || !stats} onClick={go}>{target ? 'Roll attack' : 'Pick a target'}</button><button onClick={() => onPlain(aimDice(aim, spot), Math.max(0, aim - held))}>Roll without a target</button></div>
+        <div className="row wrap"><button className="primary roll-now" disabled={!target || !stats} onClick={go}>{target ? 'Roll attack' : 'Pick a target'}</button><button onClick={() => onPlain([...aimDice(aim, spot), ...helps], Math.max(0, aim - held), plus.amount)}>Roll without a target</button></div>
       </div> : <div className="attack" role="status">
         <span className="big-result"><strong className={result.succeeded ? 'ok-text' : 'bad-text'}>{result.succeeded ? 'Hit' : 'Miss'}</strong><Net r={result} /></span>
         {luck !== 0 && <p className="muted small">Includes{edgeText(luck).replace(/[()]/g, '')}.</p>}
@@ -414,7 +422,7 @@ export function Initiative({ actors, sheets, lent, run, save = act.playerInitiat
   const ready = a.npc ? !!skills : !!data && !!sheet && sheet.specs.every((s) => data.specs[s.key])
   const go = (skill: 'COOL' | 'VIGIL', label: string) => {
     setBusy(a.key); setTimeout(() => setBusy((b) => (b === a.key ? '' : b)), 3000)
-    rollIt(a.name, `Initiative (${label})`, a.npc ? npcDice(lent[a.id], skill, skills!) : skillDice(sheet!, skill, data!), undefined, undefined, undefined,
+    rollIt(a.name, `Initiative (${label})`, a.npc ? npcDice(lent[a.id], skill, skills!) : [...skillDice(sheet!, skill, data!), ...purposeDice(talentRanks(sheet!, data!.specs), 'initiative')], undefined, undefined, undefined,
       (r) => run(save(a.key, a.name, { s: Math.max(0, r.success), a: r.advantage })))
   }
   return <span className="row wrap tight">

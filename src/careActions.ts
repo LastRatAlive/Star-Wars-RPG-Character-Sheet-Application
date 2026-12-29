@@ -52,11 +52,11 @@ export const encounterOver = (fresh: boolean) => runTransaction(db, async (tx) =
   tx.set(clockRef(), { ...c, scene, rest: scene, over: (c.over ?? 0) + 1 })
 })
 // One strain back for each success, once per encounter.
-export const recover = (id: string, successes: number) => runTransaction(db, async (tx) => {
+export const recover = (id: string, successes: number, extra = 0) => runTransaction(db, async (tx) => {
   const sheet = doc(db, at(`sheets/${id}`))
   const c = { ...CLOCK, ...(await tx.get(clockRef())).data() }, s = (await tx.get(sheet)).data() as Sheet
   if (!canRecover(c, s.recovered)) throw new Error('They have already caught their breath')
-  tx.update(sheet, { strain: Math.max(0, s.strain - Math.max(0, successes)), recovered: c.scene })
+  tx.update(sheet, { strain: Math.max(0, s.strain - Math.max(0, successes) - extra), recovered: c.scene })
 })
 
 type Specs = Record<string, SpecInfo>

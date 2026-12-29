@@ -11,7 +11,8 @@ import { Initiative, type Run } from './Encounter'
 import { db } from './firebase'
 import type { Bio, Craft, CrewMember, Department, Member, Ship, StationId, StationInfo, ZoneId } from './model'
 import { DicePool, useAnnounce, useRoll } from './Rolls'
-import { nowChars, type Sheet, type SkillInfo } from './rules/character'
+import { nowChars, type Sheet, type SkillInfo, talentRanks } from './rules/character'
+import { talentDice } from './rules/talentDice'
 import { weaponReady } from './rules/combat'
 import { drugged } from './rules/drugs'
 import { commandDice } from './rules/dice'
@@ -23,7 +24,7 @@ import { teamSound } from './rules/sounds'
 import { AddEnemy, EnemyPanel, FireDialog, type Gun, type Target } from './ShipFire'
 import * as act from './shipRoundActions'
 import { PowerPanel, STATIONS, type Team, teamsOf } from './Station'
-import { useSheets, useSkills } from './useCharacters'
+import { useGameData, useSheets, useSkills } from './useCharacters'
 import { Opposing } from './Opposing'
 import { AddWing, Launch, WingPanel } from './Wing'
 import { wingOf } from './rules/wings'
@@ -173,6 +174,8 @@ function Officer({ slot, turn, ship, craft, round, teams, skills, effects, bios,
   const [busy, setBusy] = useState(false)
   const id = Object.keys(bios).find((k) => bios[k].name === turn.who)
   const sheet: Sheet | undefined = id ? sheets?.[id] : undefined
+  const { data } = useGameData(sheet)
+  const helps = (skill: string) => (sheet && data ? talentDice(talentRanks(sheet, data.specs), skill) : [])
   const can = (me.isGM || turn.by === me.name) && !!sheet
   const left = ORDERS - turn.orders.length
 
@@ -191,11 +194,11 @@ function Officer({ slot, turn, ship, craft, round, teams, skills, effects, bios,
   // Firing is an order too, but the shot picks its own difficulty.
   const [firing, setFiring] = useState<{ kind: 'action' | 'team'; name: string; team?: string; base: Die[]; check: Check; which: (id: string, team: string) => boolean } | null>(null)
   const targets = targetsOf(round)
-  const baseFor = (t: Team) => commandDice(t.d.rank, sheet!.skills[skillOf(t, skills)] ?? 0, t.setback, info?.rapport?.[t.id])
+  const baseFor = (t: Team) => [...commandDice(t.d.rank, sheet!.skills[skillOf(t, skills)] ?? 0, t.setback, info?.rapport?.[t.id]), ...helps(skillOf(t, skills))]
   const fire = (t: Team) => setFiring({ kind: 'team', name: t.d.name, team: t.id, base: baseFor(t), check: { team: t.id, skill: skillOf(t, skills), officer: true }, which: (_, team) => team === t.id })
   const [oid, setOid] = useState('')
-  const command = (t: Team) => give('team', t.d.name, { team: t.id, skill: skillOf(t, skills), officer: true }, commandDice(t.d.rank, sheet!.skills[skillOf(t, skills)] ?? 0, t.setback, info?.rapport?.[t.id]), t.d.gives, { zone: t.d.currentZone ?? t.d.zone }, teamSound(skillOf(t, skills)))
-  const diceFor = (t: Team) => withEffects(commandDice(t.d.rank, sheet!.skills[skillOf(t, skills)] ?? 0, t.setback, info?.rapport?.[t.id]), helping(effects, { team: t.id, skill: skillOf(t, skills), officer: true }))
+  const command = (t: Team) => give('team', t.d.name, { team: t.id, skill: skillOf(t, skills), officer: true }, baseFor(t), t.d.gives, { zone: t.d.currentZone ?? t.d.zone }, teamSound(skillOf(t, skills)))
+  const diceFor = (t: Team) => withEffects(baseFor(t), helping(effects, { team: t.id, skill: skillOf(t, skills), officer: true }))
   const own = teams.filter((t) => t.d.station === turn.station), others = teams.filter((t) => t.d.station !== turn.station)
   const teamRow = (t: Team) => {
     const used = usedBy(round, t.id)
@@ -221,8 +224,8 @@ function Officer({ slot, turn, ship, craft, round, teams, skills, effects, bios,
           <Launch craft={craft} waiting={round.due.flatMap((d) => d.launch ?? [])} onLaunch={(c, name) => { const o = act.newId(); run(act.placeOrder(slot, { id: o, kind: 'move', name: `Launch ${name}`, said: '', result: 'Launching' }, [], { effect: null, due: { id: `${o}l`, text: `${turn.who}: launch ${name}`, strain: 0, hull: 0, zone: '', launch: c } })) }} />
           {canOrder(turn.orders, 'action') && info && <><h3>Special actions</h3>
             {info.actions.map((a, i) => skills[a.skill] && <Special key={a.name} name={a.name} effect={a.effect} skill={skills[a.skill].name} gives={info.gives?.[i]} teams={departments} busy={busy}
-              dice={withEffects(officerDice(sheet!, a.skill, skills), helping(effects, { skill: a.skill, officer: true }))}
-              onGive={(pick) => info.gives?.[i]?.fire && targets.length ? setFiring({ kind: 'action', name: a.name, base: officerDice(sheet!, a.skill, skills), check: { skill: a.skill, officer: true }, which: (w) => { const f = info.gives![i].fire!; return f === 'any' || f.includes(w) } }) : give('action', a.name, { skill: a.skill, officer: true }, officerDice(sheet!, a.skill, skills), info.gives?.[i], pick)} />)}</>}
+              dice={withEffects([...officerDice(sheet!, a.skill, skills), ...helps(a.skill)], helping(effects, { skill: a.skill, officer: true }))}
+              onGive={(pick) => info.gives?.[i]?.fire && targets.length ? setFiring({ kind: 'action', name: a.name, base: [...officerDice(sheet!, a.skill, skills), ...helps(a.skill)], check: { skill: a.skill, officer: true }, which: (w) => { const f = info.gives![i].fire!; return f === 'any' || f.includes(w) } }) : give('action', a.name, { skill: a.skill, officer: true }, [...officerDice(sheet!, a.skill, skills), ...helps(a.skill)], info.gives?.[i], pick)} />)}</>}
         </>}
       {firing && <FireDialog who={firing.kind === 'team' ? firing.name : turn.who} dice={firing.base} sil={ship.silhouette} targets={targets} guns={gunsFor(ship, round, effects, firing.check, firing.base, firing.which)}
         onRoll={(g, t, r) => { const o = act.newId(); setOid(o)

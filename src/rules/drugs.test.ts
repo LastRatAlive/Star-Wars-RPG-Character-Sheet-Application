@@ -6,8 +6,8 @@ import { CLOCK, type Clock } from './medicine'
 const rush: Drug = { name: 'Rush', items: ['Rush (dose)'], text: '', link: '', effects: [{ when: 'scene', chars: ['AG'], upgrade: 1 }, { when: 'after', chars: ['AG', 'CUN'], dice: 's' }] }
 const strong: Drug = { name: 'Strong', items: ['Strong'], text: '', link: '', strain: 2, keeps: true, effects: [{ when: 'scene', raise: { BR: 1 } }, { when: 'session', noRecover: true }] }
 const gear = [{ name: 'Rush (dose)', quantity: 2, encumbrance: 0, note: '', worn: false, soak: 0, defense: 0 }, { name: 'Strong', quantity: 1, encumbrance: 0, note: '', worn: false, soak: 0, defense: 0 }]
-const sheet = { chars: { BR: 6, AG: 3, INT: 2, CUN: 2, WIL: 2, PR: 2 }, crits: [], skills: { SHOOT: 1 }, gear, strain: 0 } as unknown as Sheet
-const data = { skills: { SHOOT: { name: 'Shoot', char: 'AG', group: 'Combat' }, SNEAK: { name: 'Sneak', char: 'CUN', group: 'General' } } } as unknown as GameData
+const sheet = { chars: { BR: 6, AG: 3, INT: 2, CUN: 2, WIL: 2, PR: 2 }, crits: [], skills: { SHOOT: 1 }, gear, strain: 0, specs: [] } as unknown as Sheet
+const data = { specs: {}, skills: { SHOOT: { name: 'Shoot', char: 'AG', group: 'Combat' }, SNEAK: { name: 'Sneak', char: 'CUN', group: 'General' } } } as unknown as GameData
 const dice = (s: Sheet, c: Clock, k = 'SHOOT') => skillDice(withDrugs(s, c), k, data).join('')
 const took = { ...sheet, ...takeDose(sheet, 'a', 'rush', rush, 'Rush (dose)', CLOCK) } as Sheet
 

@@ -10,7 +10,7 @@ import { playSound, useSoundFeed } from './sound'
 import { usePhone } from './usePhone'
 import { Faces, Hints, Net } from './Symbols'
 import type { Setting } from './rules/hints'
-import { roll, usesDice, tally, upgrade, type Die, type RollResult } from './rules/roller'
+import { type RealDie, roll, settle, usesDice, tally, upgrade, type Die, type RollResult } from './rules/roller'
 
 // The table's shared dice. Every roll in the app goes through here: it adds the dice set in
 // the sidebar, rolls, and saves the result so everyone sees it. A secret roll is saved under
@@ -31,8 +31,8 @@ export const useRoll = () => useContext(RollContext)
 const TrayContext = createContext<{ setOpen: (open: boolean) => void; extra: number; destiny: (() => void) | null }>({ setOpen: () => {}, extra: 0, destiny: null })
 export const useTray = () => useContext(TrayContext)
 
-const EXTRAS: [Die, string][] = [['p', 'Difficulty'], ['r', 'Challenge'], ['b', 'Boost'], ['s', 'Setback'], ['g', 'Ability'], ['y', 'Proficiency'], ['w', 'Force']]
-const NONE: Record<Die, number> = { p: 0, r: 0, b: 0, s: 0, g: 0, y: 0, w: 0 }
+const EXTRAS: [RealDie, string][] = [['p', 'Difficulty'], ['r', 'Challenge'], ['b', 'Boost'], ['s', 'Setback'], ['g', 'Ability'], ['y', 'Proficiency'], ['w', 'Force']]
+const NONE: Record<RealDie, number> = { p: 0, r: 0, b: 0, s: 0, g: 0, y: 0, w: 0 }
 
 // Force dice alone neither succeed nor fail.
 const tone = (r: Shown) => (!usesDice(r.faces, 'gyprbs') ? '' : r.result.succeeded ? 'ok-text' : 'bad-text')
@@ -69,7 +69,7 @@ export function RollTable({ player, isGM, players, guest, fights, children }: { 
     .sort((a, b) => b.at.toMillis() - a.at.toMillis()).slice(0, SHOWN).map((r) => ({ ...r, result: tally(r.faces) })), [shared, hidden, practice])
 
   const run = (p: Promise<unknown>) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }
-  const pool = EXTRAS.flatMap(([d]) => Array<Die>(extra[d]).fill(d))
+  const pool = EXTRAS.flatMap(([d]) => Array<RealDie>(extra[d]).fill(d))
   const play = (sound: string) => { playSound(sound).catch((e) => console.warn('Sound not sent:', e)) }
   const destinyPool = useDoc<Destiny>(at('settings/destiny'))
   const side = isGM ? 'dark' : 'light'
@@ -78,7 +78,9 @@ export function RollTable({ player, isGM, players, guest, fights, children }: { 
   // A secret roll makes no sound, since that would give it away. It keeps the sound for "Show everyone".
   const rollIt: RollIt = (who, what, dice, damage, sound, hidden, onResult) => {
     const all = [...dice, ...pool]
-    const finish = (faces: Die[], label: string) => {
+    const finish = (faces: Die[], name: string) => {
+      const { cleared, eased } = settle(faces), talents = [cleared && `${cleared} setback removed`, eased && `${eased} easier`].filter(Boolean).join(', ')
+      const label = talents ? `${name} (${talents})` : name
       const hide = guest || (isGM && (secret || !!hidden))
       const result = roll(faces)
       setMine({ title: who === player ? label : `${who}: ${label}`, result, damage: damage ?? null, secret: hide })
@@ -136,7 +138,7 @@ export function RollTable({ player, isGM, players, guest, fights, children }: { 
       ))}
     </ul>
   )
-  const add = (d: Die, by: number) => setExtra((x) => ({ ...x, [d]: Math.min(6, Math.max(0, x[d] + by)) }))
+  const add = (d: RealDie, by: number) => setExtra((x) => ({ ...x, [d]: Math.min(6, Math.max(0, x[d] + by)) }))
   const tray = useMemo(() => ({ setOpen, extra: Object.values(extra).reduce((a, b) => a + b, 0), destiny: canJoin ? () => run(rollForDestiny(player, showDestiny)) : null }), [extra, canJoin, player])
 
   return (
@@ -239,5 +241,5 @@ export function DestinyCall() {
 }
 
 export function DicePool({ dice }: { dice: Die[] }) {
-  return <span className="pool" title={dice.join('')}>{dice.map((d, i) => <i key={i} className={`die die-${d}`} />)}</span>
+  return <span className="pool" title={settle(dice).dice.join('')}>{settle(dice).dice.map((d, i) => <i key={i} className={`die die-${d}`} />)}</span>
 }

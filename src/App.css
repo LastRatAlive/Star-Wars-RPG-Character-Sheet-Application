@@ -121,7 +121,7 @@ label.column { display: flex; flex-direction: column; align-items: stretch; gap:
 .portrait { padding: 0; overflow: hidden; width: 56px; height: 56px; flex: none; display: grid; place-content: center; border-radius: 6px; background: var(--inset); border: 1px solid var(--accent); color: var(--accent); font-weight: 700; letter-spacing: 0.05em; }
 .warn-text { color: var(--warn); }
 .sheet { display: grid; gap: 1rem; padding: 1rem 1.5rem 2rem; max-width: 1500px; margin: 0 auto; }
-.sheet-head { align-items: center; flex-wrap: wrap; } .sheet-head h1 { margin: 0; font-size: 1.4rem; } .xp b { font-size: 1.3rem; color: var(--accent); }
+.sheet-head { align-items: center; flex-wrap: wrap; } .sheet-head .bio-main { flex-basis: 15rem; } .sheet-head h1 { margin: 0; font-size: 1.4rem; } .xp b { font-size: 1.3rem; color: var(--accent); }
 .chars { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.6rem; }
 .char { text-align: center; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 0.6rem 0.3rem; }
 .char b { display: block; font-size: 1.8rem; } .char span { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
@@ -372,3 +372,4 @@ canvas.art-full { touch-action: none; cursor: grab; } canvas.art-full:active { c
 .foe-card > div { display: grid; min-width: 0; } .foe-card b { overflow-wrap: anywhere; font-size: 0.95rem; } .foe-card em { font-style: normal; color: var(--warn); }
 .foe-card.acting { outline: 2px solid var(--warn); } .foe-card.down { opacity: 0.5; filter: grayscale(1); }
 .board > .opposing { grid-column: 1 / -1; }
+.skill-roll .talent-note { display: block; font-size: 0.72rem; } .talent-use { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.35rem 0; } .talent-use small { display: block; margin-top: 0.15rem; }

@@ -3,10 +3,12 @@ import * as act from './actions'
 import { at } from './campaign'
 import { useDoc } from './data'
 import type { Arc, Bio, CrewMember, Department, Member, PowerActionId, Rapport, Ship, StationId, StationInfo } from './model'
-import { nowChars, type Sheet, type SkillInfo } from './rules/character'
-import { useSheets, useSkills } from './useCharacters'
+import { nowChars, type Sheet, type SkillInfo, talentRanks } from './rules/character'
+import { talentDice } from './rules/talentDice'
+import { useGameData, useSheets, useSkills } from './useCharacters'
 import { crewSetback, teamStatus, teamStrength } from './rules/crew'
 import { commandDice } from './rules/dice'
+import type { Die } from './rules/roller'
 import { RedAlertSwitch } from './RedAlert'
 import { DicePool, useRoll } from './Rolls'
 import { teamSound } from './rules/sounds'
@@ -50,6 +52,8 @@ export function Station({ station, ship, departments, crew, canAct, isGM, email,
   const [id, sheet] = mine.find(([k]) => k === chosen) ?? mine[0] ?? []
   const officer: Officer = id && sheet ? { name: bios[id]?.name ?? 'Officer', sheet } : null
 
+  const { data } = useGameData(sheet)
+  const helps = (skill: string) => (sheet && data ? talentDice(talentRanks(sheet, data.specs), skill) : [])
   const teams = useMemo(() => teamsOf(departments, crew), [departments, crew])
 
   if (skillError) return <p className="loading">Couldn't load the skill list: {skillError}</p>
@@ -57,7 +61,7 @@ export function Station({ station, ship, departments, crew, canAct, isGM, email,
   const own = teams.filter((t) => station === 'command' || t.d.station === station)
   const others = teams.filter((t) => !own.includes(t))
   const row = (t: Team, mineToMark: boolean) => (
-    <TeamRow key={t.id} t={t} officer={officer} skills={skills} rapport={info?.rapport?.[t.id]} showActed={ship.combat.active && !onOrders} quiet={!!onOrders}
+    <TeamRow key={t.id} t={t} officer={officer} helps={helps} skills={skills} rapport={info?.rapport?.[t.id]} showActed={ship.combat.active && !onOrders} quiet={!!onOrders}
       onActed={mineToMark && canAct && !onOrders ? () => run(act.setActed(t.id, !t.d.acted)) : undefined}
       onRapport={isGM && info ? (r) => run(act.setRapport(station, t.id, r)) : undefined} />
   )
@@ -76,7 +80,7 @@ export function Station({ station, ship, departments, crew, canAct, isGM, email,
         {others.length > 0 && <details><summary>Command another officer's team ({others.length})</summary>{others.map((t) => row(t, isGM))}</details>}
       </section>
       <div className="station-side">
-        {info && info.actions.length > 0 && !onOrders && <SpecialActions info={info} officer={officer} skills={skills} />}
+        {info && info.actions.length > 0 && !onOrders && <SpecialActions info={info} officer={officer} helps={helps} skills={skills} />}
         {station === 'engineering' && <PowerPanel ship={ship} canAct={canAct} run={run} />}
         {station === 'gunnery' && <GunneryPanel ship={ship} />}
       </div>
@@ -84,12 +88,12 @@ export function Station({ station, ship, departments, crew, canAct, isGM, email,
   )
 }
 
-function TeamRow({ t, officer, skills, rapport = { boost: 0, setback: 0 }, showActed, quiet, onActed, onRapport }: {
-  quiet: boolean; t: Team; officer: Officer; skills: Record<string, SkillInfo>; rapport?: Rapport; showActed: boolean; onActed?: () => void; onRapport?: (r: Rapport) => void
+function TeamRow({ t, officer, helps, skills, rapport = { boost: 0, setback: 0 }, showActed, quiet, onActed, onRapport }: {
+  quiet: boolean; t: Team; officer: Officer; helps: (skill: string) => Die[]; skills: Record<string, SkillInfo>; rapport?: Rapport; showActed: boolean; onActed?: () => void; onRapport?: (r: Rapport) => void
 }) {
   const rollIt = useRoll()
   const skill = t.d.commandSkill ?? Object.keys(skills).find((k) => skills[k].name === t.d.skill) ?? ''
-  const command = officer && commandDice(t.d.rank, officer.sheet.skills[skill] ?? 0, t.setback, rapport)
+  const command = officer && [...commandDice(t.d.rank, officer.sheet.skills[skill] ?? 0, t.setback, rapport), ...helps(skill)]
   const alone = commandDice(t.d.rank, 0, t.setback)
   const down = t.active === 0
   const sound = teamSound(skill)
@@ -124,14 +128,14 @@ function TeamRow({ t, officer, skills, rapport = { boost: 0, setback: 0 }, showA
   )
 }
 
-function SpecialActions({ info, officer, skills }: { info: StationInfo; officer: Officer; skills: Record<string, SkillInfo> }) {
+function SpecialActions({ info, officer, helps, skills }: { info: StationInfo; officer: Officer; helps: (skill: string) => Die[]; skills: Record<string, SkillInfo> }) {
   const rollIt = useRoll()
   return (
     <section className="panel">
       <h2>Special actions</h2>
       {info.actions.map((a) => {
         const s = skills[a.skill]
-        const dice = officer && s ? drugged(commandDice(nowChars(officer.sheet)[s.char], officer.sheet.skills[a.skill] ?? 0, 0), officer.sheet.under, a.skill, s.char) : []
+        const dice = officer && s ? [...drugged(commandDice(nowChars(officer.sheet)[s.char], officer.sheet.skills[a.skill] ?? 0, 0), officer.sheet.under, a.skill, s.char), ...helps(a.skill)] : []
         return (
           <div key={a.name} className="team">
             <div className="team-head"><b>{a.name}</b><span className="muted">{s?.name ?? a.skill}</span></div>

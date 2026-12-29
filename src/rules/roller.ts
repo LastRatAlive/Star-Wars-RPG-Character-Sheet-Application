@@ -1,10 +1,13 @@
 // FFG narrative dice (design plan wish list). Letters match the Discord dice bot the group
 // uses: y proficiency, g ability, b boost, p difficulty, r challenge, s setback, w Force.
-export type Die = 'y' | 'g' | 'b' | 'p' | 'r' | 's' | 'w'
+export type RealDie = 'y' | 'g' | 'b' | 'p' | 'r' | 's' | 'w'
+// Talents also put marks in a pool: x takes away a setback die and e makes the check one easier.
+// They're settled when the dice are rolled or shown, once every other die is in.
+export type Die = RealDie | 'x' | 'e'
 type Sym = 'S' | 'F' | 'A' | 'T' | 'R' | 'D' | 'L' | 'N' // success, failure, advantage, threat, triumph, despair, light, dark
 
 // Each face is a string of symbols; '' is a blank face.
-export const FACES: Record<Die, string[]> = {
+export const FACES: Record<RealDie, string[]> = {
   b: ['', '', 'S', 'SA', 'AA', 'A'],
   s: ['', '', 'F', 'F', 'T', 'T'],
   g: ['', 'S', 'S', 'SS', 'A', 'A', 'SA', 'AA'],
@@ -14,8 +17,19 @@ export const FACES: Record<Die, string[]> = {
   w: ['N', 'N', 'N', 'N', 'N', 'N', 'NN', 'L', 'L', 'LL', 'LL', 'LL'],
 }
 
-export function parsePool(text: string): Die[] {
-  return [...text.toLowerCase()].filter((c): c is Die => c in FACES)
+export function parsePool(text: string): RealDie[] {
+  return [...text.toLowerCase()].filter((c): c is RealDie => c in FACES)
+}
+
+export function settle(pool: Die[]): { dice: RealDie[]; cleared: number; eased: number } {
+  const dice = pool.filter((d): d is RealDie => d !== 'x' && d !== 'e')
+  let cleared = 0, eased = 0
+  const take = (d: RealDie) => { const i = dice.lastIndexOf(d); if (i < 0) return false; dice.splice(i, 1); return true }
+  for (const d of pool) {
+    if (d === 'x' && take('s')) cleared++
+    if (d === 'e' && (take('p') || take('r'))) eased++
+  }
+  return { dice, cleared, eased }
 }
 
 // Upgrading a pool once turns an ability die into a proficiency die, or adds an ability die
@@ -47,7 +61,7 @@ export function tally(faces: { die: Die; face: string }[]): RollResult {
 }
 
 export function roll(pool: Die[], random: () => number = Math.random): RollResult {
-  return tally(pool.map((die) => ({ die, face: FACES[die][Math.floor(random() * FACES[die].length)] })))
+  return tally(settle(pool).dice.map((die) => ({ die, face: FACES[die][Math.floor(random() * FACES[die].length)] })))
 }
 
 export function describe(r: RollResult) {

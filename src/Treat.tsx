@@ -15,7 +15,8 @@ import { SAMPLE } from './sample'
 import { type Care, canRecover, CLOCK, type Clock, dosesToday, type Kit, type Method, METHODS, type Option } from './rules/medicine'
 import { dulled } from './rules/drugs'
 import type { Die } from './rules/roller'
-import { type GameData, type Sheet, skillDice } from './rules/character'
+import { extraRest } from './rules/talentDice'
+import { type GameData, type Sheet, skillDice, talentRanks } from './rules/character'
 import { useGameData, useSheets } from './useCharacters'
 
 export interface TreatAs {
@@ -114,13 +115,14 @@ export function Recover({ id, name, sheet, data, run, strip }: RecoverProps & { 
   const rollIt = useRoll(), { enc } = useEncounter()
   const clock = { ...CLOCK, ...useDoc<Clock>(at('settings/medical')) }
   const [busy, setBusy] = useState(false)
+  const more = extraRest(talentRanks(sheet, data.specs))
   if (enc || !sheet.strain || !canRecover(clock, sheet.recovered)) return null
-  const go = (skill: string, label: string) => { setBusy(true); rollIt(name, `Catches their breath (${label})`, skillDice(sheet, skill, data), undefined, undefined, undefined, (r) => run(care.recover(id, r.success).finally(() => setBusy(false)))) }
+  const go = (skill: string, label: string) => { setBusy(true); rollIt(name, `Catches their breath (${label})`, skillDice(sheet, skill, data), undefined, undefined, undefined, (r) => run(care.recover(id, r.success, more).finally(() => setBusy(false)))) }
   const dull = dulled(sheet.under)
   if (dull) return strip ? null : <p className="muted">{dull} keeps you from shaking off strain this session.</p>
   return (
     <div className={strip ? 'gm-message' : 'row wrap'} role="status">
-      <span><b>{strip ? `${name} can catch their breath.` : 'Catch your breath.'}</b> Recover 1 strain for each success.</span>
+      <span><b>{strip ? `${name} can catch their breath.` : 'Catch your breath.'}</b> Recover 1 strain for each success{more > 0 && `, plus ${more} from a talent`}.</span>
       <span className="row wrap recover">{([['DISC', 'Discipline'], ['COOL', 'Cool']] as const).filter(([k]) => data.skills[k]).map(([k, l]) => <button key={k} className="primary" disabled={busy} onClick={() => go(k, l)}>{l} <DicePool dice={skillDice(sheet, k, data)} /></button>)}</span>
     </div>
   )
