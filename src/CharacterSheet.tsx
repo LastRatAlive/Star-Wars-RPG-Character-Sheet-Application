@@ -3,6 +3,7 @@ import { SAMPLE } from './sample'
 import { useMemo, useRef, useState } from 'react'
 import * as act from './actions'
 import { OwnerSelect } from './Characters'
+import { RemoveCharacter } from './Removed'
 import { DicePool, useRoll } from './Rolls'
 import { Turn, useEncounter } from './Encounter'
 import type { Bio, Member } from './model'
@@ -106,6 +107,7 @@ export function CharacterSheet({ id, bio, sheet, members, isGM, who, obligation,
           {isGM && <OwnerSelect id={id} owner={sheet.owner} members={members} who={who} run={run} />}
           {isGM && <AwardXp onAward={(n) => run(act.awardXp(who, id, n))} />}
           <button onClick={onBack}>All characters</button>
+          {isGM && id !== SAMPLE && <RemoveCharacter id={id} name={bio.name} who={who} run={run} onGone={onBack} />}
         </div>
       </section>
 

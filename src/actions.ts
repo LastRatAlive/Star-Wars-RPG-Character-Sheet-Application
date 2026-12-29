@@ -467,7 +467,7 @@ const gmObligation = () => doc(db, at('gm/obligation'))
 const publicObligation = () => doc(db, at('settings/obligation'))
 export interface PublicObligation { locked?: boolean; session?: string | null }
 
-async function changeObligation(fn: (sheets: Record<string, SheetT>, gm: GmObligation) => { sheets?: Record<string, Partial<SheetT>>; gm?: Partial<GmObligation>; session?: string | null }) {
+export async function changeObligation(fn: (sheets: Record<string, SheetT>, gm: GmObligation) => { sheets?: Record<string, Partial<SheetT>>; gm?: Partial<GmObligation>; session?: string | null }) {
   const ids = (await getDocs(collection(db, at('sheets')))).docs.map((d) => d.id)
   await runTransaction(db, async (tx) => {
     const sheets = Object.fromEntries(await Promise.all(ids.map(async (id) => [id, (await tx.get(sheetRef(id))).data() as SheetT] as const)))

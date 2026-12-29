@@ -8,6 +8,7 @@ import { MoralityPanel } from './Morality'
 import { AboutNote } from './Notes'
 import { aboutCharacter, aboutNpc } from './rules/people'
 import { Portrait } from './Portrait'
+import { RemovedCharacters } from './Removed'
 import { SAMPLE, type Sample } from './sample'
 import { SampleCard, SamplePage } from './SamplePage'
 import { CarePanel } from './Treat'
@@ -68,6 +69,7 @@ export function Characters({ bios, npcCards, members, email, isGM, who, obligati
       {isGM && <PoisonPanel />}
       {isGM && <MoralityPanel bios={list} sheets={sheets} />}
       {isGM && list.length > 0 && <PartyDrives list={list} sheets={sheets} />}
+      {isGM && <RemovedCharacters who={who} members={members} />}
       {Object.keys(npcCards).length > 0 && <h2 className="party-heading">People you know</h2>}
       {Object.entries(npcCards).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, c]) => (
         <section key={id} className="panel bio-card"><Portrait name={c.name} art={c.art} /><div className="bio-main"><b>{c.name}</b> <span className="muted">{c.role}</span>{c.blurb && <p>{c.blurb}</p>}<AboutNote about={aboutNpc(id, c)} name={c.name} notes={notes} email={email} isGM={isGM} /></div></section>
