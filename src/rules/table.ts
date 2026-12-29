@@ -1,14 +1,19 @@
+import type { Craft } from '../model'
 import { currentSlot, type Encounter, slots } from './encounter'
 import { type Die, summary, tally } from './roller'
+import type { ShipRound } from './shipRound'
+import { craftState, flyingIn, wingOf } from './wings'
 
 // What a panel on a virtual tabletop shows. The panel has no account, so this may hold only what
 // every player already sees: never emails, players' own names, hidden enemies or secret rolls.
 export interface TableSlot { name: string; roll: string; side: 'pc' | 'foe'; now: boolean; done: boolean; down: boolean }
 export interface TableSide { name: string; state: string; down: boolean }
 export interface TableRoll { id: string; title: string; faces: string; line: string; good: boolean | null }
+export interface TableFight { round: number; order: TableSlot[]; allies: TableSide[]; foes: TableSide[] }
 export interface TableView {
   title: string
-  fight: { round: number; order: TableSlot[]; allies: TableSide[]; foes: TableSide[] } | null
+  fight: TableFight | null
+  ships?: TableFight | null // a feed last written by an older copy of the app has none
   rolls: TableRoll[]
 }
 export interface SharedRoll { id: string; player: string; who: string; what: string; faces: { die: Die; face: string }[]; damage: number | null }
@@ -16,7 +21,24 @@ export interface SharedRoll { id: string; player: string; who: string; what: str
 const side = (list: Encounter['foes'] | undefined): TableSide[] =>
   Object.values(list ?? {}).map((f) => ({ name: f.name, state: f.state, down: f.down })).sort((a, b) => a.name.localeCompare(b.name))
 
-export function tableView(title: string, enc: Encounter | null, rolls: SharedRoll[]): TableView {
+// Our cruiser's officers, the wings flying with it, and the ships they face.
+function shipView(r: ShipRound, craft: Record<string, Craft>): TableFight {
+  const now = currentSlot(r)
+  return {
+    round: r.round,
+    order: slots(r).filter((s) => !(wingOf(r, s.id) && wingOf(r, s.id)!.from > r.round)).map((s) => {
+      const fixed = s.side === 'foe' || !!wingOf(r, s.id)
+      return { name: fixed ? s.name : s.who || 'Any officer', roll: fixed ? '' : s.name, side: s.side, now: !!now && now.id === s.id && now.side === s.side, done: s.done, down: s.skip }
+    }),
+    allies: Object.values(r.wings ?? {}).map((w) => {
+      const up = flyingIn(w, craft).length, one = craft[w.craft[0]]
+      return { name: w.name, state: w.craft.length > 1 ? `${up} of ${w.craft.length} flying` : one ? craftState(one) : 'gone', down: !up }
+    }).sort((a, b) => a.name.localeCompare(b.name)),
+    foes: side(r.foes),
+  }
+}
+
+export function tableView(title: string, enc: Encounter | null, rolls: SharedRoll[], ships: ShipRound | null = null, craft: Record<string, Craft> = {}): TableView {
   const now = enc && currentSlot(enc)
   return {
     title,
@@ -28,6 +50,7 @@ export function tableView(title: string, enc: Encounter | null, rolls: SharedRol
       })),
       allies: side(enc.allies), foes: side(enc.foes),
     },
+    ships: ships && shipView(ships, craft),
     rolls: rolls.map((r) => {
       const result = tally(r.faces), check = r.faces.some((f) => f.die !== 'w')
       return {

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Encounter } from './encounter'
+import { newShipRound } from './shipRound'
+import { withWings } from './wings'
 import { readCode, tableCode, tableView, type SharedRoll } from './table'
 
 const foe = (name: string, state: string, down = false) => ({ name, state, down, melee: 2, ranged: 1, adversary: 3, resist: 'rrp' })
@@ -20,6 +22,18 @@ describe('what the tabletop panel is sent', () => {
     expect(v.fight?.foes).toEqual([{ name: 'Boss', state: 'down', down: true }, { name: 'Masked thug', state: 'hurt', down: false }])
   })
   it('sends nothing about a fight when there is none', () => expect(tableView('Test', null, []).fight).toBeNull())
+  it('shows a ship fight, with our wings and how enemy ships look', () => {
+    const fighter = { name: 'F', type: '', pilot: '', silhouette: 3, armor: 2, notes: 'x', hullTrauma: 0, hullThreshold: 6, systemStrain: 0, strainThreshold: 7, speed: 5, handling: 3, defense: null, weapons: '', launched: true, destroyed: false }
+    const wing = { name: 'Alpha', craft: ['a', 'b'], by: 'Pat', agility: 3, gunners: '', from: 1 }
+    const craft = { a: fighter, b: { ...fighter, destroyed: true } }
+    const ship = withWings({ ...newShipRound('s'), init: { Pat: { who: 'Zara', s: 1, a: 0 }, 'wing:w': { who: 'Alpha', s: 5, a: 0 }, 'wing:l': { who: 'Late', s: 6, a: 0 } }, wings: { w: wing, l: { ...wing, name: 'Late', from: 2 } },
+      foes: { r: { ...foe('Raider', 'damaged'), init: { s: 2, a: 0 }, sil: 5, defense: { fore: 1, port: 1, starboard: 1, aft: 0 } } } }, craft)
+    const v = tableView('Test', null, [], ship, craft)
+    expect(v.ships?.order.map((s) => [s.name, s.roll, s.now])).toEqual([['Alpha', '', true], ['Raider', '', false], ['Any officer', 'Zara', false]])
+    expect(v.ships?.allies[0]).toEqual({ name: 'Alpha', state: '1 of 2 flying', down: false })
+    expect(v.ships?.foes).toEqual([{ name: 'Raider', state: 'damaged', down: false }])
+    for (const secret of ['Pat', 'resist', 'adversary']) expect(JSON.stringify(v)).not.toContain(secret)
+  })
   it('sends the character and the result, never the player or enemy stats', () => {
     const v = tableView('Test', enc, [roll(), roll({ id: 'd', who: 'Pat', what: 'Destiny', faces: [{ die: 'w', face: 'L' }], damage: null }), roll({ id: 'n', what: 'Rests', faces: [], damage: null })])
     expect(v.rolls.map((r) => [r.title, r.faces, r.good])).toEqual([['Zara: Pistol', 'g', true], ['Destiny', 'w', null], ['Zara: Rests', '', null]])

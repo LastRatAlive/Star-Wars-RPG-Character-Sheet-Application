@@ -366,3 +366,9 @@ canvas.art-full { touch-action: none; cursor: grab; } canvas.art-full:active { c
 .on-drugs small, .poisons .item small { display: block; margin: 0.15rem 0; }
 .add-wing details[open] { display: grid; gap: .5rem; }
 .add-wing details > :not(summary) { margin-top: .5rem; }
+
+.foe-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.6rem; }
+.foe-card { display: flex; align-items: center; gap: 0.7rem; min-width: 0; padding: 0.5rem 0.6rem; background: var(--inset); border: 1px solid var(--line); border-left: 3px solid var(--bad); border-radius: 4px; font-size: 0.85rem; }
+.foe-card > div { display: grid; min-width: 0; } .foe-card b { overflow-wrap: anywhere; font-size: 0.95rem; } .foe-card em { font-style: normal; color: var(--warn); }
+.foe-card.acting { outline: 2px solid var(--warn); } .foe-card.down { opacity: 0.5; filter: grayscale(1); }
+.board > .opposing { grid-column: 1 / -1; }

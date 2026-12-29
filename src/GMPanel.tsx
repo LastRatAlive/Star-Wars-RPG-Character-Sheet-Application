@@ -267,7 +267,7 @@ function TabletopPanel({ campaignName, run }: { campaignName: string; run: Run }
   return (
     <section className="panel gm-sounds">
       <h2>Owlbear Rodeo panel <span>{table ? 'ON' : 'OFF'}</span></h2>
-      <p className="muted">Shows the turn order, how hurt everyone looks, and dice results inside an Owlbear room. Players don't sign in. Secret rolls and hidden NPCs stay out.</p>
+      <p className="muted">Shows the turn order in fights between people and ships, how hurt everyone looks, and dice results inside an Owlbear room. Players don't sign in. Secret rolls and hidden NPCs stay out.</p>
       {!table && <button className="primary" disabled={table === undefined} onClick={() => run(startTable(campaignName))}>Turn on</button>}
       {table && <>
         <p className="muted small">1. In your Owlbear profile, press <b>Add Extension</b> and paste this link. Then turn the extension on for your room.</p>

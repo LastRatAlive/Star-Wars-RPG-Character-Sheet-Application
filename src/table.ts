@@ -3,7 +3,9 @@ import { useEffect, useState } from 'react'
 import { at } from './campaign'
 import { useDoc } from './data'
 import { db } from './firebase'
+import type { Craft } from './model'
 import type { Encounter } from './rules/encounter'
+import type { ShipRound } from './rules/shipRound'
 import { newFeedId } from './rules/sounds'
 import { type SharedRoll, tableView } from './rules/table'
 
@@ -29,7 +31,7 @@ export async function stopTable(id: string) {
 
 // Runs in the GM's open app. It writes only when the view differs from what's there, so two
 // open tabs don't answer each other. The update fails, harmlessly, once the feed is gone.
-export function useSendTable(isGM: boolean, title: string | undefined, enc: Encounter | null | undefined) {
+export function useSendTable(isGM: boolean, title: string | undefined, enc: Encounter | null | undefined, ships: ShipRound | null | undefined, craft: Record<string, Craft> | undefined) {
   const feed = useTableFeed(isGM)?.feed
   const [rolls, setRolls] = useState<SharedRoll[]>()
   const [sent, setSent] = useState<string>()
@@ -41,7 +43,7 @@ export function useSendTable(isGM: boolean, title: string | undefined, enc: Enco
     ]
     return () => { stops.forEach((stop) => stop()); setRolls(undefined); setSent(undefined) }
   }, [feed])
-  const next = title !== undefined && enc !== undefined && rolls ? JSON.stringify(tableView(title, enc, rolls)) : undefined
+  const next = title !== undefined && enc !== undefined && ships !== undefined && rolls ? JSON.stringify(tableView(title, enc, rolls, ships, craft)) : undefined
   useEffect(() => {
     if (!feed || !next || sent === undefined || next === sent) return
     const t = setTimeout(() => { updateDoc(feedDoc(feed), { data: next, at: serverTimestamp() }).catch((e) => console.warn('Tabletop panel not updated:', e)) }, 400)

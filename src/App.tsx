@@ -80,9 +80,11 @@ function Console({ user }: { user: User }) {
   const message = useDoc<{ text: string }>(at(`messages/${email || '_'}`), ok && member?.role === 'player')
   const drill = useDoc<{ active: boolean }>(at('gm/drill'), ok && member?.role === 'gm')
   const fight = useDoc<Encounter>(at('combat/state'), ok), enc = fight ?? null
-  useSendTable(isGM, campaign?.name, fight)
-  const savedRound = useDoc<ShipRound>(at('combat/ship'), shipOn) ?? null
+  const loadedRound = useDoc<ShipRound>(at('combat/ship'), shipOn), savedRound = loadedRound ?? null
   const round = useMemo(() => savedRound && craft ? withWings(savedRound, craft) : savedRound, [savedRound, craft])
+  // Undefined until it's known, so the panel isn't told a fight has ended while the page loads.
+  const shipNow = !campaign ? undefined : !shipOn ? null : loadedRound && !craft ? undefined : loadedRound && round
+  useSendTable(isGM, campaign?.name, fight, shipNow, craft)
   const [view, setView] = useHashView()
   // Which fight the Combat page shows, when there's a choice.
   const [scale, setScale] = useState<'people' | 'ship' | null>(null)
@@ -179,7 +181,7 @@ function Console({ user }: { user: User }) {
             ? <Station station={member.role === 'gm' ? gmStation : member.station!} ship={ship} departments={departments} crew={crew} canAct onOrders={round ? () => openFight('ship') : undefined}
                 isGM={isGM} email={email} members={members ?? {}} bios={bios ?? {}} />
             : <p className="loading">You don't have a station yet. Ask the GM to assign one.</p>)
-        : <BridgeBoard isGM={isGM} who={member.name} ship={ship} departments={departments} crew={crew} craft={craft} />}
+        : <BridgeBoard isGM={isGM} who={member.name} ship={ship} departments={departments} crew={crew} craft={craft} round={round} />}
     </div>
     </EncounterProvider>
     {phone && <PhoneTabs current={current} go={(id) => setView(id as View)} who={member.name} onSignOut={() => signOut(auth)}

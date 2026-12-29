@@ -2,7 +2,7 @@ import { initializeApp } from 'firebase/app'
 import { connectFirestoreEmulator, doc, getFirestore, onSnapshot } from 'firebase/firestore'
 import { useEffect, useState } from 'react'
 import { firebaseConfig, useEmulators } from '../firebaseConfig'
-import { readCode, type TableRoll, type TableSide, type TableView } from '../rules/table'
+import { readCode, type TableFight, type TableRoll, type TableSide, type TableView } from '../rules/table'
 import { saveRoomCode, useRoomCode } from './room'
 
 // A small page shown inside an Owlbear Rodeo room. It has no sign-in and only reads one record.
@@ -40,7 +40,7 @@ export function Panel() {
   return (
     <main>
       <header><h1>{view.title}</h1><a href={`${import.meta.env.BASE_URL}?campaign=${encodeURIComponent(readCode(code)!.campaign)}`} target="_blank" rel="noreferrer">Open the app</a></header>
-      {view.fight ? <Fight f={view.fight} /> : <p className="muted">No fight right now.</p>}
+      {view.fight && <Fight f={view.fight} />}{view.ships && <Fight f={view.ships} ships />}{!view.fight && !view.ships && <p className="muted">No fight right now.</p>}
       <h2>Dice</h2>
       {view.rolls.length === 0 && <p className="muted">No rolls yet.</p>}
       <ul className="rolls">{view.rolls.map((r) => <Roll key={r.id} r={r} />)}</ul>
@@ -49,17 +49,17 @@ export function Panel() {
   )
 }
 
-function Fight({ f }: { f: NonNullable<TableView['fight']> }) {
+function Fight({ f, ships }: { f: TableFight; ships?: boolean }) {
   return (
     <>
-      <h2>Turn order <span>Round {f.round}</span></h2>
+      <h2>{ships ? 'Ship turn order' : 'Turn order'} <span>Round {f.round}</span></h2>
       {f.order.length === 0 && <p className="muted">Nobody has rolled initiative yet.</p>}
       <ol className="turns">{f.order.map((s, i) => (
         <li key={i} className={`${s.side}${s.now ? ' now' : ''}${s.done || s.down ? ' done' : ''}`} aria-current={s.now || undefined}>
           <b>{s.name}</b>{s.roll && s.roll !== s.name && <small className="muted">{s.roll}'s roll</small>}{(s.down || s.done) && <small className="muted">{s.down ? 'down' : 'done'}</small>}
         </li>))}</ol>
-      {f.allies.length > 0 && <Side title="On your side" list={f.allies} />}
-      {f.foes.length > 0 && <Side title="Enemies" list={f.foes} />}
+      {f.allies.length > 0 && <Side title={ships ? 'Flying with you' : 'On your side'} list={f.allies} />}
+      {f.foes.length > 0 && <Side title={ships ? 'Opposing ships' : 'Enemies'} list={f.foes} />}
     </>
   )
 }

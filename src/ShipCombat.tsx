@@ -24,6 +24,7 @@ import { AddEnemy, EnemyPanel, FireDialog, type Gun, type Target } from './ShipF
 import * as act from './shipRoundActions'
 import { PowerPanel, STATIONS, type Team, teamsOf } from './Station'
 import { useSheets, useSkills } from './useCharacters'
+import { Opposing } from './Opposing'
 import { AddWing, Launch, WingPanel } from './Wing'
 import { wingOf } from './rules/wings'
 
@@ -83,6 +84,7 @@ export function ShipPage(p: Aboard) {
   return (
     <div className="sheet combat ship-combat">
       {error && <div className="panel error-bar">{error}</div>}
+      {!me.isGM && <Opposing round={round} />}
       <div className="sheet-cols">
         <div className="combat-side">
           <ShipOrder round={round} me={me} run={run} />
@@ -97,7 +99,6 @@ export function ShipPage(p: Aboard) {
                 {me.isGM && now?.side === 'pc' && <Assign round={round} slot={now.id} members={members} run={run} />}</section>}
           {me.isGM && Object.entries(enemies ?? {}).sort(([a, x], [b, y]) => +(b === now?.id) - +(a === now?.id) || x.name.localeCompare(y.name)).map(([id, e]) => round.foes[id] && <EnemyPanel key={id} id={id} e={e} acting={now?.id === id} round={round} ship={ship} craft={craft} departments={departments} crew={crew} effects={effects} who={me.name} run={run} />)}
           {ship.crits.some((c) => c.pick) && me.isGM && <p className="panel warn-text">A critical hit is waiting for you to pick a system, in GM control under Critical hits.</p>}
-          {!me.isGM && <Sighted round={round} />}
           {engineer && <PowerPanel ship={ship} canAct run={run} />}
           <Teams {...shared} />
           {me.isGM && <><Changes who={me.name} run={run} /><section className="panel"><EndShip onEnd={() => run(act.endShip(me.name))} /></section></>}
@@ -147,13 +148,6 @@ function Muster({ round, craft, members, bios, email, run }: { round: ShipRound;
       <AddWing round={round} craft={craft} members={members} run={run} />
       <AddEnemy run={run} /></section>
   )
-}
-
-// Enemy ships as players know them.
-function Sighted({ round }: { round: ShipRound }) {
-  const list = Object.entries(round.foes)
-  if (!list.length) return null
-  return <section className="panel"><h2>Enemy ships</h2>{list.map(([id, f]) => <div key={id} className="item with-face"><Portrait name={f.name} art={f.art} /><b>{f.name}</b> <span className={f.down ? 'bad-text' : 'muted'}>{f.state}</span></div>)}</section>
 }
 
 // What a battery or an officer can shoot at, and with.

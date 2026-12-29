@@ -10,6 +10,8 @@ import { hullLimit, speedNow, strainLimit } from './rules/crits'
 import { netDefense } from './rules/zones'
 import { Bar } from './Bar'
 import { Hangar } from './Hangar'
+import { Opposing } from './Opposing'
+import type { ShipRound } from './rules/shipRound'
 import { Fold, WideOnly } from './Fold'
 import { usePhone } from './usePhone'
 import { Portrait } from './Portrait'
@@ -37,12 +39,13 @@ function teamNote(teams: { status: string }[]) {
   return hurt ? <em className="warn-text">{hurt} of {teams.length} with losses</em> : `${teams.length} ${teams.length === 1 ? 'team' : 'teams'}, full strength`
 }
 
-export function BridgeBoard({ ship, departments, crew, craft, isGM, who }: {
+export function BridgeBoard({ ship, departments, crew, craft, round, isGM, who }: {
   isGM: boolean; who: string
   ship: Ship
   departments: Record<string, Department>
   crew: Record<string, CrewMember>
   craft: Record<string, Craft>
+  round: ShipRound | null
 }) {
   const teams = useMemo(() => {
     const byTeam: Record<string, CrewMember[]> = {}
@@ -63,6 +66,7 @@ export function BridgeBoard({ ship, departments, crew, craft, isGM, who }: {
 
   return (
     <div className="board">
+      {round && <Opposing round={round} />}
       <section className="panel vitals">
         <h2>Ship vitals</h2>
         {(isGM || picture?.art) && <div className="ship-face"><Portrait size="large" name={ship.name} art={picture?.art} onChange={isGM ? act.setShipArt : undefined} note="Everyone in the campaign can see it." /><b>{ship.name}</b></div>}
