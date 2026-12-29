@@ -2,7 +2,7 @@
 // them each time, so undoing a choice can never leave a stray number behind.
 import { type CatalogGear, type CatalogWeapon, addGear, toWeapon } from './catalog'
 import {
-  applyRequest, type CharKey, CHARACTERISTICS, DEDICATION, type GameData, type Sheet, specPrice, skillPrice, talentPrice,
+  applyRequest, requestPrice, type CharKey, CHARACTERISTICS, DEDICATION, type GameData, type Sheet, specPrice, skillPrice, talentPrice,
 } from './character'
 import { type Drive, type DriveKind, total } from './drives'
 import { addPower, forceRating, powerPrice } from './forcePower'
@@ -65,12 +65,13 @@ export interface Draft {
   raised: Partial<Record<CharKey, number>> // steps bought on each characteristic
   ranks: Record<string, number> // skill ranks bought with XP
   specs: string[] // extra specializations
-  talents: { spec: string; cell: number }[] // in the order bought
+  talents: { spec: string; cell: number; char?: CharKey }[] // in the order bought; char: what Dedication raises
   powers?: { power: string; cell: number }[] // Force powers and upgrades, in the order bought
   moral?: { start: MoralStart | null; story: MoralityStory }
   items: Purchase[]
   pocket: number | null // the d100 roll for pocket money
   appearance: string; background: string; story: string
+  npc?: { xp: number; adversary: number; dark: boolean } // one of the GM's NPCs: extra XP, and none of the limits on new characters
 }
 
 export const emptyDraft = (party: number): Draft => ({
@@ -141,7 +142,7 @@ export function freeRanks(d: Draft, r: Rules) {
   return out
 }
 
-export const maxRank = (d: Draft, r: Rules, skill: string) => r.species[d.species]?.limits?.[skill] ?? MAX_RANK
+export const maxRank = (d: Draft, r: Rules, skill: string) => (d.npc ? 5 : r.species[d.species]?.limits?.[skill] ?? MAX_RANK)
 
 export const STEPS = ['Concept', 'Obligation', 'Species', 'Career', 'Spend XP', 'Attributes', 'Motivation', 'Gear and looks', 'Review'] as const
 // Obligation and Morality share a step, since the book settles both before the species.
@@ -185,7 +186,7 @@ export function build(d: Draft, r: Rules): Built {
   const start = moral && choosesStart(r) && d.moral?.start ? MORAL_STARTS[d.moral.start] : null
   if (moral && choosesStart(r) && !start) bad(1, 'Choose what their Morality gives them')
   if (moral && !(story.strength.trim() && story.weakness.trim())) bad(1, 'Choose an emotional strength and weakness')
-  const xpTotal = grants.reduce((sum, g) => sum + g.grant.xp, 0) + bonuses.reduce((sum, b) => sum + BONUSES[b].xp, 0) + (start?.xp ?? 0)
+  const xpTotal = grants.reduce((sum, g) => sum + g.grant.xp, 0) + bonuses.reduce((sum, b) => sum + BONUSES[b].xp, 0) + (start?.xp ?? 0) + (d.npc?.xp ?? 0)
   const spent = { chars: 0, skills: 0, talents: 0, specs: 0, powers: 0 }
 
   // Characteristics first, one step at a time.
@@ -228,9 +229,10 @@ export function build(d: Draft, r: Rules): Built {
   for (const k of Object.keys(d.ranks)) if (d.ranks[k] > 0 && sheet.skills[k] > maxRank(d, r, k)) bad(4, `${r.data.skills[k]?.name ?? k} can't go above rank ${maxRank(d, r, k)} during creation`)
   for (const t of d.talents) {
     const cell = r.data.specs[t.spec]?.cells[t.cell]
-    const price = talentPrice(sheet, t.spec, t.cell, r.data)
-    if (!price.ok || !cell || cell.key === DEDICATION) { bad(4, `${cell?.name ?? 'A talent'}: ${cell?.key === DEDICATION ? 'ask for this one after creation' : price.ok ? 'unknown talent' : price.why}`); continue }
-    const done = applyRequest(sheet, { id: '', kind: 'talent', spec: t.spec, cell: t.cell }, r.data)
+    const ask = { id: '', kind: 'talent' as const, ...t }
+    const price = d.npc ? requestPrice(sheet, ask, r.data) : talentPrice(sheet, t.spec, t.cell, r.data)
+    if (!price.ok || !cell || (cell.key === DEDICATION && !d.npc)) { bad(4, `${cell?.name ?? 'A talent'}: ${cell?.key === DEDICATION && !d.npc ? 'ask for this one after creation' : price.ok ? 'unknown talent' : price.why}`); continue }
+    const done = applyRequest(sheet, ask, r.data)
     spent.talents += done.cost
     sheet = done.sheet
   }
@@ -244,18 +246,18 @@ export function build(d: Draft, r: Rules): Built {
   const left = xpTotal - spent.chars - spent.skills - spent.talents - spent.specs - spent.powers
   if (left < 0) bad(4, `Spent ${-left} XP too many`)
 
-  if (!(d.drives.some((x) => x.kind === 'motivation'))) bad(6, 'Add at least one motivation')
+  if (!d.npc && !(d.drives.some((x) => x.kind === 'motivation'))) bad(6, 'Add at least one motivation')
 
   for (const i of d.items) sheet = i.kind === 'weapon' ? { ...sheet, weapons: [...sheet.weapons, toWeapon(i.item)] } : { ...sheet, gear: addGear(sheet.gear, i.item) }
   const budget = STARTING_CREDITS + bonuses.reduce((sum, b) => sum + BONUSES[b].credits, 0) + (start?.credits ?? 0)
   const paid = d.items.reduce((sum, i) => sum + i.paid, 0)
-  if (paid > budget) bad(7, `Spent ${(paid - budget).toLocaleString('en-US')} credits too many`)
-  if (d.pocket === null) bad(7, 'Roll for pocket money')
+  if (paid > budget && !d.npc) bad(7, `Spent ${(paid - budget).toLocaleString('en-US')} credits too many`)
+  if (d.npc) { /* no pocket money */ } else if (d.pocket === null) bad(7, 'Roll for pocket money')
   else if (!Number.isInteger(d.pocket) || d.pocket < 1 || d.pocket > 100) bad(7, `Pocket money of ${d.pocket} isn't a d100 roll`)
   if (d.items.some((i) => !(i.paid >= 0))) bad(7, 'An item has a price below zero')
 
   return {
-    sheet: { ...sheet, xpAvailable: left, credits: budget - paid + (d.pocket ?? 0) + (s?.credits ?? 0) },
+    sheet: { ...sheet, xpAvailable: left, credits: Math.max(d.npc ? 0 : -Infinity, budget - paid) + (d.pocket ?? 0) + (s?.credits ?? 0) },
     free, xp: { total: xpTotal, ...spent, left }, credits: { budget, spent: paid, left: budget - paid }, problems,
   }
 }

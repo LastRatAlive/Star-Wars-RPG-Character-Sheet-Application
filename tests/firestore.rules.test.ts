@@ -606,6 +606,13 @@ describe('poisons', () => {
     await assertFails(setDoc(one(MATT, 'five'), ask({ extra: 1 })))
     await assertFails(getDoc(doc(as(MATT), C, 'gm/poisons/list/one')))
   })
+  it('keeps the GM\'s full NPC builds from players', async () => {
+    const at = 'gm/npcBuilds/list/boss'
+    await assertSucceeds(setDoc(doc(as(GM), C, at), { draft: {}, made: null }))
+    await assertFails(getDoc(doc(as(MATT), C, at)))
+    await assertFails(getDocs(collection(as(MATT), C, 'gm/npcBuilds/list')))
+    await assertFails(setDoc(doc(as(MATT), C, at), { draft: {}, made: null }))
+  })
   it("doesn't let a player give themself a poison to resist", async () => {
     const mine = doc(as(MATT), C, 'sheets', 'gunner')
     await assertFails(updateDoc(mine, { toxins: [{ id: 'a' }] }))

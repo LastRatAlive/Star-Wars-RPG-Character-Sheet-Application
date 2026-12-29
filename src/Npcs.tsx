@@ -24,10 +24,13 @@ import { useCollection } from './data'
 import { at } from './campaign'
 import type { CrewMember, Member } from './model'
 import { RulesText } from './Symbols'
+import { Builder } from './Builder'
+import { npcDraft, type NpcBuild } from './rules/fullNpc'
+import { emptyDraft } from './rules/creation'
 
 const KINDS: Record<NpcKind, string> = { minion: 'Minions', rival: 'Rival', nemesis: 'Nemesis' }
 const newId = () => Math.random().toString(36).slice(2, 12)
-type Editing = { id: string; npc: Npc; notes: string; isNew: boolean }
+type Editing = { id: string; npc: Npc; notes: string; isNew: boolean; build?: NpcBuild }
 
 // The GM's NPCs. Players can't load these, apart from any lent to them (see Squad below).
 // `start` opens a crew member's statblock, or begins one, when the GM arrives from the roster.
@@ -35,6 +38,8 @@ export function Npcs({ first, npcs, members, start, onStarted }: { first?: strin
   const { skills, error: skillError } = useSkills()
   const rollIt = useRoll()
   const notes = useCollection<{ text: string }>(at('gm/npcNotes/list'))
+  const builds = useCollection<NpcBuild>(at('gm/npcBuilds/list'))
+  const [building, setBuilding] = useState<string | null>(null)
   const players = Object.entries(members).filter(([, m]) => m.role === 'player')
   const lent = Object.values(npcs).filter((n) => n.player || n.temp).length
   const [open, setOpen] = useState<string | null>(first ?? null)
@@ -63,6 +68,14 @@ export function Npcs({ first, npcs, members, start, onStarted }: { first?: strin
   if (skillError) return <p className="loading">Couldn't load the skill list: {skillError}</p>
   if (!skills || !notes) return <p className="loading">Loading NPCs…</p>
   const shown = open ? npcs[open] : undefined
+  const unfinished = Object.entries(builds ?? {}).filter(([id]) => !npcs[id])
+  const startBuild = () => run(act.startNpcBuild(npcDraft(emptyDraft(4))).then((id) => { setEditing(null); setPicking(null); setBuilding(id) }))
+  if (building) {
+    const b = builds?.[building]
+    if (!b) return <p className="loading">Opening the character builder…</p>
+    return <Builder key={building} id={building} record={{ owner: 'npc', player: '', submitted: false, draft: b.draft }} npc={{ hasStatblock: !!npcs[building] }} obligation={false} morality={false} isGM email="npc" who="" members={undefined} bios={{}}
+      onClose={() => setBuilding(null)} onAdded={(id) => { setBuilding(null); setFilter(''); setOpen(id) }} />
+  }
 
   return (
     <div className="sheet npcs">
@@ -70,6 +83,8 @@ export function Npcs({ first, npcs, members, start, onStarted }: { first?: strin
       <div className="sheet-cols">
         <section className="panel">
           <h2>NPCs <button className="primary" onClick={() => { setEditing(null); setPicking({}) }}>New NPC</button></h2>
+          <button onClick={startBuild}>Build a full NPC</button>
+          {unfinished.map(([id, b]) => <button key={id} className="npc-row" onClick={() => setBuilding(id)}><span>{b.draft.name || 'Unnamed NPC'}</span><small className="warn-text inline">Still being built</small></button>)}
           <input className="wide-input" placeholder="Search name, role or group" value={filter} onChange={(e) => setFilter(e.target.value)} />
           {lent > 0 && <p className="row wrap"><span className="warn-text">{lent} with players</span><button title="Deletes handed-out copies. NPCs you lent directly come back with their wounds." onClick={() => run(act.takeBackNpcs(npcs))}>Take all back</button></p>}
           {groups.length === 0 && <p className="muted">No NPCs found.</p>}
@@ -91,13 +106,14 @@ export function Npcs({ first, npcs, members, start, onStarted }: { first?: strin
                 onSave={(n, text) => {
                   // Keep any damage dealt while the form was open.
                   const live = npcs[editing.id]
-                  run(act.saveNpc(editing.id, live ? { ...n, taken: live.taken, strainTaken: live.strainTaken, crits: live.crits ?? [], player: live.player } : n, text).then(() => { setOpen(editing.id); setEditing(null) }))
+                  run(act.saveNpc(editing.id, live ? { ...n, taken: live.taken, strainTaken: live.strainTaken, crits: live.crits ?? [], player: live.player } : n, text).then(() => (editing.build ? act.copyNpcBuild(editing.id, editing.build) : undefined)).then(() => { setOpen(editing.id); setEditing(null) }))
                 }} />
             : shown && open ? <>
                 <Statblock key={open} id={open} n={shown} skills={skills} rollIt={rollIt} run={run}
                   gm={{ players, notes: notes[open]?.text ?? '',
                   onEdit: () => setEditing({ id: open, npc: structuredClone(shown), notes: notes[open]?.text ?? '', isNew: false }),
-                  onCopy: () => setEditing({ id: newId(), npc: { ...structuredClone(shown), name: `${shown.name} (copy)`, crewId: '', taken: 0, strainTaken: 0, shared: false, player: '', temp: false }, notes: notes[open]?.text ?? '', isNew: true }),
+                  onCopy: () => setEditing({ id: newId(), npc: { ...structuredClone(shown), name: `${shown.name} (copy)`, crewId: '', taken: 0, strainTaken: 0, shared: false, player: '', temp: false }, notes: notes[open]?.text ?? '', isNew: true, build: builds?.[open] }),
+                  onBuild: builds?.[open] ? () => setBuilding(open) : undefined,
                   onDelete: () => run(act.removeNpc(open).then(() => setOpen(null))) }} />
               </>
             : <section className="panel"><p className="muted">Choose an NPC, or add one from the bestiary.</p></section>}
@@ -150,7 +166,7 @@ export function Squad({ npcs }: { npcs: Record<string, Npc> }) {
   )
 }
 
-interface GmTools { players: [string, Member][]; notes: string; onEdit: () => void; onCopy: () => void; onDelete: () => void }
+interface GmTools { players: [string, Member][]; notes: string; onEdit: () => void; onBuild?: () => void; onCopy: () => void; onDelete: () => void }
 
 // One player runs this NPC, or several each get a fresh copy for the scene.
 function Lend({ id, n, players, run }: { id: string; n: Npc; players: [string, Member][]; run: (p: Promise<unknown>) => void }) {
@@ -207,7 +223,7 @@ export function Statblock({ id, n, skills, rollIt, run, gm, brief }: {
     <section className="panel" ref={top}>
       <div className="npc-head">{(gm || n.art) && <Portrait name={n.name} art={n.art} onChange={gm ? (art) => act.setNpcArt(id, art) : undefined} note={n.shared ? 'Players see it on the shared card.' : 'Players see it once you share this NPC or lend it to them.'} />}
       <h2>{n.name}
-        {gm && <span className="row tight"><button onClick={gm.onEdit}>Edit</button><button onClick={gm.onCopy}>Copy</button>
+        {gm && <span className="row tight">{gm.onBuild && <button className="primary" onClick={gm.onBuild}>Open character build</button>}<button onClick={gm.onEdit}>Edit</button><button onClick={gm.onCopy}>Copy</button>
           {sure ? <><button className="bad-text" onClick={gm.onDelete}>Delete for good</button><button onClick={() => setSure(false)}>Keep</button></> : <button onClick={() => setSure(true)}>Delete</button>}</span>}
         {brief && <button onClick={brief.onFull}>Full statblock</button>}</h2></div>
       <p className="muted">{[KINDS[n.kind], n.role, n.group].filter(Boolean).join(' · ')}{!isGM ? '' : seen ? ` · players see ${seen.name === n.name ? 'them' : `"${seen.name}"`} in this fight` : brief ? '' : n.shared ? ' · players can see a card with the name, role and blurb' : ' · players have no card for them'}{secret && ' · rolls are secret until you press Show everyone'}</p>

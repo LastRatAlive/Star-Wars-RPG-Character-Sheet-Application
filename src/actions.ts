@@ -248,6 +248,8 @@ export async function downloadBackup(campaignName: string) {
     const snap = await getDoc(doc(db, at(`gm/${part}`)))
     if (snap.exists()) out.gm[part] = snap.data()
   }
+  out.npcBuilds = {}
+  ;(await getDocs(collection(db, at('gm/npcBuilds/list')))).forEach((d) => { out.npcBuilds[d.id] = d.data() })
   const blob = new Blob([JSON.stringify(out, (_k, v) => (v && typeof v === 'object' && 'toDate' in v ? v.toDate().toISOString() : v), 1)], { type: 'application/json' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
@@ -368,8 +370,31 @@ export async function saveNpc(id: string, n: NpcT, notes: string) {
   else batch.delete(card)
   await batch.commit()
 }
+// NPCs made in the character builder. The builds stay under /gm, so players can never read them.
+type NpcBuildT = import('./rules/fullNpc').NpcBuild
+const npcBuild = (id: string) => doc(db, at(`gm/npcBuilds/list/${id}`))
+export async function startNpcBuild(draft: import('./rules/creation').Draft) {
+  const ref = doc(collection(db, at('gm/npcBuilds/list')))
+  await setDoc(ref, { draft, made: null } satisfies NpcBuildT)
+  return ref.id
+}
+export const saveNpcBuild = (id: string, draft: import('./rules/creation').Draft) => updateDoc(npcBuild(id), { draft })
+export const copyNpcBuild = (id: string, b: NpcBuildT) => setDoc(npcBuild(id), b)
+export const deleteNpcBuild = (id: string) => deleteDoc(npcBuild(id))
+// Makes the statblock, or brings it up to date without undoing damage or changes made by hand.
+export async function applyNpcBuild(id: string, made: import('./rules/fullNpc').Made) {
+  const { firstStatblock, refit } = await import('./rules/fullNpc')
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, at(`npcs/${id}`)), live = (await tx.get(ref)).data() as NpcT | undefined, was = ((await tx.get(npcBuild(id))).data() as NpcBuildT | undefined)?.made
+    const next = live ? refit(live, was ?? made, made) : firstStatblock(made)
+    tx.set(ref, next)
+    tx.update(npcBuild(id), { made })
+    if (next.shared) tx.update(doc(db, at(`npcBios/${id}`)), { name: next.name, role: next.role })
+  })
+}
 export async function removeNpc(id: string) {
   const batch = writeBatch(db)
+  batch.delete(npcBuild(id))
   batch.delete(doc(db, at(`npcs/${id}`)))
   batch.delete(npcNote(id))
   batch.delete(doc(db, at(`npcBios/${id}`)))

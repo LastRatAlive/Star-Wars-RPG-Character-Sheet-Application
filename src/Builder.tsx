@@ -17,6 +17,7 @@ import { TalentTree } from './TalentTree'
 import { ReadTree, TreeBrowser } from './TreeBrowser'
 import { type DraftRecord, type SpecIndex, useCreation, useGameData } from './useCharacters'
 import { RulesText, SymbolKey } from './Symbols'
+import { statblockFrom } from './rules/fullNpc'
 
 type Change = (fn: (d: Draft) => Draft) => void
 interface StepProps { d: Draft; change: Change; rules: Rules; built: Built; index: SpecIndex }
@@ -41,8 +42,9 @@ export function DraftList({ drafts, isGM, email, who, party, onOpen }: {
   )
 }
 
-export function Builder({ id, record, obligation, morality, isGM, email, who, members, bios, onClose, onAdded }: {
+export function Builder({ id, record, obligation, morality, isGM, email, who, members, bios, npc, onClose, onAdded }: {
   id: string; record: DraftRecord; obligation: boolean; morality: boolean; isGM: boolean; email: string; who: string; members: Record<string, Member> | undefined; bios: Record<string, Bio>
+  npc?: { hasStatblock: boolean } // the GM is building one of their NPCs
   onClose: () => void; onAdded: (characterId: string) => void
 }) {
   const mine = record.owner === email
@@ -66,7 +68,7 @@ export function Builder({ id, record, obligation, morality, isGM, email, who, me
       const next = unsaved.current
       if (!next) return
       unsaved.current = null
-      try { await act.saveDraft(id, next); setState(unsaved.current ? 'saving' : 'saved') } catch (e) { unsaved.current ??= next; setState('failed'); setError((e as Error).message) }
+      try { await (npc ? act.saveNpcBuild : act.saveDraft)(id, next); setState(unsaved.current ? 'saving' : 'saved') } catch (e) { unsaved.current ??= next; setState('failed'); setError((e as Error).message) }
     }
   })
   useEffect(() => {
@@ -123,6 +125,13 @@ export function Builder({ id, record, obligation, morality, isGM, email, who, me
     onAdded(characterId)
   }
 
+  const finish = async () => {
+    await flush.current()
+    if (unsaved.current) return
+    await act.applyNpcBuild(id, statblockFrom(d, built, rules))
+    onAdded(id)
+  }
+
   const beside = (by: 1 | -1) => (step + by === 1 && !obligation && !morality ? step + 2 * by : step + by)
   const props: StepProps = { d, change, rules, built, index }
   const left = (i: number) => built.problems.filter((p) => p.step === i)
@@ -133,12 +142,12 @@ export function Builder({ id, record, obligation, morality, isGM, email, who, me
       <div className="builder-bar">
         <div className="row wrap builder-head">
           <button onClick={onClose}>Back</button>
-          <b className="grow">{d.name || 'New character'}</b>
+          <b className="grow">{d.name || (npc ? 'New NPC' : 'New character')}</b>
           <small className={state === 'failed' ? 'bad-text' : 'muted'} role="status">{locked ? '' : state === 'saved' ? 'Saved' : state === 'saving' ? 'Saving…' : 'Not saved'}</small>
         </div>
         <div className="totals">
           <span>XP left <b className={built.xp.left < 0 ? 'bad-text' : ''}>{built.xp.left}</b> of {built.xp.total}</span>
-          <span>Credits left <b className={built.credits.left < 0 ? 'bad-text' : ''}>{n(built.credits.left)}</b></span>
+          {!npc && <span>Credits left <b className={built.credits.left < 0 ? 'bad-text' : ''}>{n(built.credits.left)}</b></span>}
           {obligation && <span>Obligation <b className={total(d.drives, 'obligation') === obligationNeeded(d) ? '' : 'warn-text'}>{total(d.drives, 'obligation')}</b> of {obligationNeeded(d)}</span>}
         </div>
         <nav className="steps" aria-label="Steps" ref={steps}>{STEPS.map((s, i) => (i === 1 && !obligation && !morality) ? <i key={s} hidden /> : (
@@ -149,21 +158,23 @@ export function Builder({ id, record, obligation, morality, isGM, email, who, me
       {locked && <p className="muted">{record.submitted ? (isGM ? `${record.player} finished this character. Check it, then add it to the party or send it back.` : 'The GM is looking at this. Take it back if you want to change something.') : `${record.player} is still working on this. You can look, but not change it.`}</p>}
       <fieldset className="panel builder-step" disabled={locked && step < STEPS.length - 1}>
         <h2>{stepName(step, rules)}</h2>
-        {step === 0 && <Concept {...props} />}
+        {step === 0 && (npc ? <NpcConcept {...props} /> : <Concept {...props} />)}
         {step === 1 && <>{obligation && <Obligation {...props} />}{morality && <MoralStep {...props} />}</>}
         {step === 2 && <SpeciesStep {...props} />}
         {step === 3 && <Career {...props} />}
         {step === 4 && (treesReady ? <SpendXp {...props} /> : <p className="muted">Loading the talent tree…</p>)}
         {step === 5 && <Attributes {...props} />}
         {step === 6 && <><p className="muted">What drives this character? Pick a suggestion or use your own words.</p><DriveEditor drives={d.drives} kinds={['motivation']} onSave={(drives) => change((x) => ({ ...x, drives }))} /></>}
-        {step === 7 && <GearAndLooks {...props} isGM={isGM} who={who} />}
+        {step === 7 && npc && <NpcGear {...props} who={who} />}
+        {step === 7 && !npc && <GearAndLooks {...props} isGM={isGM} who={who} />}
         {step === 8 && <>
           <Review {...props} go={go} />
           <div className="row wrap">
-            {(isGM && (mine || record.submitted)) && <button className="primary" disabled={built.problems.length > 0 || !treesReady} onClick={() => run(accept())}>Add to the party</button>}
+            {npc && <button className="primary" disabled={built.problems.length > 0 || !treesReady} onClick={() => run(finish())}>{npc.hasStatblock ? 'Update the statblock' : 'Make the statblock'}</button>}
+            {(isGM && !npc && (mine || record.submitted)) && <button className="primary" disabled={built.problems.length > 0 || !treesReady} onClick={() => run(accept())}>Add to the party</button>}
             {!isGM && !record.submitted && <button className="primary" disabled={built.problems.length > 0 || !treesReady} onClick={() => run(submit(true))}>Send to the GM</button>}
             {record.submitted && <button onClick={() => { setLocal(record.draft); run(submit(false)) }}>{isGM ? 'Send back' : 'Take it back'}</button>}
-            {confirm ? <><span>Delete this character for good?</span><button onClick={() => { unsaved.current = null; window.clearTimeout(timer.current); run(act.deleteDraft(id).then(onClose)) }}>Yes, delete it</button><button onClick={() => setConfirm(false)}>Keep it</button></>
+            {npc?.hasStatblock ? null : confirm ? <><span>Delete this character for good?</span><button onClick={() => { unsaved.current = null; window.clearTimeout(timer.current); run((npc ? act.deleteNpcBuild : act.deleteDraft)(id).then(onClose)) }}>Yes, delete it</button><button onClick={() => setConfirm(false)}>Keep it</button></>
               : <button onClick={() => setConfirm(true)}>Delete</button>}
           </div>
         </>}
@@ -178,6 +189,41 @@ const Text = ({ label, hint, value, rows, onChange }: { label: string; hint?: st
   <label className="column">{label} {hint && <small className="muted">{hint}</small>}
     {rows ? <textarea rows={rows} value={value} onChange={(e) => onChange(e.target.value)} /> : <input value={value} onChange={(e) => onChange(e.target.value)} />}</label>
 )
+
+// The GM can give an NPC as much XP as they like, and come back to give more.
+function XpBox({ d, change }: Pick<StepProps, 'd' | 'change'>) {
+  return <label>Extra XP <input type="number" min={0} step={10} value={d.npc!.xp} onChange={(e) => change((x) => ({ ...x, npc: { ...x.npc!, xp: Math.max(0, Math.floor(+e.target.value)) } }))} /></label>
+}
+
+function NpcConcept({ d, change }: StepProps) {
+  const set = (more: Partial<NonNullable<Draft['npc']>>) => change((x) => ({ ...x, npc: { ...x.npc!, ...more } }))
+  return (
+    <>
+      <p className="muted">Only you can see this. It works like making a player character, without the limits on new ones, and the app makes the statblock from it.</p>
+      <Text label="Name" value={d.name} onChange={(name) => change((x) => ({ ...x, name }))} />
+      <Text label="Rank or title" hint="Leave it empty if they don't have one" value={d.rank} onChange={(rank) => change((x) => ({ ...x, rank }))} />
+      <div className="row wrap"><XpBox d={d} change={change} />
+        <label>Adversary <input type="number" min={0} max={5} value={d.npc!.adversary} onChange={(e) => set({ adversary: Math.min(5, Math.max(0, Math.floor(+e.target.value))) })} /></label>
+        <label><input type="checkbox" checked={d.npc!.dark} onChange={(e) => set({ dark: e.target.checked })} /> Uses the dark side, if they use the Force</label></div>
+      <p className="muted small">The extra XP is on top of what their species starts with. Each rank of Adversary makes them harder to hit.</p>
+      <Text label="Background" hint="Only you can read this" rows={7} value={d.story} onChange={(story) => change((x) => ({ ...x, story }))} />
+    </>
+  )
+}
+
+function NpcGear({ d, change, rules, who }: StepProps & { who: string }) {
+  const [picking, setPicking] = useState<'weapon' | 'gear' | null>(null)
+  const shared = { isGM: true, who, held: d.items.map((x) => ({ name: x.item.name })), onClose: () => setPicking(null) }
+  return (
+    <>
+      <p className="muted">NPCs don't pay for anything. The first suit of armor you add is the one they wear.</p>
+      {d.items.map((x, i) => <div key={i} className="row item"><span>{x.item.name}</span><button onClick={() => change((y) => ({ ...y, items: y.items.filter((_, j) => j !== i) }))}>Take away</button></div>)}
+      {picking === 'weapon' ? <WeaponCatalog {...shared} skills={rules.data.skills} onAdd={(item) => change((x) => ({ ...x, items: [...x.items, { kind: 'weapon', item, paid: 0 }] }))} />
+        : picking === 'gear' ? <GearCatalog {...shared} onAdd={(item) => change((x) => ({ ...x, items: [...x.items, { kind: 'gear', item, paid: 0 }] }))} />
+        : <div className="row wrap"><button onClick={() => setPicking('weapon')}>Add a weapon</button><button onClick={() => setPicking('gear')}>Add armor or gear</button></div>}
+    </>
+  )
+}
 
 function Concept({ d, change }: StepProps) {
   return (
@@ -293,6 +339,7 @@ function Career({ d, change, rules, built, index }: StepProps) {
 function SpendXp({ d, change, rules, built, index }: StepProps) {
   const { data } = rules
   const left = built.xp.left
+  const [raise, setRaise] = useState<{ spec: string; cell: number } | null>(null)
   const base = rules.species[d.species]?.chars
   if (!base || !d.spec) return <p>Choose a species, career and specialization first.</p>
   const step = (list: Record<string, number>, k: string, by: number) => ({ ...list, [k]: Math.max(0, (list[k] ?? 0) + by) })
@@ -301,7 +348,7 @@ function SpendXp({ d, change, rules, built, index }: StepProps) {
   const price = (k: string) => { const p = specPrice(built.sheet, k, !!index[k]?.universal, data); return p.ok ? p.cost : null }
   return (
     <>
-      <p className="muted">Characteristics are hard to raise after creation, so most players spend the bulk of their XP there. Anything left over is kept.</p>
+      {d.npc ? <XpBox d={d} change={change} /> : <p className="muted">Characteristics are hard to raise after creation, so most players spend the bulk of their XP there. Anything left over is kept.</p>}
       <h3>Characteristics</h3>
       <div className="buy-grid">{CHARS.map((k) => {
         const now = built.sheet.chars[k], cost = (now + 1) * 10
@@ -319,10 +366,14 @@ function SpendXp({ d, change, rules, built, index }: StepProps) {
           <TalentTree cells={spec.cells} cell={(i) => {
             if (bought.includes(i)) return { look: 'bought', can: !!withoutTalent(d, key, i, rules), title: 'Bought. Pick it again to take it back, unless another talent depends on it' }
             const p = talentPrice(built.sheet, key, i, data)
-            const later = spec.cells[i].key === DEDICATION
+            const later = spec.cells[i].key === DEDICATION && !d.npc
             const can = p.ok && p.cost <= left && !later
             return { look: can ? 'open' : '', can, title: later ? 'Ask for this one after creation' : !p.ok ? p.why : can ? `Buy for ${p.cost} XP` : 'Not enough XP' }
-          }} onPick={(i) => change((x) => (bought.includes(i) ? withoutTalent(x, key, i, rules) ?? x : { ...x, talents: [...x.talents, { spec: key, cell: i }] }))} /></div>
+          }} onPick={(i) => {
+            if (!bought.includes(i) && spec.cells[i].key === DEDICATION) { setRaise({ spec: key, cell: i }); return }
+            change((x) => (bought.includes(i) ? withoutTalent(x, key, i, rules) ?? x : { ...x, talents: [...x.talents, { spec: key, cell: i }] }))
+          }} />
+          {raise?.spec === key && <div className="row wrap">Dedication raises: {CHARS.map((k) => <button key={k} disabled={built.sheet.chars[k] >= 6} onClick={() => { change((x) => ({ ...x, talents: [...x.talents, { ...raise, char: k }] })); setRaise(null) }}>{CHARACTERISTICS[k]}</button>)}<button onClick={() => setRaise(null)}>Never mind</button></div>}</div>
       })}
       <PowerShop d={d} change={change} rules={rules} built={built} />
       <h3>Browse other specializations</h3>
@@ -424,7 +475,7 @@ function Review({ d, rules, built, go }: StepProps & { go: (i: number) => void }
       {(sheet.powers ?? []).length > 0 && line('Force powers', sheet.powers!.map((p) => `${rules.data.powers?.[p.key]?.name}${p.bought.length > 1 ? ` (${p.bought.length - 1} ${p.bought.length === 2 ? 'upgrade' : 'upgrades'})` : ''}`).join(', '))}
       {line('XP spent', `${xp.chars} characteristics, ${xp.skills} skills, ${xp.talents} talents, ${xp.powers ? `${xp.powers} Force powers, ` : ''}${xp.specs} specializations. ${xp.left} left of ${xp.total}`)}
       {line('Gear', d.items.map((x) => `${x.item.name}${x.paid ? '' : ' (free)'}`).join(', '))}
-      {line('Credits', n(sheet.credits))}
+      {!d.npc && line('Credits', n(sheet.credits))}
     </>
   )
 }
