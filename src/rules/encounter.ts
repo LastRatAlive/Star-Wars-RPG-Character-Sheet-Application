@@ -1,16 +1,17 @@
 import type { CharKey, SkillInfo, Weapon } from './character'
 import { charsNow, critRow, critTotal, type CritRow, type Injury, toInjury, untreated } from './crits'
-import { dropMinion, hurt, type Npc, standing } from './npc'
+import { dropMinion, hurt, maxWounds, type Npc, standing } from './npc'
 import { dicePool } from './dice'
 import type { Die, RollResult } from './roller'
 import { EFFECTS, type EffectKind, effectsNow, type On } from './effects'
 import { qualities, type Triggered } from './qualities'
 import { defenseNow } from './stance'
+import { upgradesFrom, type Wards, wardsNow } from './defend'
 
 // A fight between people. This record is what the whole table sees; enemies appear only once
 // the GM reveals them, and only by name, rough condition and the dice they add to attacks.
 export interface Score { s: number; a: number } // net successes and advantage on the initiative roll
-export interface Foe { name: string; state: string; down: boolean; melee: number; ranged: number; adversary: number; prone?: boolean; resist?: string; init?: Score } // resist: dice to resist a Force power, for a nemesis
+export interface Foe extends Wards { name: string; state: string; down: boolean; melee: number; ranged: number; adversary: number; prone?: boolean; resist?: string; init?: Score } // resist: dice to resist a Force power, for a nemesis
 export interface Turn { who: string; done: boolean; key?: string } // key: who took it
 export interface Encounter {
   id: string
@@ -75,13 +76,15 @@ export function condition(n: Npc): string {
   if (n.taken <= 0) return `unhurt${hurtBadly}`
   return `${n.taken * 2 <= n.wounds ? 'hurt' : 'badly hurt'}${hurtBadly}`
 }
+// Strain they can take and stay up. For anyone but a nemesis it comes off their wounds.
+export const spareStrain = (n: Npc) => (n.kind === 'nemesis' ? n.strain - n.strainTaken : maxWounds(n) - n.taken)
 const resistDice = (n: Npc) => { const { yellow, green } = dicePool(charsNow(n.chars, n.crits).WIL, n.skills.DISC ?? 0); return 'r'.repeat(yellow) + 'p'.repeat(green) }
 export const adversaryRank = (n: Pick<Npc, 'talents'>) => Math.max(0, ...n.talents.map((t) => +(/^adversary\s+(\d+)/i.exec(t.name)?.[1] ?? 0)))
 // Cover and guarded stance show once the fight they're in is given.
 export function foeFrom(n: Npc, was?: Foe, e: Encounter | null = null, id?: string): Foe {
   const d = defenseNow({ melee: n.meleeDefense, ranged: n.rangedDefense }, n.stance, e, n.name, id)
   const up = standing(n) > 0, on = up ? effectsNow(n.effects, e, n.name, id) : {}
-  return { name: was?.name || n.name, state: [condition(n), ...EFFECTS.filter((k) => on[k])].join(', '), down: !up, melee: d.melee, ranged: d.ranged, adversary: adversaryRank(n), ...(on.prone && { prone: true }), ...(n.kind === 'nemesis' && { resist: resistDice(n) }), ...(was?.init && { init: was.init }) }
+  return { name: was?.name || n.name, state: [condition(n), ...EFFECTS.filter((k) => on[k])].join(', '), down: !up, melee: d.melee, ranged: d.ranged, adversary: adversaryRank(n), ...(up && wardsNow(n.stance, e, spareStrain(n), n.name, id)), ...(on.prone && { prone: true }), ...(n.kind === 'nemesis' && { resist: resistDice(n) }), ...(was?.init && { init: was.init }) }
 }
 
 // Attacks.
@@ -108,10 +111,10 @@ export function upgradeDifficulty(purple: number, times: number): Die[] {
   return [...Array<Die>(p).fill('p'), ...Array<Die>(r).fill('r')]
 }
 // Someone prone is easier to hit up close and harder to hit from range.
-export interface Defender { melee: number; ranged: number; adversary: number; prone?: boolean }
+export interface Defender extends Wards { melee: number; ranged: number; adversary: number; prone?: boolean }
 export function against(w: Pick<Weapon, 'skill' | 'qualities'>, band: Band, target: Defender, harder = 0): Die[] {
   const q = qualities(w.qualities)
-  return [...upgradeDifficulty(difficulty(w.skill, band) + harder, target.adversary),
+  return [...upgradeDifficulty(difficulty(w.skill, band) + harder, target.adversary + upgradesFrom(target, isClose(w.skill))),
     ...Array<Die>((isClose(w.skill) ? target.melee : target.ranged) + q.inaccurate).fill('s'), ...Array<Die>(q.accurate).fill('b'), ...(target.prone ? [isClose(w.skill) ? 'b' as const : 's' as const] : [])]
 }
 
@@ -151,8 +154,9 @@ export interface Hit {
   encounter: string; by: string; player: string; attacker: string; weapon: string
   kind: 'foe' | 'pc' | 'ally'; target: string // ally: an NPC lent to a player
   damage: number; pierce: number; stun: boolean
+  close?: boolean // from a weapon: up close, or at range. Left out for anything that can't be parried or reflected
   crit: { roll: number; bonus: number } | null
-  effect?: { kind: Triggered; n: number } // a triggered quality instead of a hit. For Burn, damage is what each turn deals
+  effect?: { kind: Triggered | 'dodge'; n: number } // a triggered quality instead of a hit. For Burn, damage is what each turn deals
 }
 // What a hit changed, so that exactly that can be taken back.
 export interface Change { wounds: number; strain: number; injury: Injury | null; effect?: { kind: EffectKind; was: On | null } }

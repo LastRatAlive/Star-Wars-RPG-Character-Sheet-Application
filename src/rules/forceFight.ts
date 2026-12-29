@@ -1,5 +1,6 @@
 import { dicePool } from './dice'
 import type { EffectKind } from './effects'
+import { upgradesFrom } from './defend'
 import { BANDS, type Band, type Defender, upgradeDifficulty } from './encounter'
 import { type OwnedPower, type PowerInfo, upgrades } from './forcePower'
 import type { Die, RollResult } from './roller'
@@ -57,7 +58,7 @@ export function facing(m: Mode, p: Plan, foes: (Defender & { resist?: string })[
   if (m === 'heal') return []
   if (isAttack(m)) {
     const t = foes[0]
-    return t ? [...upgradeDifficulty(m === 'hurl' ? p.size : 2, t.adversary), ...Array<Die>(t.ranged).fill('s'), ...(t.prone ? ['s' as const] : [])] : []
+    return t ? [...upgradeDifficulty(m === 'hurl' ? p.size : 2, t.adversary + upgradesFrom(t, false)), ...Array<Die>(t.ranged).fill('s'), ...(t.prone ? ['s' as const] : [])] : []
   }
   // The strongest one counts when there are several.
   const worth = (s: string) => s.length * 10 + s.split('r').length

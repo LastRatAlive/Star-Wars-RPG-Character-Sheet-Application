@@ -7,6 +7,7 @@ import { useEncounter } from './Encounter'
 import { takeTurn } from './encounterActions'
 import { type Aimed, Land, TargetPicker } from './ForceTarget'
 import { useFacing } from './facing'
+import { payDodge } from './encounterActions'
 import { PowerTree } from './ForcePowers'
 import { startMorality } from './moralityActions'
 import { commitDice, type ForceUser, giveIn, setDarkSide, setNpcPowers } from './forceActions'
@@ -43,7 +44,7 @@ function Stepper({ label, value, min = 0, max, onChange }: { label: string; valu
 
 // A Force power check: roll, choose whether to use the tempting results, then spend the points.
 function ForceDialog({ who, name, hidden, rating, dark, conflict, skills, dice, sources, first = 0, user, stance, trueName, onClose }: Props & { onClose: () => void }) {
-  const { enc, targetsOf, people: { isGM, player, npcs } } = useEncounter()
+  const { enc, targetsOf, people: { isGM, player, email, npcs } } = useEncounter()
   const guest = useGuest(), rollIt = useRoll(), announce = useAnnounce()
   const pool = useDoc<Destiny>(at('settings/destiny'), !guest)
   const [picked, setSource] = useState(first)
@@ -77,6 +78,8 @@ function ForceDialog({ who, name, hidden, rating, dark, conflict, skills, dice, 
   const go = () => {
     setRolling(true); setError('')
     if (enc && action) run(takeTurn(who.kind, who.id, enc, { actions: 1 }))
+    const t = attack ? aimed!.targets[0] : undefined, dodge = met?.[0]?.dodge
+    if (enc && t && dodge) run(payDodge({ encounter: enc.id, by: email, player, attacker: hidden ? 'Someone' : name, weapon: hidden ? '' : source?.name ?? '', kind: t.kind, target: t.id }, dodge))
     rollIt(name, `${source?.name ?? 'Force power'}${aimed?.targets.length ? ` on ${aimed.targets.map((t) => t.name).join(', ')}` : ''}${check || skill ? ` with ${skills[skill || 'DISC']?.name}` : ''}`, all, undefined, undefined, hidden, setR)
   }
   const { free, tempting } = r ? pointsFrom(r, dark) : { free: 0, tempting: 0 }

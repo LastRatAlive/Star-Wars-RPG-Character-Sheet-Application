@@ -5,6 +5,7 @@ import type { Die } from './rules/roller'
 import { Turn, useEncounter } from './Encounter'
 import { isClose, pairDice } from './rules/encounter'
 import { effectsNow, hinder } from './rules/effects'
+import { skilledIn } from './rules/defend'
 import { burden } from './rules/qualities'
 import { defenseNow, guardedNow } from './rules/stance'
 import { CHARACTERISTICS, type CharKey, type SkillInfo, type Weapon } from './rules/character'
@@ -227,7 +228,7 @@ export function Statblock({ id, n, skills, rollIt, run, gm, brief }: {
           <td>{damage(w) ?? '–'} dmg</td><td>crit {w.crit ?? '–'}</td><td><DicePool dice={npcDice(n, w.skill, skills)} /></td>
           <td className="act-cell"><button className="primary" disabled={!skills[w.skill]} onClick={() => attack({ me: { kind: 'npc', id }, stance: n.stance, burden: (x) => burden(x, now), who: name, weapon: w, dice: [...npcDice(n, w.skill, skills), ...guard(w.skill)], damage: damage(w), pair: { weapons: n.weapons.filter((_, j) => j !== i).map((x) => ({ weapon: x, damage: damage(x) })), dice: (a, b) => [...pairDice(now, (k) => npcRank(n, k), skills, a, b), ...guard(a, b)] }, at: isGM && !n.player ? 'pc' : 'foe', hidden: secret })}>Attack</button></td></tr>
       ))}</tbody></table>
-      {brief && <Turn kind="npc" id={id} name={n.name} stance={n.stance} spent={n.spent} effects={n.effects} minion={n.kind === 'minion'} base={base} run={run} />}
+      {brief && <Turn kind="npc" id={id} name={n.name} stance={n.stance} spent={n.spent} effects={n.effects} minion={n.kind === 'minion'} skilled={skilledIn(n.talents)} base={base} run={run} />}
       <h3>Skills</h3>
       {known.length === 0 && <p className="muted">None listed.</p>}
       <div className="npc-skills">{known.map((k) => (

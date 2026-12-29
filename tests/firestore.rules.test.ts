@@ -378,6 +378,7 @@ describe('NPCs', () => {
     await assertSucceeds(updateDoc(squad, { taken: 6, strainTaken: 0 }))
     await assertSucceeds(updateDoc(squad, { stance: { fight: 'f', cover: 1, aim: 2 }, spent: { fight: 'f', round: 1, actions: 1, moves: 2, cost: 'strain' } }))
     await assertFails(updateDoc(squad, { spent: { soak: 9 } }))
+    await assertSucceeds(updateDoc(squad, { stance: { fight: 'f', dodge: 2, parry: 3, reflect: 3, side: { n: 1, round: 1 }, stand: { n: 1, round: 1 } } }))
     await assertFails(updateDoc(squad, { stance: { fight: 'f', soak: 9 } }))
     await assertFails(updateDoc(squad, { stance: 'hidden' }))
     await assertSucceeds(updateDoc(squad, { effects: { fight: 'f', on: { prone: {} } } }))
@@ -529,6 +530,13 @@ describe('a fight', () => {
   const hit = (over = {}) => ({ at: serverTimestamp(), encounter: 'e', by: MATT, player: 'H4-M3R', attacker: 'H4-M3R', weapon: 'Pistol', kind: 'foe', target: 'officer', damage: 8, pierce: 0, stun: false, crit: { roll: 50, bonus: 10 }, ...over })
   const send = (who: string, h: object) => setDoc(doc(collection(as(who), C, 'combatHits')), h)
   beforeEach(() => setDoc(state(as(GM)), { id: 'e', round: 1, init: { Other: { who: 'Other', s: 1, a: 0 } }, turns: {}, foes: { officer: enemy }, foeTurns: {} }))
+  it('lets a player make an enemy pay for a dodge, and say whether a hit was up close', async () => {
+    const h = { at: serverTimestamp(), encounter: 'e', by: MATT, player: 'H4-M3R', attacker: 'H4-M3R', weapon: 'Rifle', kind: 'foe', target: 'officer', damage: 0, pierce: 0, stun: false, crit: null }
+    await assertSucceeds(send(MATT, { ...h, effect: { kind: 'dodge', n: 2 } }))
+    await assertSucceeds(send(MATT, { ...h, damage: 8, close: true }))
+    await assertFails(send(MATT, { ...h, close: 'yes' }))
+    await assertFails(send(MATT, { ...h, kind: 'pc', target: 'gunner', effect: { kind: 'dodge', n: 2 } }))
+  })
   it('lets each player add their own initiative, once', async () => {
     const mine = { who: 'H4-M3R', s: 2, a: 1 }
     await assertFails(updateDoc(state(as(MATT)), { 'init.Other': mine }))

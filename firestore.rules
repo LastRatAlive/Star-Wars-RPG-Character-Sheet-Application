@@ -223,7 +223,7 @@ service cloud.firestore {
           && changesOnly(['taken', 'strainTaken', 'crits', 'stance', 'spent', 'effects', 'committed'])
           && request.resource.data.get('committed', []) is list && request.resource.data.get('committed', []).size() <= 20
           && request.resource.data.get('effects', {}) is map && request.resource.data.get('effects', {}).keys().hasOnly(['fight', 'on'])
-          && request.resource.data.get('stance', {}) is map && request.resource.data.get('stance', {}).keys().hasOnly(['fight', 'cover', 'guard', 'aim'])
+          && request.resource.data.get('stance', {}) is map && request.resource.data.get('stance', {}).keys().hasOnly(['fight', 'cover', 'guard', 'aim', 'dodge', 'parry', 'reflect', 'side', 'stand'])
           && request.resource.data.get('spent', {}) is map && request.resource.data.get('spent', {}).keys().hasOnly(['fight', 'round', 'actions', 'moves', 'cost'])
           && request.resource.data.get('crits', []) is list && request.resource.data.get('crits', []).size() <= 50
           && request.resource.data.taken is int && request.resource.data.taken >= 0
@@ -280,9 +280,10 @@ service cloud.firestore {
       match /combatHits/{id} {
         allow read, delete: if isGM();
         allow create: if isPlayer()
-          && request.resource.data.keys().hasOnly(['at', 'encounter', 'by', 'player', 'attacker', 'weapon', 'kind', 'target', 'damage', 'pierce', 'stun', 'crit', 'effect'])
+          && request.resource.data.keys().hasOnly(['at', 'encounter', 'by', 'player', 'attacker', 'weapon', 'kind', 'target', 'damage', 'pierce', 'stun', 'crit', 'effect', 'close'])
+          && request.resource.data.get('close', false) is bool
           && (!('effect' in request.resource.data) || (request.resource.data.effect.keys().hasOnly(['kind', 'n'])
-            && request.resource.data.effect.kind in ['burning', 'disoriented', 'immobilized', 'prone', 'staggered', 'stun', 'sunder']
+            && request.resource.data.effect.kind in ['burning', 'disoriented', 'immobilized', 'prone', 'staggered', 'stun', 'sunder', 'dodge']
             && request.resource.data.effect.n is int && request.resource.data.effect.n > 0 && request.resource.data.effect.n <= 20))
           && request.resource.data.at == request.time
           && request.resource.data.by == email() && request.resource.data.player == me().name

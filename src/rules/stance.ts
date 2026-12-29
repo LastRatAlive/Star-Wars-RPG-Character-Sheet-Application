@@ -2,7 +2,9 @@ import type { Encounter } from './encounter'
 
 // Cover and guarded stance, kept with whoever took them. Each belongs to one fight, so it is
 // over when the fight is.
-export interface Stance { fight: string; cover?: number; guard?: number; aim?: number } // guard: the round it was taken. aim: maneuvers in a row
+export interface Stance { fight: string; cover?: number; guard?: number; aim?: number // guard: the round it was taken. aim: maneuvers in a row
+  dodge?: number; parry?: number; reflect?: number // on until turned off, with the strain each use costs
+  side?: { n: number; round: number }; stand?: { n: number; round: number } } // Side Step and Defensive Stance
 type Fight = Pick<Encounter, 'id' | 'round' | 'turns' | 'foeTurns'>
 
 // Whether someone has finished their turn this round. An enemy goes by id, everyone else by name.

@@ -1,6 +1,6 @@
 // Every change a fight between people makes to the database.
 import {
-  addDoc, collection, deleteDoc, deleteField, doc, FieldPath, getDoc, getDocs, increment, runTransaction, serverTimestamp, updateDoc, writeBatch, type Timestamp,
+  addDoc, collection, deleteDoc, deleteField, doc, FieldPath, getDoc, getDocs, increment, onSnapshot, runTransaction, serverTimestamp, updateDoc, writeBatch, type Timestamp,
 } from 'firebase/firestore'
 import { log } from './actions'
 import { encounterOver } from './careActions'
@@ -12,11 +12,12 @@ import { withDrugs } from './rules/drugs'
 import { CLOCK } from './rules/medicine'
 import { resistance } from './rules/forceFight'
 import { ranksOf } from './rules/talentDice'
-import { type Change, type Encounter, foeFrom, type Foe, type Hit, hitNpc, hitPc, lessStrain, newEncounter, nextEncounterRound, type Score, takeBack } from './rules/encounter'
-import { hurt, type Npc } from './rules/npc'
+import { skilledIn, stopHit, stopText, wardsNow } from './rules/defend'
+import { type Change, type Encounter, foeFrom, type Foe, type Hit, hitNpc, hitPc, type Defender, lessStrain, newEncounter, nextEncounterRound, type Score, spareStrain, takeBack } from './rules/encounter'
+import { hurt, type Npc, standing } from './rules/npc'
 import { addEffect, type EffectKind, effectsNow, setEffect } from './rules/effects'
 import { heldDefense } from './rules/qualities'
-import type { Stance } from './rules/stance'
+import { defenseNow, type Stance } from './rules/stance'
 import { afterUse, loseAim, spentNow, type Use, useTurn } from './rules/turn'
 import { loadSpec } from './useCharacters'
 
@@ -62,8 +63,8 @@ export async function placeFoe(id: string, n: Npc, where: 'shown' | 'hidden' | '
 export const setFoe = (id: string, f: Foe) => runTransaction(db, async (tx) => {
   const now = ((await tx.get(stateRef())).data() as Encounter | undefined)?.foes[id]
   if (!now) return
-  const { prone: _, resist: __, ...rest } = now
-  tx.update(stateRef(), new FieldPath('foes', id), { ...rest, state: f.state, down: f.down, melee: f.melee, ranged: f.ranged, adversary: f.adversary, ...(f.prone && { prone: true }), ...(f.resist && { resist: f.resist }) })
+  const { prone: _, resist: __, dodge: ___, side: ____, stand: _____, ...rest } = now
+  tx.update(stateRef(), new FieldPath('foes', id), { ...rest, state: f.state, down: f.down, melee: f.melee, ranged: f.ranged, adversary: f.adversary, ...(f.prone && { prone: true }), ...(f.resist && { resist: f.resist }), ...(f.dodge && { dodge: f.dodge }), ...(f.side && { side: f.side }), ...(f.stand && { stand: f.stand }) })
 })
 export const dropFoe = (id: string) => updateDoc(stateRef(), new FieldPath('foes', id), deleteField())
 export const renameFoe = (id: string, name: string) => updateDoc(stateRef(), new FieldPath('foes', id, 'name'), name)
@@ -91,17 +92,20 @@ export const nextRound = (from: number) => runTransaction(db, async (tx) => {
 })
 
 // Uses part of someone's turn, with whatever change of stance comes with it.
-export interface Move extends Use { stance?: Pick<Stance, 'cover' | 'guard' | 'aim'>; aim?: number; clear?: EffectKind }
+export interface Move extends Use { stance?: Omit<Stance, 'fight'>; strain?: number; aim?: number; clear?: EffectKind }
 export const takeTurn = (kind: 'character' | 'npc', id: string, e: Pick<Encounter, 'id' | 'round'>, m: Move) => runTransaction(db, async (tx) => {
   const ref = doc(db, at(`${kind === 'npc' ? 'npcs' : 'sheets'}/${id}`)), data = (await tx.get(ref)).data() as Sheet | Npc
   const npc = kind === 'npc' ? data as Npc : null
-  const { spent, strain } = useTurn(spentNow(data.spent, e), m, npc?.kind === 'minion' ? 'action' : 'strain')
+  const { spent, strain: moved } = useTurn(spentNow(data.spent, e), m, npc?.kind === 'minion' ? 'action' : 'strain')
   const was: Stance = data.stance?.fight === e.id ? data.stance : { fight: e.id }
-  const { cover, guard, aim } = { ...afterUse(was, m, m.aim), ...m.stance }
-  const stance: Stance = { fight: e.id, ...(cover && { cover }), ...(guard !== undefined && { guard }), ...(aim && { aim }) }
+  const strain = moved + (m.strain ?? 0)
+  const stance = Object.fromEntries(Object.entries({ ...afterUse(was, m, m.aim), ...m.stance }).filter(([, v]) => v)) as unknown as Stance
   const n = npc && strain ? hurt(npc, 0, strain) : null
   tx.update(ref, { spent, stance, ...(m.clear && data.effects && { effects: setEffect(data.effects, m.clear, null) }), ...(n ? { taken: n.taken, strainTaken: n.strainTaken } : !npc && strain ? { strain: Math.max(0, (data as Sheet).strain + strain) } : {}) })
 })
+
+// Pays for a dodge as the attack against them is rolled.
+export const payDodge = (h: Pick<Hit, 'encounter' | 'by' | 'player' | 'attacker' | 'weapon' | 'kind' | 'target'>, n: number) => sendHit({ ...h, damage: 0, pierce: 0, stun: false, crit: null, effect: { kind: 'dodge', n } })
 
 export const sendHit = (h: Hit) => addDoc(collection(db, at('combatHits')), { ...h, at: serverTimestamp() }).then((r) => r.id)
 
@@ -111,8 +115,13 @@ export async function pcStats(saved: Sheet) {
   const keys = sheet.specs.map((s) => s.key)
   const specs: Record<string, SpecInfo> = Object.fromEntries(await Promise.all(keys.map(async (k) => [k, await loadSpec(k)])))
   const d = derive(sheet, specs)
-  return { soak: d.soak.value, melee: d.meleeDefense.value, ranged: d.rangedDefense.value, held: heldDefense(sheet.weapons).ranged, stance: sheet.stance, effects: sheet.effects, resist: resistance(nowChars(sheet).WIL, sheet.skills.DISC ?? 0), adversary: 0, durable: durable(sheet, specs), resolve: ranksOf(talentRanks(sheet, specs), 'RESOLVE') }
+  return { soak: d.soak.value, melee: d.meleeDefense.value, ranged: d.rangedDefense.value, held: heldDefense(sheet.weapons).ranged, stance: sheet.stance, effects: sheet.effects, resist: resistance(nowChars(sheet).WIL, sheet.skills.DISC ?? 0), adversary: 0, durable: durable(sheet, specs), resolve: ranksOf(talentRanks(sheet, specs), 'RESOLVE'),
+    skilled: skilledIn(talentRanks(sheet, specs).map((t) => ({ name: t.cell.name, ranks: t.ranks }))), spare: d.strain.value - sheet.strain }
 }
+export type PcStats = Awaited<ReturnType<typeof pcStats>>
+// Keeps up with their sheet, so switching on Dodge reaches an attack window that's already open.
+export const watchPc = (id: string, then: (s: PcStats) => void, failed: (e: Error) => void) => onSnapshot(doc(db, at(`sheets/${id}`)), (d) => { if (d.exists()) pcStats(d.data() as Sheet).then(then, failed) }, failed)
+export const pcDefends = (s: PcStats, e: Encounter, name: string): Defender & { resist: string } => ({ ...defenseNow(s, s.stance, e, name), adversary: 0, resist: s.resist, prone: !!effectsNow(s.effects, e, name).prone, ...wardsNow(s.stance, e, s.spare, name) })
 export const durable = (sheet: Sheet, specs: Record<string, SpecInfo>) => talentRanks(sheet, specs).find((t) => t.cell.name === 'Durable')?.ranks ?? 0
 export const pcStatsById = async (id: string) => pcStats((await getDoc(doc(db, at(`sheets/${id}`)))).data() as Sheet)
 
@@ -151,6 +160,12 @@ export async function applyHit(id: string, rows: CritRow[] | null) {
         landed(`stuns ${who}${using} for ${felt} strain.`, now ? { ...none, wounds: now.taken - npc!.taken, strain: now.strainTaken - npc!.strainTaken } : { ...none, strain: felt })
         return
       }
+      if (kind === 'dodge') {
+        const now = npc && hurt(npc, 0, n)
+        tx.update(ref, now ? { taken: now.taken, strainTaken: now.strainTaken } : { strain: sheet!.strain + n })
+        landed(`attacks${using}, and ${who} dodges for ${n} strain.`, now ? { ...none, wounds: now.taken - npc!.taken, strain: now.strainTaken - npc!.strainTaken } : { ...none, strain: n })
+        return
+      }
       const name = npc?.name ?? who, foeId = npc ? h.target : undefined, had = (npc ?? sheet!).effects
       tx.update(ref, { effects: addEffect(had, e, name, foeId, kind, n, { damage: h.damage, pierce: h.pierce }) })
       landed(`leaves ${who} ${kind}${kind === 'prone' ? '' : ` for ${n} round${n === 1 ? '' : 's'}`}${using}.`, { ...none, effect: { kind, was: effectsNow(had, e, name, foeId)[kind] ?? null } })
@@ -158,13 +173,17 @@ export async function applyHit(id: string, rows: CritRow[] | null) {
     }
     let text: string, change: Change
     if (h.kind !== 'pc') {
-      const o = hitNpc(target.data() as Npc, h, rows)
-      tx.update(ref, { taken: o.npc.taken, strainTaken: o.npc.strainTaken, crits: o.npc.crits ?? [], ...shaken(o.npc.stance, o.dealt) });
-      ({ text, change } = o)
+      const n = target.data() as Npc, stopped = standing(n) ? stopHit(h, n.soak, skilledIn(n.talents), n.stance, h.encounter, spareStrain(n), n.kind !== 'nemesis') : null
+      const o = hitNpc(stopped ? hurt(n, 0, stopped.cost) : n, stopped ? { ...h, damage: stopped.damage } : h, rows)
+      tx.update(ref, { taken: o.npc.taken, strainTaken: o.npc.strainTaken, crits: o.npc.crits ?? [], ...shaken(o.npc.stance, o.dealt) })
+      text = (stopped ? stopText(stopped) : '') + o.text
+      change = { ...o.change, wounds: o.npc.taken - n.taken, strain: o.npc.strainTaken - n.strainTaken }
     } else {
-      const s = target.data() as Sheet, o = hitPc(s, h, stats!.soak, stats!.durable, rows, stats!.resolve)
-      tx.update(ref, { ...o.body, ...shaken(s.stance, o.dealt) });
-      ({ text, change } = o)
+      const s = target.data() as Sheet, stopped = stopHit(h, stats!.soak, stats!.skilled, s.stance, h.encounter, stats!.spare, false), cost = stopped?.cost ?? 0
+      const o = hitPc({ ...s, strain: s.strain + cost }, stopped ? { ...h, damage: stopped.damage } : h, stats!.soak, stats!.durable, rows, stats!.resolve)
+      tx.update(ref, { ...o.body, ...shaken(s.stance, o.dealt) })
+      text = (stopped ? stopText(stopped) : '') + o.text
+      change = { ...o.change, strain: o.change.strain + cost }
     }
     landed(`hits ${who}${h.weapon && ` with ${h.weapon}`}.${text}`, change)
   })

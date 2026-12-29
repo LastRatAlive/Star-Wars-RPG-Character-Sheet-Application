@@ -19,6 +19,7 @@ import { type Npc, npcDice, standing } from './rules/npc'
 import { type Die, type RollResult } from './rules/roller'
 import { purposeDice, rerollGone, type Situation, tickedDice } from './rules/talentDice'
 import { Situations } from './Situations'
+import { isSkilled, type Skilled, upgradesFrom, type Wards, wardsNow } from './rules/defend'
 import { aimDice, aimNow, coverNow, defenseNow, guardedNow, type Stance } from './rules/stance'
 import { type Active, EFFECTS, type EffectKind, effectsNow, type Effects, turnsLeft } from './rules/effects'
 import { edge, edgeText, qualities, type Trigger, triggers as triggersOf } from './rules/qualities'
@@ -130,7 +131,7 @@ function HitEngine({ enc, npcs, bios, email, player }: { enc: Encounter; npcs: R
     for (const [id, was] of Object.entries(enc.foes)) {
       if (!npcs[id]) { act.dropFoe(id).catch(() => {}); continue }
       const now = foeFrom(npcs[id], was, enc, id)
-      if ((['state', 'down', 'melee', 'ranged', 'adversary', 'prone', 'resist'] as (keyof Foe)[]).some((k) => now[k] !== was[k])) act.setFoe(id, now).catch(() => {})
+      if ((['state', 'down', 'melee', 'ranged', 'adversary', 'prone', 'resist', 'dodge', 'side', 'stand'] as (keyof Foe)[]).some((k) => now[k] !== was[k])) act.setFoe(id, now).catch(() => {})
     }
   }, [enc, npcs])
   // The same for NPCs fighting beside the players. One that's been taken back loses its slot.
@@ -189,18 +190,16 @@ function AttackDialog({ enc, spec, targets, near, npcs, isGM, player, email, onR
   const [purse, setPurse] = useState({ advantage: 0, triumph: 0 }) // left to spend
   const [sent, setSent] = useState<string | null>(null)
   const [error, setError] = useState('')
-  const [pc, setPc] = useState<{ id: string; melee: number; ranged: number; adversary: number; prone: boolean } | null>(null)
+  const [pc, setPc] = useState<{ id: string; stats: act.PcStats } | null>(null)
   const kindOf = (id: string) => targets.find((t) => t.id === id)?.kind ?? (spec.at === 'pc' && npcs[id] ? 'ally' : spec.at) // someone just taken down is no longer listed
   const side = kindOf(target)
   useEffect(() => {
     if (side !== 'pc' || !target) return
-    let live = true
-    act.pcStatsById(target).then((s) => live && setPc({ id: target, ...defenseNow(s, s.stance, enc, targets.find((t) => t.id === target)?.name ?? ''), adversary: 0, prone: !!effectsNow(s.effects, enc, targets.find((t) => t.id === target)?.name ?? '').prone }), (e) => live && setError(e.message))
-    return () => { live = false }
-  }, [side, target, enc.round, enc.turns]) // eslint-disable-line react-hooks/exhaustive-deps
+    return act.watchPc(target, (now) => setPc({ id: target, stats: now }), (e) => setError(e.message))
+  }, [side, target])
   // Keep the target's name on screen even if this hit takes it down.
   const [name, setName] = useState('')
-  const stats = side === 'pc' ? (pc?.id === target ? pc : null) : side === 'ally' && npcs[target] ? foeFrom(npcs[target], undefined, enc, target) : enc.foes[target] ?? NO_STATS
+  const stats = side === 'pc' ? (pc?.id === target ? act.pcDefends(pc.stats, enc, targets.find((t) => t.id === target)?.name ?? '') : null) : side === 'ally' && npcs[target] ? foeFrom(npcs[target], undefined, enc, target) : enc.foes[target] ?? NO_STATS
   const loads = [spec.burden(w), second ? spec.burden(second.weapon) : 0]
   const luck = edge(w.qualities) + (second ? edge(second.weapon.qualities) : 0) // advantage or threat that comes with the weapon
   const dice = second ? spec.pair!.dice(w.skill, second.weapon.skill) : spec.dice
@@ -212,13 +211,14 @@ function AttackDialog({ enc, spec, targets, near, npcs, isGM, player, email, onR
     const targetName = targets.find((t) => t.id === target)?.name ?? ''
     setName(targetName); setMark(target)
     onRolled(Math.max(0, aim - held))
+    if (stats?.dodge) act.payDodge({ encounter: enc.id, by: email, player, attacker: spec.hidden ? 'Someone' : spec.who, weapon: spec.hidden ? '' : w.name, kind: side, target }, stats.dodge).catch((e) => setError(`Their dodge couldn't be paid for: ${e.message}`))
     rollIt(spec.who, `${w.name}${second ? ` and ${second.weapon.name}` : ''} at ${targetName}${edgeText(luck)}`, [...dice, ...extra], spec.damage === undefined ? undefined : spec.damage + plus.amount, weaponSound(w), spec.hidden, (raw) => { const r = { ...raw, advantage: raw.advantage + luck }; setResult(r); setPurse({ advantage: r.advantage, triumph: r.triumph }); setDamage((spec.damage ?? 0) + plus.amount + Math.max(0, r.success)) })
   }
   const send = (crit: boolean) => {
     setError('')
     const hit: Hit = {
       encounter: enc.id, by: email, player, attacker: spec.hidden ? 'Someone' : spec.who, weapon: spec.hidden ? '' : inHand.weapon.name, kind: kindOf(mark), target: mark,
-      damage: Math.max(0, Math.round(damage)), pierce: q.pierce, stun, crit: crit ? { roll: d100(), bonus } : null,
+      damage: Math.max(0, Math.round(damage)), pierce: q.pierce, stun, crit: crit ? { roll: d100(), bonus } : null, close: isClose(inHand.weapon.skill),
     }
     setSent('')
     act.sendHit(hit).then((id) => { setSent(id); if (crit && inHand.weapon.crit) setPurse((p) => spend(p, uses, inHand.weapon.crit!, false)) }, (e) => { setSent(null); setError(e.message) })
@@ -255,6 +255,7 @@ function AttackDialog({ enc, spec, targets, near, npcs, isGM, player, email, onR
         {aim > 0 && <label className="toggle"><input type="checkbox" checked={spot} onChange={(e) => setSpot(e.target.checked)} /> At something in particular, such as a weapon or a leg (setback instead of boost)</label>}
         {!!spec.maybe?.length && <><h3>Talents</h3><Situations list={spec.maybe} ticked={ticked} onChange={setTicked} /></>}
         {plus.amount > 0 && <p className="muted small">{plus.names.join(' and ')}: +{plus.amount} damage on this hit.</p>}
+        {stats && <Guarding wards={stats} close={isClose(w.skill)} />}
         <div className="row wrap">{step('Boost', boost, setBoost)}{step('Setback', setback, setSetback)}</div>
         {q.canStun && <label className="toggle"><input type="checkbox" checked={stun} onChange={(e) => setStun(e.target.checked)} /> Set to stun</label>}
         {q.canStun && stun && !['Engaged', 'Short'].includes(band) && <p className="warn-text">Set to stun, a weapon only reaches short range.</p>}
@@ -285,6 +286,12 @@ function AttackDialog({ enc, spec, targets, near, npcs, isGM, player, email, onR
       </div>}
     </BottomSheet>
   )
+}
+
+// Why an attack got harder.
+export function Guarding({ wards, close }: { wards: Wards; close: boolean }) {
+  const list = [wards.dodge && `dodging (${wards.dodge})`, close ? wards.stand && `in Defensive Stance (${wards.stand})` : wards.side && `using Side Step (${wards.side})`].filter(Boolean)
+  return list.length ? <p className="warn-text small">They're {list.join(' and ')}, so the difficulty is upgraded {upgradesFrom(wards, close) === 1 ? 'once' : `${upgradesFrom(wards, close)} times`}.</p> : null
 }
 
 const COST_TEXT = `${EXTRA_COST} advantage or a triumph`
@@ -362,8 +369,30 @@ function Suffering({ on, enc, name, foe, take }: { on: Active; enc: Encounter; n
       {k === 'prone' && <button onClick={() => take({ moves: 1, clear: k })}>Stand up</button>}<button onClick={() => take({ clear: k })}>Clear</button></div>) })}</>
 }
 
+// Talents that work while someone else is attacking.
+function Defending({ skilled: k, stance, enc, name, foe, take }: { skilled: Skilled; stance?: Stance; enc: Encounter; name: string; foe?: string; take: (m: act.Move) => void }) {
+  const s = stance?.fight === enc.id ? stance : undefined, now = wardsNow(s, enc, Infinity, name, foe)
+  const amounts = (n: number) => Array.from({ length: n }, (_, i) => i + 1)
+  const picker = (label: string, key: 'dodge' | 'parry' | 'reflect', options: number[]) => !!s?.[key] && options.length > 1 && <label>{label} <select value={s[key]} onChange={(e) => take({ stance: { [key]: +e.target.value } })}>{options.map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+  // Taking one back in the same round returns what it cost.
+  const brace = (key: 'side' | 'stand', label: string) => { const on = now[key]; return k[key] > 0 && (on ? <button aria-pressed onClick={() => { const fresh = s![key]!.round === enc.round; take({ stance: { [key]: undefined }, ...(fresh && { moves: -1, strain: -on }) }) }}>✓ {label} ({on})</button>
+    : amounts(k[key]).map((n) => <button key={n} onClick={() => take({ moves: 1, strain: n, stance: { [key]: { n, round: enc.round } } })}>{label}{k[key] > 1 && ` ${n}`}<small> a maneuver, {n} strain</small></button>)) }
+  return (
+    <>
+      <h3>When attacked</h3>
+      <div className="row wrap">
+        {k.dodge > 0 && <button aria-pressed={!!s?.dodge} onClick={() => take({ stance: { dodge: s?.dodge ? undefined : k.dodge } })}>{s?.dodge ? '✓ Dodging' : 'Dodge attacks'}</button>}{picker('Strain each time', 'dodge', amounts(k.dodge))}
+        {k.parry > 0 && <button aria-pressed={!!s?.parry} onClick={() => take({ stance: { parry: s?.parry ? undefined : k.parryCosts[0] } })}>{s?.parry ? '✓ Parrying' : 'Parry hits'}</button>}{picker('Parry costs', 'parry', k.parryCosts)}
+        {k.reflect > 0 && <button aria-pressed={!!s?.reflect} onClick={() => take({ stance: { reflect: s?.reflect ? undefined : k.reflectCosts[0] } })}>{s?.reflect ? '✓ Reflecting' : 'Reflect hits'}</button>}{picker('Reflect costs', 'reflect', k.reflectCosts)}
+      </div>
+      {(k.side > 0 || k.stand > 0) && <div className="row wrap">{brace('side', 'Side Step')}{brace('stand', 'Defensive Stance')}</div>}
+      <p className="muted small">{[k.dodge > 0 && 'Dodge upgrades every attack against them, and costs its strain each time.', k.parry > 0 && `Parry takes ${2 + k.parry} off a close hit, with a melee weapon or lightsaber in hand.`, k.reflect > 0 && `Reflect takes ${2 + k.reflect} off a ranged hit, with a lightsaber in hand.`, k.side > 0 && 'Side Step upgrades ranged attacks until their next turn.', k.stand > 0 && 'Defensive Stance upgrades close attacks until their next turn.', 'Switches stay on until you turn them off, and wait when there is too little strain left.'].filter(Boolean).join(' ')}</p>
+    </>
+  )
+}
+
 // One person's turn in the fight: what they've used of it, and their stance.
-export function Turn({ kind, id, name, stance, spent, effects, base, minion, run }: { kind: Person['kind']; id: string; name: string; stance?: Stance; spent?: Spent; effects?: Effects; base: { melee: number; ranged: number; held?: number }; minion?: boolean; run: Run }) {
+export function Turn({ kind, id, name, stance, spent, effects, base, minion, skilled, run }: { skilled?: Skilled; kind: Person['kind']; id: string; name: string; stance?: Stance; spent?: Spent; effects?: Effects; base: { melee: number; ranged: number; held?: number }; minion?: boolean; run: Run }) {
   const { enc } = useContext(EncounterContext)
   if (!enc) return null
   const foe = kind === 'npc' ? id : undefined
@@ -392,6 +421,7 @@ export function Turn({ kind, id, name, stance, spent, effects, base, minion, run
         {cover > 0 && <label>Cover gives <select value={cover} onChange={(e) => take({ stance: { cover: +e.target.value } })}>{[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>}
         <button aria-pressed={guarded} onClick={() => take(guarded ? { stance: { guard: undefined } } : { moves: 1, stance: { guard: enc.round } })}>{guarded ? 'Drop guard' : 'Guarded stance'}</button>
       </div>
+      {skilled && isSkilled(skilled) && <Defending skilled={skilled} stance={stance} enc={enc} name={name} foe={foe} take={take} />}
       <p className="muted small">{facts.length ? facts.join(' ') : 'Aim, cover and guarded stance each use a maneuver. Tick the rest yourself, such as moving or a skill check.'}</p>
     </div>
   )

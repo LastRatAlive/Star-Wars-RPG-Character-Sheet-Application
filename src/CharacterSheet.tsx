@@ -26,6 +26,7 @@ import { isDroid, kitFrom, TALENTS } from './rules/medicine'
 import { isClose, lessStrain, pairDice } from './rules/encounter'
 import { effectsNow, hinder } from './rules/effects'
 import { burden, heldDefense, qualities } from './rules/qualities'
+import { skilledIn } from './rules/defend'
 import { defenseNow, guardedNow } from './rules/stance'
 import { Recover, Treat } from './Treat'
 import { Drives } from './Drives'
@@ -277,7 +278,7 @@ export function CharacterTurn({ id, name, species, sheet, run, onFull }: { id: s
         : <div className="trackers">{wounds}{strain}<Stat label="Soak" stat={stats.soak} /><div className="tracker"><span>Defense M / R</span><b>{defense.melee} / {defense.ranged}</b></div></div>}
       <OnDrugs id={id} sheet={sheet} skills={data.skills} isGM={isGM} run={run} />
       <Attacks id={id} name={name} sheet={sheet} data={data} run={run} />
-      <Turn kind="character" id={id} name={name} stance={sheet.stance} spent={sheet.spent} effects={sheet.effects} base={base} run={run} />
+      <Turn kind="character" id={id} name={name} stance={sheet.stance} spent={sheet.spent} effects={sheet.effects} base={base} skilled={skilledIn(talentRanks(sheet, data.specs).map((t) => ({ name: t.cell.name, ranks: t.ranks })))} run={run} />
       <TreatFrom id={id} name={name} species={species} sheet={sheet} data={data} />
       <Fold title="What can I do?"><TalentList turn id={id} name={name} sheet={sheet} data={data} run={run} /></Fold>
       <Fold title="Skills">{dialog}<div className="npc-skills">{byName.filter(([k]) => (sheet.skills[k] ?? 0) > 0).map(([k, s]) => (

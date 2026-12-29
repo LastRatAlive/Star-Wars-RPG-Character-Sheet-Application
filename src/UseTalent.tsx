@@ -6,6 +6,7 @@ import { takeTurn } from './encounterActions'
 import { type Run, useEncounter } from './Encounter'
 import { DicePool, useRoll } from './Rolls'
 import { type GameData, nowChars, type Sheet, skillDice, talentRanks } from './rules/character'
+import { DEFENSIVE_KEYS } from './rules/defend'
 import { effectsNow, hinder } from './rules/effects'
 import type { Die } from './rules/roller'
 import { optionsFor, tickedDice } from './rules/talentDice'
@@ -42,7 +43,7 @@ export function TalentList({ id, name, sheet, data, run, turn = false }: Props &
       <div key={cell.key} className={`talent-use-line ${gone ? 'used' : ''}`}><div className="grow">
         <p className="talent-line"><b>{cell.name}{ranks > 1 && ` ${ranks}`}</b> <em className="muted">{tags}</em> <RulesText text={cell.text} /></p>
         {u.often && id !== SAMPLE && <label className="toggle small"><input type="checkbox" checked={gone} aria-label={`${cell.name} used this ${u.often}`} onChange={(e) => run(markTalent(id, cell.key, u.often!, e.target.checked))} /> Used this {u.often}</label>}</div>
-        {canPress(u, !!enc) && <button aria-label={`Use ${cell.name}`} disabled={gone} title={gone ? `Untick Used this ${u.often} to use it again` : ''} onClick={() => { setSaid(''); setUsing(cell.key) }}>Use</button>}
+        {enc && DEFENSIVE_KEYS.includes(cell.key) ? <small className="muted">Under When attacked</small> : canPress(u, !!enc) && <button aria-label={`Use ${cell.name}`} disabled={gone} title={gone ? `Untick Used this ${u.often} to use it again` : ''} onClick={() => { setSaid(''); setUsing(cell.key) }}>Use</button>}
       </div>)
   }
   const spent = enc && spentNow(sheet.spent, enc)
