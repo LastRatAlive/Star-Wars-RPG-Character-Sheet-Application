@@ -38,7 +38,7 @@ export type OrderKind = 'action' | 'team' | 'move'
 export interface Order { id: string; kind: OrderKind; name: string; team?: string; said: string; result: string; gun?: string }
 export interface ShipTurn { who: string; by: string; station: StationId | ''; done: boolean; orders: Order[] }
 // Changes to the ship itself wait for the GM's app, which makes them and can take them back.
-export interface Due { id: string; text: string; strain: number; hull: number; zone: ZoneId | ''; ammo?: string; launch?: string; hit?: { foe: string; shot: Shot } }
+export interface Due { id: string; text: string; strain: number; hull: number; more?: number; zone: ZoneId | ''; ammo?: string; launch?: string; hit?: { foe: string; shot: Shot } }
 export interface ShipRound extends Omit<Encounter, 'turns' | 'foes'> {
   foes: Record<string, ShownShip>
   fired?: Record<string, number> // the round each weapon last fired; enemy ones are "ship:number"
@@ -85,7 +85,7 @@ export function withEffects(dice: Die[], effects: Effect[]): Die[] {
 const amount = (a: Amount | undefined, successes: number) => (a === 'each' ? successes : a ?? 0)
 
 // What an order leaves behind: a lasting effect, a change to the ship, or nothing.
-export function outcome(id: string, name: string, gives: Gives | undefined, r: Pick<RollResult, 'success' | 'succeeded'>, pick: { team?: string; zone?: ZoneId } = {}): { effect: Effect | null; due: Due | null } {
+export function outcome(id: string, name: string, gives: Gives | undefined, r: Pick<RollResult, 'success' | 'succeeded'>, pick: { team?: string; zone?: ZoneId; more?: number } = {}): { effect: Effect | null; due: Due | null } {
   if (!gives || !r.succeeded) return { effect: null, due: null }
   const n = r.success
   const teams = gives.pick === 'team' && pick.team ? [pick.team] : gives.teams
@@ -98,7 +98,7 @@ export function outcome(id: string, name: string, gives: Gives | undefined, r: P
   const strain = amount(gives.strain, n), hull = amount(gives.hull, n)
   return {
     effect: e.boost || e.setback || e.upgrade || e.calm || e.damage || e.defense || e.note ? e : null,
-    due: strain || hull ? { id, text: name, strain, hull, zone: hull ? pick.zone ?? '' : '' } : null,
+    due: strain || hull ? { id, text: name, strain, hull, zone: hull ? pick.zone ?? '' : '', ...(hull > 0 && pick.more && { more: pick.more }) } : null,
   }
 }
 
@@ -124,7 +124,7 @@ export function powerEffects(ship: Ship): Effect[] {
 // be undone.
 export type Done = Pick<Due, 'strain' | 'hull' | 'zone'> & { integrity: number }
 export function applyDue(ship: Ship, d: Due): { ship: Ship; did: Done } {
-  const strain = Math.min(ship.systemStrain, Math.max(0, d.strain)), hull = Math.min(ship.hullTrauma, Math.max(0, d.hull))
+  const strain = Math.min(ship.systemStrain, Math.max(0, d.strain)), hull = Math.min(ship.hullTrauma, Math.max(0, d.hull) + (d.more ?? 0)) // `more` is from the officer's talents, and only mends the hull
   const z = d.zone ? ship.zones[d.zone] : undefined
   const integrity = z ? Math.min(z.maxIntegrity - z.integrity, Math.max(0, d.hull)) : 0
   const did: Done = { strain, hull, zone: z ? d.zone : '', integrity }

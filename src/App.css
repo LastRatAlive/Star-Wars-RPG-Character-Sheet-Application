@@ -372,4 +372,5 @@ canvas.art-full { touch-action: none; cursor: grab; } canvas.art-full:active { c
 .foe-card > div { display: grid; min-width: 0; } .foe-card b { overflow-wrap: anywhere; font-size: 0.95rem; } .foe-card em { font-style: normal; color: var(--warn); }
 .foe-card.acting { outline: 2px solid var(--warn); } .foe-card.down { opacity: 0.5; filter: grayscale(1); }
 .board > .opposing { grid-column: 1 / -1; }
-.skill-roll .talent-note { display: block; font-size: 0.72rem; } .talent-use { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.35rem 0; } .talent-use small { display: block; margin-top: 0.15rem; }
+.skill-roll .talent-note { display: block; font-size: 0.72rem; } .talent-use-line { display: flex; gap: 0.75rem; align-items: flex-start; justify-content: space-between; } .talent-use-line .talent-line { flex: 1; min-width: 0; } .can-do h4 { margin: 0.75rem 0 0.25rem; }
+.talent-use { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.35rem 0; } .talent-use small { display: block; margin-top: 0.15rem; }

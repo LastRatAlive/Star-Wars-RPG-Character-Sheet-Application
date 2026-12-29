@@ -12,7 +12,7 @@ import { db } from './firebase'
 import type { Bio, Craft, CrewMember, Department, Member, Ship, StationId, StationInfo, ZoneId } from './model'
 import { DicePool, useAnnounce, useRoll } from './Rolls'
 import { nowChars, type Sheet, type SkillInfo, talentRanks } from './rules/character'
-import { talentDice } from './rules/talentDice'
+import { ranksOf, talentDice } from './rules/talentDice'
 import { weaponReady } from './rules/combat'
 import { drugged } from './rules/drugs'
 import { commandDice } from './rules/dice'
@@ -187,7 +187,7 @@ function Officer({ slot, turn, ship, craft, round, teams, skills, effects, bios,
     rollIt(turn.who, what, [...withEffects(base, help), ...Array<Die>(difficulty).fill('p')], undefined, sound, undefined, (r) => {
       const oid = act.newId()
       const order: Order = { id: oid, kind, name, said: said.trim(), result: `${r.succeeded ? 'Success' : 'Failure'}: ${describe(r)}`, ...(check.team && { team: check.team }) }
-      const place = act.placeOrder(slot, order, help.map((e) => e.id), outcome(oid, name, gives, r, pick))
+      const place = act.placeOrder(slot, order, help.map((e) => e.id), outcome(oid, name, gives, r, { ...pick, more: sheet && data ? ranksOf(talentRanks(sheet, data.specs), 'SOLREP') : 0 }))
       run(Promise.all([place, gives?.cost && id ? bump(id, 'strain', gives.cost) : null]).then(() => setSaid('')).finally(() => setBusy(false)))
     })
   }

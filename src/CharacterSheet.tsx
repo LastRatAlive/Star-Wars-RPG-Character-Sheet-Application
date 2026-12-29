@@ -13,16 +13,17 @@ import {
   nowChars,
 } from './rules/character'
 import type { Die } from './rules/roller'
-import { fightSituations, rerolls, talentDamage, talentDice } from './rules/talentDice'
+import { fightSituations, ranksOf, rerolls, talentDamage, talentDice } from './rules/talentDice'
 import { useSkillRoll } from './useSkillRoll'
 import { TalentNotes } from './Situations'
+import { TalentList } from './UseTalent'
 import { useArmory, useGameData, type SpecIndex } from './useCharacters'
 import { usePhone } from './usePhone'
 import { GearCatalog, RulesLink, WeaponCatalog } from './Catalog'
 import { addGear, limitOf, overLimit, toWeapon } from './rules/catalog'
 import { Injuries } from './Crits'
 import { isDroid, kitFrom, TALENTS } from './rules/medicine'
-import { isClose, pairDice } from './rules/encounter'
+import { isClose, lessStrain, pairDice } from './rules/encounter'
 import { effectsNow, hinder } from './rules/effects'
 import { burden, heldDefense, qualities } from './rules/qualities'
 import { defenseNow, guardedNow } from './rules/stance'
@@ -278,13 +279,14 @@ export function CharacterTurn({ id, name, species, sheet, run, onFull }: { id: s
       <Attacks id={id} name={name} sheet={sheet} data={data} run={run} />
       <Turn kind="character" id={id} name={name} stance={sheet.stance} spent={sheet.spent} effects={sheet.effects} base={base} run={run} />
       <TreatFrom id={id} name={name} species={species} sheet={sheet} data={data} />
+      <Fold title="What can I do?"><TalentList turn id={id} name={name} sheet={sheet} data={data} run={run} /></Fold>
       <Fold title="Skills">{dialog}<div className="npc-skills">{byName.filter(([k]) => (sheet.skills[k] ?? 0) > 0).map(([k, s]) => (
         <div key={k} className="skill"><button className="skill-roll" title={`Roll ${s.name}`} onClick={() => roll(k)}>{s.name}<TalentNotes talents={talentRanks(sheet, data.specs)} skill={k} /></button><span className="rank">{sheet.skills[k]}</span><DicePool dice={skillDice(sheet, k, data)} /></div>
       ))}</div>
       <label className="row">Any other skill <select value="" onChange={(e) => e.target.value && roll(e.target.value)}>
         <option value="">Choose one to roll</option>{byName.filter(([k]) => !((sheet.skills[k] ?? 0) > 0)).map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}</select></label></Fold>
       <details open={sheet.crits.some((c) => !c.healed)}><summary>Injuries</summary>
-        <Injuries who={name} list={sheet.crits} durable={talentRanks(sheet, data.specs).find((t) => t.cell.name === 'Durable')?.ranks} run={run} onChange={(fn, strain) => act.changeInjuries(id, fn, strain)} /></details>
+        <Injuries who={name} list={sheet.crits} durable={talentRanks(sheet, data.specs).find((t) => t.cell.name === 'Durable')?.ranks} run={run} onChange={(fn, strain) => act.changeInjuries(id, fn, strain && lessStrain(strain, ranksOf(talentRanks(sheet, data.specs), 'RESOLVE')))} /></details>
     </section>
   )
 }
@@ -298,7 +300,7 @@ function TreatFrom({ id, name, species, sheet, data }: { id: string; name: strin
 
 function Actions({ id, name, species, sheet, data, run }: { id: string; name: string; species: string; sheet: Sheet; data: GameData; run: Run }) {
   const { enc, people: { isGM } } = useEncounter()
-  const active = talentRanks(sheet, data.specs).filter((t) => t.cell.type !== 'Passive')
+  const active = talentRanks(sheet, data.specs).some((t) => t.cell.type !== 'Passive')
   return (
     <>
       {id !== SAMPLE && <Recover id={id} name={name} sheet={sheet} data={data} run={run} />}
@@ -311,9 +313,8 @@ function Actions({ id, name, species, sheet, data, run }: { id: string; name: st
       {(sheet.signatures ?? []).map((s) => { const info = data.signatures?.[s.key]; return info && <div key={s.key} className="talent-line"><p><b>{info.name}</b> <RulesText text={info.short} /></p>
         {s.bought.length > 0 && <ul>{s.bought.map((i) => <li key={i}><b>{info.cells[i].name}</b> <RulesText text={info.cells[i].text} /></li>)}</ul>}</div> })}
       <ForcePanel id={id} name={name} sheet={sheet} data={data} dice={(k) => [...skillDice(sheet, k, data), ...hinder(effectsNow(sheet.effects, enc, name))]} run={run} />
-      {active.length > 0 && <h3>Active talents</h3>}
-      {active.map(({ cell, ranks }) => <p key={cell.key} className="talent-line"><b>{cell.name}{ranks > 1 && ` ${ranks}`}</b> <em className="muted">{cell.type}</em> <RulesText text={cell.text} /></p>)}
-      <Injuries who={name} list={sheet.crits} durable={talentRanks(sheet, data.specs).find((t) => t.cell.name === 'Durable')?.ranks} run={run} onChange={(fn, strain) => act.changeInjuries(id, fn, strain)} />
+      {active && <><h3>Active talents</h3><TalentList id={id} name={name} sheet={sheet} data={data} run={run} /></>}
+      <Injuries who={name} list={sheet.crits} durable={talentRanks(sheet, data.specs).find((t) => t.cell.name === 'Durable')?.ranks} run={run} onChange={(fn, strain) => act.changeInjuries(id, fn, strain && lessStrain(strain, ranksOf(talentRanks(sheet, data.specs), 'RESOLVE')))} />
     </>
   )
 }

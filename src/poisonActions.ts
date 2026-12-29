@@ -83,7 +83,7 @@ async function returnGear(tx: Transaction, p: Poisoning) {
 export async function finish(id: string, all: Record<string, Poison>, roll: CheckRoll | null, rows: CritRow[] | null) {
   const first = await runTransaction(db, async (tx) => (await tx.get(ref(id))).data() as Poisoning | undefined)
   if (!first || first.state === 'done') return
-  const durable = first.target.kind === 'pc' ? (await pcStatsById(first.target.id)).durable : 0
+  const { durable, resolve } = first.target.kind === 'pc' ? await pcStatsById(first.target.id) : { durable: 0, resolve: 0 }
   await runTransaction(db, async (tx) => {
     const p = (await tx.get(ref(id))).data() as Poisoning | undefined
     if (!p || p.state === 'done') return
@@ -95,7 +95,7 @@ export async function finish(id: string, all: Record<string, Poison>, roll: Chec
     let effects = data.effects
     const were: Poisoning['were'] = []
     if (e) for (const { kind, n } of s.effects) { were.push({ kind, was: effectsNow(effects, e, who, foe)[kind] ?? null }); effects = addEffect(effects, e, who, foe, kind, n) }
-    const o = pc ? poisonPc(data, s, durable, rows) : poisonNpc(data, s, rows)
+    const o = pc ? poisonPc(data, s, durable, rows, undefined, resolve) : poisonNpc(data, s, rows)
     const suffered = [o.text, ...s.effects.map(({ kind, n }) => `${kind} for ${n} round${n === 1 ? '' : 's'}`)].filter(Boolean).join(', ')
     const what = !roll ? `is affected by ${poison.name}` : s.failed ? `fails to resist ${poison.name}` : `resists ${poison.name}`
     const full = `${what}${suffered ? `: ${suffered}` : ''}.`

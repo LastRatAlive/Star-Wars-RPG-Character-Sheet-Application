@@ -1,6 +1,6 @@
 import { d100, type CritRow, type Injury } from './crits'
 import type { DrugEffect } from './drugs'
-import { type Change, type Hit, hitNpc, hitPc } from './encounter'
+import { type Change, type Hit, hitNpc, hitPc, lessStrain } from './encounter'
 import type { EffectKind } from './effects'
 import { THROUGH } from './forceFight'
 import { hurt, type Npc } from './npc'
@@ -46,13 +46,13 @@ const blow = (s: Suffered, roll: number): Hit => ({ encounter: '', by: '', playe
 const say = (parts: (string | false)[]) => parts.filter(Boolean).join(', ')
 
 // Soak never helps. Wounds and critical injuries work as they do for a hit.
-export function poisonPc(b: Body, s: Suffered, durable: number, rows: CritRow[] | null, roll = d100()): { body: Body; change: Change; text: string } {
+export function poisonPc(b: Body, s: Suffered, durable: number, rows: CritRow[] | null, roll = d100(), resolve = 0): { body: Body; change: Change; text: string } {
   const o = s.wounds ? hitPc(b, blow(s, roll), 0, durable, rows) : { body: b, change: { wounds: 0, strain: 0, injury: null } as Change }
-  const injury = s.injury ?? o.change.injury
+  const injury = s.injury ?? o.change.injury, strain = lessStrain(o.change.strain + s.strain, resolve)
   return {
-    body: { wounds: o.body.wounds, strain: o.body.strain + s.strain, crits: s.injury ? [...o.body.crits, s.injury] : o.body.crits },
-    change: { wounds: o.change.wounds, strain: o.change.strain + s.strain, injury },
-    text: say([o.change.wounds > 0 && of(o.change.wounds, 'wound'), o.change.strain + s.strain > 0 && `${o.change.strain + s.strain} strain`, !!injury && `critical injury: ${injury.name}`]),
+    body: { wounds: o.body.wounds, strain: b.strain + strain, crits: s.injury ? [...o.body.crits, s.injury] : o.body.crits },
+    change: { wounds: o.change.wounds, strain, injury },
+    text: say([o.change.wounds > 0 && of(o.change.wounds, 'wound'), strain > 0 && `${strain} strain`, !!injury && `critical injury: ${injury.name}`]),
   }
 }
 export function poisonNpc(n: Npc, s: Suffered, rows: CritRow[] | null, roll = d100()): { npc: Npc; change: Change; text: string } {

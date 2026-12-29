@@ -42,6 +42,9 @@ describe('what an order leaves behind', () => {
   it('aims at the team or zone picked', () => {
     expect(outcome('1', 'Reroute', { pick: 'team', boost: 1 }, hit(1), { team: 'helm' }).effect?.teams).toEqual(['helm'])
     expect(outcome('1', 'Shields', { pick: 'zone', note: '+1 defense, {zone}' }, hit(1), { zone: 'port' }).effect?.note).toBe('+1 defense, port')
+    expect(outcome('1', 'Patch', { pick: 'zone', hull: 'each' }, hit(2), { zone: 'aft', more: 4 }).due).toMatchObject({ hull: 2, more: 4 })
+    expect(outcome('1', 'Patch', { pick: 'zone', hull: 'each' }, hit(0), { zone: 'aft', more: 4 }).due).toBeNull()
+    expect(outcome('1', 'Calm', { strain: 1 }, hit(1), { more: 4 }).due).not.toHaveProperty('more')
     expect(outcome('1', 'Patch', { pick: 'zone', hull: 'each' }, hit(2), { zone: 'aft' })).toEqual({ effect: null, due: { id: '1', text: 'Patch', strain: 0, hull: 2, zone: 'aft' } })
   })
   it('adds damage to hits and defense to a zone', () => {

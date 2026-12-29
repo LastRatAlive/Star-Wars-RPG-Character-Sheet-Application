@@ -183,12 +183,15 @@ export function hitNpc(n: Npc, h: Hit, rows: CritRow[] | null): Outcome & { npc:
   return { npc, dealt, text: dealt ? `${text} Now ${condition(npc)}.` : text, change: { wounds: npc.taken - n.taken, strain: npc.strainTaken - n.strainTaken, injury } }
 }
 
+// Resolve takes some off strain a character didn't choose to suffer, but never the last point.
+export const lessStrain = (n: number, resolve: number) => (n > 0 ? Math.max(1, n - resolve) : n)
+
 export interface Body { wounds: number; strain: number; crits: Injury[] }
-export function hitPc(b: Body, h: Hit, soak: number, durable: number, rows: CritRow[] | null): Outcome & { body: Body } {
-  const dealt = pastSoak(h, soak), c = injure(h, dealt, b.crits, durable, rows)
-  const change: Change = { wounds: h.stun ? 0 : dealt, strain: (h.stun ? dealt : 0) + (c?.row.strain ?? 0), injury: c?.injury ?? null }
+export function hitPc(b: Body, h: Hit, soak: number, durable: number, rows: CritRow[] | null, resolve = 0): Outcome & { body: Body } {
+  const dealt = pastSoak(h, soak), c = injure(h, dealt, b.crits, durable, rows), forced = (h.stun ? dealt : 0) + (c?.row.strain ?? 0)
+  const change: Change = { wounds: h.stun ? 0 : dealt, strain: lessStrain(forced, resolve), injury: c?.injury ?? null }
   return { change, dealt, body: { wounds: b.wounds + change.wounds, strain: b.strain + change.strain, crits: c ? [...b.crits, c.injury] : b.crits },
-    text: dealt ? `${c?.text ?? ''} ${dealt} ${h.stun ? 'strain' : dealt === 1 ? 'wound' : 'wounds'}${h.pierce > soak && h.pierce >= 100 ? ', ignoring' : ' after'} soak.` : blocked(h) }
+    text: dealt ? `${c?.text ?? ''} ${dealt} ${h.stun ? 'strain' : dealt === 1 ? 'wound' : 'wounds'}${h.pierce > soak && h.pierce >= 100 ? ', ignoring' : ' after'} soak.${change.strain < forced ? ` Resolve stops ${forced - change.strain} strain.` : ''}` : blocked(h) }
 }
 
 export function takeBack(b: Body, c: Change): Body {

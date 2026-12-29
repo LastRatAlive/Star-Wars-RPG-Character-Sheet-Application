@@ -6,7 +6,7 @@ import type { Die } from './roller'
 interface Change { boost?: number; clear?: number; easier?: number; flat?: boolean; skills?: string[] }
 export interface Ranked { cell: { key: string; name: string; text: string }; ranks: number }
 
-const KNOWLEDGE = ['CORE', 'EDU', 'LORE', 'OUT', 'UND', 'WARF', 'XEN']
+export const KNOWLEDGE = ['CORE', 'EDU', 'LORE', 'OUT', 'UND', 'WARF', 'XEN']
 
 // These always apply to checks with their skills.
 const ALWAYS: Record<string, Change & { skills: string[] }> = {
@@ -85,3 +85,5 @@ const REROLLS: Record<string, string[]> = {
 export const rerolls = (list: Ranked[], skill: string) => list.filter((t) => REROLLS[t.cell.key]?.includes(skill)).map((t) => `${t.cell.name}: 1 reroll per session`)
 // What to show under a skill's name.
 export const skillNotes = (list: Ranked[], skill: string) => { const names = optionsFor(list, skill).map((o) => o.name).join(', '); return [...(names ? [names] : []), ...rerolls(list, skill)] }
+
+export const ranksOf = (list: Ranked[], key: string) => list.find((t) => t.cell.key === key)?.ranks ?? 0

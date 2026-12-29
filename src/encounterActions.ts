@@ -11,7 +11,8 @@ import { type CritRow, type Injury } from './rules/crits'
 import { withDrugs } from './rules/drugs'
 import { CLOCK } from './rules/medicine'
 import { resistance } from './rules/forceFight'
-import { type Change, type Encounter, foeFrom, type Foe, type Hit, hitNpc, hitPc, newEncounter, nextEncounterRound, type Score, takeBack } from './rules/encounter'
+import { ranksOf } from './rules/talentDice'
+import { type Change, type Encounter, foeFrom, type Foe, type Hit, hitNpc, hitPc, lessStrain, newEncounter, nextEncounterRound, type Score, takeBack } from './rules/encounter'
 import { hurt, type Npc } from './rules/npc'
 import { addEffect, type EffectKind, effectsNow, setEffect } from './rules/effects'
 import { heldDefense } from './rules/qualities'
@@ -110,7 +111,7 @@ export async function pcStats(saved: Sheet) {
   const keys = sheet.specs.map((s) => s.key)
   const specs: Record<string, SpecInfo> = Object.fromEntries(await Promise.all(keys.map(async (k) => [k, await loadSpec(k)])))
   const d = derive(sheet, specs)
-  return { soak: d.soak.value, melee: d.meleeDefense.value, ranged: d.rangedDefense.value, held: heldDefense(sheet.weapons).ranged, stance: sheet.stance, effects: sheet.effects, resist: resistance(nowChars(sheet).WIL, sheet.skills.DISC ?? 0), adversary: 0, durable: durable(sheet, specs) }
+  return { soak: d.soak.value, melee: d.meleeDefense.value, ranged: d.rangedDefense.value, held: heldDefense(sheet.weapons).ranged, stance: sheet.stance, effects: sheet.effects, resist: resistance(nowChars(sheet).WIL, sheet.skills.DISC ?? 0), adversary: 0, durable: durable(sheet, specs), resolve: ranksOf(talentRanks(sheet, specs), 'RESOLVE') }
 }
 export const durable = (sheet: Sheet, specs: Record<string, SpecInfo>) => talentRanks(sheet, specs).find((t) => t.cell.name === 'Durable')?.ranks ?? 0
 export const pcStatsById = async (id: string) => pcStats((await getDoc(doc(db, at(`sheets/${id}`)))).data() as Sheet)
@@ -145,9 +146,9 @@ export async function applyHit(id: string, rows: CritRow[] | null) {
       const using = h.weapon && ` with ${h.weapon}`, none: Change = { wounds: 0, strain: 0, injury: null }
       if (kind === 'sunder') { landed(`sunders an item ${who} is holding${using}. It's damaged one step.`, none); return }
       if (kind === 'stun') {
-        const now = npc && hurt(npc, 0, n)
-        tx.update(ref, now ? { taken: now.taken, strainTaken: now.strainTaken } : { strain: sheet!.strain + n })
-        landed(`stuns ${who}${using} for ${n} strain.`, now ? { ...none, wounds: now.taken - npc!.taken, strain: now.strainTaken - npc!.strainTaken } : { ...none, strain: n })
+        const now = npc && hurt(npc, 0, n), felt = npc ? n : lessStrain(n, stats!.resolve)
+        tx.update(ref, now ? { taken: now.taken, strainTaken: now.strainTaken } : { strain: sheet!.strain + felt })
+        landed(`stuns ${who}${using} for ${felt} strain.`, now ? { ...none, wounds: now.taken - npc!.taken, strain: now.strainTaken - npc!.strainTaken } : { ...none, strain: felt })
         return
       }
       const name = npc?.name ?? who, foeId = npc ? h.target : undefined, had = (npc ?? sheet!).effects
@@ -161,7 +162,7 @@ export async function applyHit(id: string, rows: CritRow[] | null) {
       tx.update(ref, { taken: o.npc.taken, strainTaken: o.npc.strainTaken, crits: o.npc.crits ?? [], ...shaken(o.npc.stance, o.dealt) });
       ({ text, change } = o)
     } else {
-      const s = target.data() as Sheet, o = hitPc(s, h, stats!.soak, stats!.durable, rows)
+      const s = target.data() as Sheet, o = hitPc(s, h, stats!.soak, stats!.durable, rows, stats!.resolve)
       tx.update(ref, { ...o.body, ...shaken(s.stance, o.dealt) });
       ({ text, change } = o)
     }
