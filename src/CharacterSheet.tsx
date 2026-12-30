@@ -25,7 +25,7 @@ import { Injuries } from './Crits'
 import { isDroid, kitFrom, TALENTS } from './rules/medicine'
 import { isClose, lessStrain, pairDice } from './rules/encounter'
 import { effectsNow, hinder } from './rules/effects'
-import { burden, heldDefense, qualities } from './rules/qualities'
+import { burden, heldDefense, qualities, UNARMED, withUnarmed } from './rules/qualities'
 import { skilledIn } from './rules/defend'
 import { defenseNow, guardedNow } from './rules/stance'
 import { Recover, Treat } from './Treat'
@@ -242,15 +242,14 @@ function Attacks({ id, name, sheet, data, run }: { id: string; name: string; she
   return (
     <>
       <h3>Attacks</h3>
-      {sheet.weapons.length === 0 && <p className="muted">No weapons yet. Add one under Equipment.</p>}
-      {sheet.weapons.length > 0 && <table className="cards">
+      <table className="cards">
         <thead><tr><th>Weapon</th><th>Damage</th><th>Crit</th><th>Range</th><th></th></tr></thead>
-        <tbody>{sheet.weapons.map((w, i) => (
+        <tbody>{withUnarmed(sheet.weapons).map((w, i) => (
           <tr key={i}><td>{w.name}<small className="muted">{[data.skills[w.skill]?.name, w.qualities].filter(Boolean).join(' · ')}</small>{rerolls(talentRanks(sheet, data.specs), w.skill, sheet.used).map((n) => <small key={n} className={rerollGone(n) ? 'muted' : 'ok-text'}>{n}</small>)}{guards(w) && <label className="toggle small"><input type="checkbox" checked={!!w.held} onChange={() => hold(i)} /> In hand ({guards(w)} defense)</label>}</td>
             <td data-label="Damage">{damage(w) ?? '—'}</td><td data-label="Crit">{w.crit ?? '—'}</td><td data-label="Range">{w.range || '—'}</td>
-            <td className="act-cell"><button className="primary" disabled={!data.skills[w.skill]} title={data.skills[w.skill] ? '' : 'Choose its skill under Equipment first'} onClick={() => attack({ me: { kind: 'character', id }, stance: sheet.stance, burden: (x) => burden(x, nowChars(sheet)), who: name, weapon: w, dice: [...skillDice(sheet, w.skill, data), ...guard(w.skill)], damage: damage(w), pair: { weapons: sheet.weapons.filter((_, j) => j !== i).map((x) => ({ weapon: x, damage: damage(x) })), dice: (a, b) => [...pairDice(nowChars(sheet), (k) => sheet.skills[k] ?? 0, data.skills, a, b), ...talentDice(talentRanks(sheet, data.specs), a), ...guard(a, b)] }, at: 'foe', rerolls: rerolls(talentRanks(sheet, data.specs), w.skill, sheet.used), maybe: fightSituations(talentRanks(sheet, data.specs), w.skill), plus: (k, band) => talentDamage(talentRanks(sheet, data.specs), k, band), lethal: talentRanks(sheet, data.specs).find((t) => t.cell.name === 'Lethal Blows')?.ranks })}>Attack</button></td></tr>
+            <td className="act-cell"><button className="primary" disabled={!data.skills[w.skill]} title={data.skills[w.skill] ? '' : 'Choose its skill under Equipment first'} onClick={() => attack({ me: { kind: 'character', id }, stance: sheet.stance, burden: (x) => burden(x, nowChars(sheet)), who: name, weapon: w, dice: [...skillDice(sheet, w.skill, data), ...guard(w.skill)], damage: damage(w), pair: w === UNARMED ? undefined : { weapons: sheet.weapons.filter((_, j) => j !== i).map((x) => ({ weapon: x, damage: damage(x) })), dice: (a, b) => [...pairDice(nowChars(sheet), (k) => sheet.skills[k] ?? 0, data.skills, a, b), ...talentDice(talentRanks(sheet, data.specs), a), ...guard(a, b)] }, at: 'foe', rerolls: rerolls(talentRanks(sheet, data.specs), w.skill, sheet.used), maybe: fightSituations(talentRanks(sheet, data.specs), w.skill), plus: (k, band) => talentDamage(talentRanks(sheet, data.specs), k, band), lethal: talentRanks(sheet, data.specs).find((t) => t.cell.name === 'Lethal Blows')?.ranks })}>Attack</button></td></tr>
         ))}</tbody>
-      </table>}
+      </table>
     </>
   )
 }

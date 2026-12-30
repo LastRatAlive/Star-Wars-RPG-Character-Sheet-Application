@@ -13,6 +13,7 @@ import type { ShipRound } from './rules/shipRound'
 import { withWings } from './rules/wings'
 import { type Encounter, type Person, turnKey } from './rules/encounter'
 import { GMPanel } from './GMPanel'
+import { OpposedEngine } from './useOpponents'
 import { useSendTable } from './table'
 import { Logistics } from './Logistics'
 import { Npcs, Squad } from './Npcs'
@@ -153,7 +154,7 @@ function Console({ user }: { user: User }) {
       <DestinyCall />
       {enc && <CombatStrip enc={enc} isGM={isGM} player={member.name} email={email} bios={bios ?? {}} lent={isGM ? {} : npcs ?? {}} onOpen={current === 'combat' && !shipFight ? null : () => openFight('people')} />}
       {round && <ShipStrip round={round} me={me} bios={bios ?? {}} onOpen={current === 'combat' && shipFight ? null : () => openFight('ship')} />}
-      {isGM && <><CareEngine /><PoisonEngine /></>}
+      {isGM && <><CareEngine /><PoisonEngine /><OpposedEngine /></>}
       {!isGM && !guest && <ToxinStrips email={email} names={bios ?? {}} />}
       {!isGM && !guest && !round && <RecoverStrips email={email} names={bios ?? {}} />}
       {round && isGM && <RepairEngine round={round} />}

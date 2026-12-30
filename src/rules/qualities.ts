@@ -1,6 +1,10 @@
 import type { CharKey, Weapon } from './character'
 import type { EffectKind } from './effects'
 
+// Anyone can fight with their bare hands, unless they carry something that already covers it.
+export const UNARMED: Weapon = { name: 'Unarmed', skill: 'BRAWL', damage: 0, addBrawn: true, crit: 5, range: 'Engaged', qualities: 'Disorient 1, Knockdown, Stun setting', encumbrance: 0 }
+export const withUnarmed = (weapons: Weapon[]): Weapon[] => (weapons.some((w) => /\bunarmed\b|\bfists?\b/i.test(w.name)) ? weapons : [...weapons, UNARMED])
+
 // What a weapon's qualities do, read from its text.
 const rank = (text: string, name: string) => { const m = new RegExp(`\\b${name}\\b\\s*(\\d+)?`, 'i').exec(text); return m ? +(m[1] ?? 1) : 0 }
 export function qualities(text: string) {

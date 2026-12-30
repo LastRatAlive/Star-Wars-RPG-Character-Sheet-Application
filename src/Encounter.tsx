@@ -257,7 +257,7 @@ function AttackDialog({ enc, spec, targets, near, npcs, isGM, player, email, onR
         {plus.amount > 0 && <p className="muted small">{plus.names.join(' and ')}: +{plus.amount} damage on this hit.</p>}
         {stats && <Guarding wards={stats} close={isClose(w.skill)} />}
         <div className="row wrap">{step('Boost', boost, setBoost)}{step('Setback', setback, setSetback)}</div>
-        {q.canStun && <label className="toggle"><input type="checkbox" checked={stun} onChange={(e) => setStun(e.target.checked)} /> Set to stun</label>}
+        {q.canStun && <label className="toggle"><input type="checkbox" checked={stun} onChange={(e) => setStun(e.target.checked)} /> {inHand.weapon.skill === 'BRAWL' ? 'Strain instead of wounds' : 'Set to stun'}</label>}
         {q.canStun && stun && !['Engaged', 'Short'].includes(band) && <p className="warn-text">Set to stun, a weapon only reaches short range.</p>}
         <p><DicePool dice={[...dice, ...extra]} /></p>
         <p className="muted small">Difficulty and the target's defenses are already in. Dice you set in the tray join too.</p>
@@ -267,7 +267,7 @@ function AttackDialog({ enc, spec, targets, near, npcs, isGM, player, email, onR
         {luck !== 0 && <p className="muted small">Includes{edgeText(luck).replace(/[()]/g, '')}.</p>}
         {result.succeeded && sent === null && <>
           <label className="row">Damage <input type="number" min={0} max={500} value={damage} onChange={(e) => setDamage(+e.target.value)} /> {stun ? 'stun' : ''}{q.pierce > 0 && ` · ignores ${q.pierce} soak`}</label>
-          {switched && q.canStun && <label className="toggle"><input type="checkbox" checked={stun} onChange={(e) => setStun(e.target.checked)} /> Set to stun</label>}
+          {switched && q.canStun && <label className="toggle"><input type="checkbox" checked={stun} onChange={(e) => setStun(e.target.checked)} /> {inHand.weapon.skill === 'BRAWL' ? 'Strain instead of wounds' : 'Set to stun'}</label>}
           {triggers > 1 && <span className="stepper">Critical triggers to use <button aria-label="Fewer triggers" disabled={uses === 1} onClick={() => setUses(uses - 1)}>−</button><b>{uses} of {triggers}</b><button aria-label="More triggers" disabled={uses === triggers} onClick={() => setUses(uses + 1)}>+</button></span>}
           <div className="row wrap">
             {triggers > 0 && <button className="primary roll-now" onClick={() => send(true)}>Hit {name}{second && ` with ${inHand.weapon.name}`} and roll crit{bonus > 0 && ` (+${bonus})`}</button>}

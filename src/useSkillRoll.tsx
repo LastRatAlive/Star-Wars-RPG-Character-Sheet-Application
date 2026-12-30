@@ -9,6 +9,6 @@ export function useSkillRoll(who: string, sheet: Sheet, data: GameData | undefin
   return (skill: string) => {
     if (!data) return
     const talents = optionsFor(talentRanks(sheet, data.specs), skill)
-    ask({ who, what: data.skills[skill].name, dice: [...skillDice(sheet, skill, data, talents.length > 0), ...rest], talents })
+    ask({ skill, who, what: data.skills[skill].name, dice: [...skillDice(sheet, skill, data, talents.length > 0), ...rest], talents })
   }
 }

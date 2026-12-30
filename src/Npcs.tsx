@@ -6,7 +6,7 @@ import { Turn, useEncounter } from './Encounter'
 import { isClose, pairDice } from './rules/encounter'
 import { effectsNow, hinder } from './rules/effects'
 import { skilledIn } from './rules/defend'
-import { burden } from './rules/qualities'
+import { burden, UNARMED, withUnarmed } from './rules/qualities'
 import { defenseNow, guardedNow } from './rules/stance'
 import { CHARACTERISTICS, type CharKey, type SkillInfo, type Weapon } from './rules/character'
 import { npcIsDroid, ranksIn, TALENTS } from './rules/medicine'
@@ -213,7 +213,7 @@ export function Statblock({ id, n, skills, run, gm, brief }: {
   const base = { melee: n.meleeDefense, ranged: n.rangedDefense }, defense = defenseNow(base, n.stance, enc, n.name, id)
   const on = effectsNow(n.effects, enc, n.name, id), off = hinder(on)
   const guard = (...used: string[]): Die[] => [...(guardedNow(n.stance, enc, n.name, id) ? ['s' as const] : []), ...hinder(on, used.some(isClose))]
-  const askFor = (k: string) => ask({ who: name, what: skills[k].name, dice: [...npcDice(n, k, skills), ...off], hidden: secret })
+  const askFor = (k: string) => ask({ skill: k, who: name, what: skills[k].name, dice: [...npcDice(n, k, skills), ...off], hidden: secret })
   const now = charsNow(n.chars, n.crits)
   const damage = (w: Weapon) => (w.damage === null ? undefined : w.damage + (w.addBrawn ? now.BR : 0))
   const known = Object.keys(n.skills).filter((k) => skills[k]).sort((a, b) => skills[a].name.localeCompare(skills[b].name))
@@ -248,11 +248,10 @@ export function Statblock({ id, n, skills, run, gm, brief }: {
       </div>
       {!brief && health}
       <h3>Weapons</h3>
-      {n.weapons.length === 0 && <p className="muted">None listed.</p>}
-      <table className="cards"><tbody>{n.weapons.map((w, i) => (
+      <table className="cards"><tbody>{withUnarmed(n.weapons).map((w, i) => (
         <tr key={i}><td><b>{w.name}</b><small className="muted">{[skills[w.skill]?.name ?? 'No skill set', w.range, w.qualities].filter(Boolean).join(' · ')}</small></td>
           <td>{damage(w) ?? '–'} dmg</td><td>crit {w.crit ?? '–'}</td><td><DicePool dice={npcDice(n, w.skill, skills)} /></td>
-          <td className="act-cell"><button className="primary" disabled={!skills[w.skill]} onClick={() => attack({ me: { kind: 'npc', id }, stance: n.stance, burden: (x) => burden(x, now), who: name, weapon: w, dice: [...npcDice(n, w.skill, skills), ...guard(w.skill)], damage: damage(w), pair: { weapons: n.weapons.filter((_, j) => j !== i).map((x) => ({ weapon: x, damage: damage(x) })), dice: (a, b) => [...pairDice(now, (k) => npcRank(n, k), skills, a, b), ...guard(a, b)] }, at: isGM && !n.player ? 'pc' : 'foe', hidden: secret })}>Attack</button></td></tr>
+          <td className="act-cell"><button className="primary" disabled={!skills[w.skill]} onClick={() => attack({ me: { kind: 'npc', id }, stance: n.stance, burden: (x) => burden(x, now), who: name, weapon: w, dice: [...npcDice(n, w.skill, skills), ...guard(w.skill)], damage: damage(w), pair: w === UNARMED ? undefined : { weapons: n.weapons.filter((_, j) => j !== i).map((x) => ({ weapon: x, damage: damage(x) })), dice: (a, b) => [...pairDice(now, (k) => npcRank(n, k), skills, a, b), ...guard(a, b)] }, at: isGM && !n.player ? 'pc' : 'foe', hidden: secret })}>Attack</button></td></tr>
       ))}</tbody></table>
       {brief && <Turn kind="npc" id={id} name={n.name} stance={n.stance} spent={n.spent} effects={n.effects} minion={n.kind === 'minion'} skilled={skilledIn(n.talents)} base={base} run={run} />}
       <h3>Skills</h3>

@@ -386,3 +386,6 @@ canvas.art-full { touch-action: none; cursor: grab; } canvas.art-full:active { c
 .app.phone .roster .fold > summary { padding: 0.35rem 0; }
 .app.phone .start-bar { position: sticky; bottom: calc(var(--tabs) + 3.2rem); z-index: 1; width: 100%; min-height: 2.9rem; margin-top: 0.8rem; }
 .app.phone .npc-head h2 { flex-wrap: wrap; gap: 0.5rem; flex: 1; } .app.phone .npc-head h2 .row { flex-basis: 100%; }
+
+/* Who a check is against, in the roll window. */
+.against select { flex: 1; min-width: 0; max-width: 100%; }
