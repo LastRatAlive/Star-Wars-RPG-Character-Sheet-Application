@@ -9,7 +9,7 @@ import { type Craft, hasStats } from './model'
 import { Portrait } from './Portrait'
 import { hullLimit, shieldsNow, speedNow, strainLimit } from './rules/crits'
 import { ARCS, type EnemyShip, gunLines } from './rules/shipFire'
-import { at, berthsOf, berthsUsed, HANGAR_SIZE, lost, noDock, type Place, PLACES, placeOf } from './rules/hangar'
+import { at, berthsForSize, berthsOf, berthsUsed, HANGAR_SIZE, lost, noDock, type Place, PLACES, placeOf } from './rules/hangar'
 
 type Fleet = Record<string, Craft>
 type Run = (p: Promise<unknown>) => void
@@ -49,6 +49,7 @@ export function Hangar({ craft, size = HANGAR_SIZE, isGM, who }: { craft: Fleet;
           <div key={id} className="craft-card">
             <div className="vital-head"><span className="with-face">{face(id, c)}<span>{c.name}<small className="muted">{c.pilot}</small></span></span></div>
             <Stats c={c} />
+            {isGM && c.visiting && <small className="warn-text">Leaves when the fight ends <button onClick={() => run(act.keepCraft(id))}>Keep it</button></small>}
             <span className="row tight">{isGM && berthsOf(c) > 0 && dock(id)}<button onClick={() => setOpen(id)}>Details</button></span>
             {isGM && berthsOf(c) > 0 && noDock(craft, id, size) && <small className="muted">{noDock(craft, id, size)}</small>}
           </div>))}
@@ -100,7 +101,7 @@ const NUMBERS = [['silhouette', 'Silhouette'], ['speed', 'Speed'], ['handling', 
 // Starting from one in the GM's ship list. Its notes stay behind, because players can see these ships.
 const fromYard = (e: EnemyShip): Form => ({
   name: e.name, type: '', pilot: '', silhouette: e.silhouette, speed: e.speed, handling: e.handling, armor: e.armor, hullThreshold: e.hullThreshold, strainThreshold: e.strainThreshold,
-  defense: e.defense, weapons: gunLines(e.weapons), notes: '', berths: e.silhouette > 4 ? 0 : e.silhouette === 4 ? 2 : 1,
+  defense: e.defense, weapons: gunLines(e.weapons), notes: '', berths: berthsForSize(e.silhouette),
 })
 function AddShip({ onSave, onCancel }: { onSave: (c: Form, place: Place, art?: string) => void; onCancel: () => void }) {
   const yard = useCollection<EnemyShip>(path('gm/shipyard/list'))

@@ -1,12 +1,12 @@
 // Every change a ship fight makes to the database.
-import { collection, deleteField, doc, FieldPath, getDoc, getDocs, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch, type Timestamp } from 'firebase/firestore'
+import { collection, deleteDoc, deleteField, doc, FieldPath, getDoc, getDocs, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch, type Timestamp } from 'firebase/firestore'
 import { advanceRound, beginCombat, finishCombat, log } from './actions'
 import { at } from './campaign'
 import { encounterOver } from './careActions'
 import { db } from './firebase'
 import type { Craft, Ship, StationId, ZoneId } from './model'
 import { movedTo, placeOf } from './rules/hangar'
-import { type CraftChange, hitCraft, unhitCraft, type Wing, wingKey } from './rules/wings'
+import { asAllies, type CraftChange, hitCraft, unhitCraft, type Wing, wingKey } from './rules/wings'
 import type { Score } from './rules/encounter'
 import { loadCrits } from './useCharacters'
 import { type EnemyChange, type EnemyShip, hitEnemy, hitUs, type OurChange, type Shot, shown, unhitEnemy, unhitUs } from './rules/shipFire'
@@ -40,6 +40,7 @@ export async function nextShip(who: string) {
 export async function endShip(who: string) {
   const batch = writeBatch(db)
   ;(await enemies()).forEach((d) => batch.delete(d.ref))
+  ;(await getDocs(query(collection(db, at('craft')), where('visiting', '==', true)))).forEach((d) => batch.delete(d.ref))
   batch.delete(roundRef())
   await batch.commit()
   await finishCombat(who)
@@ -53,6 +54,14 @@ export const addWing = (w: Wing, init: Score) => {
   return updateDoc(roundRef(), new FieldPath('wings', id), w, new FieldPath('init', wingKey(id)), { who: w.name, ...init })
 }
 export const dropWing = (slot: string) => updateDoc(roundRef(), new FieldPath('wings', slot.slice(5)), deleteField(), new FieldPath('init', slot), deleteField(), new FieldPath('turns', slot), deleteField())
+// A ship from the GM's list, on our side for this fight.
+export async function addAlly(e: EnemyShip, w: Pick<Wing, 'by' | 'agility' | 'from'>, init: Score) {
+  const batch = writeBatch(db), id = newId()
+  const ids = asAllies(e).map((c) => { const ref = doc(collection(db, at('craft'))); batch.set(ref, c); return ref.id })
+  if (!ids.length) throw new Error(`${e.name} has nothing left to fly`)
+  batch.update(roundRef(), new FieldPath('wings', id), { ...w, name: e.name, craft: ids, gunners: e.gunners } satisfies Wing, new FieldPath('init', wingKey(id)), { who: e.name, ...init })
+  await batch.commit()
+}
 // Each of a wing's weapons fires once a round.
 export const wingFired = (slot: string, who: string, order: Order & { gun: string }) => change((r) => {
   const turn = r.turns[slot]
@@ -79,6 +88,14 @@ export const changeEnemy = (id: string, fn: (e: EnemyShip) => EnemyShip) => runT
   const next = fn(e.data() as EnemyShip)
   tx.set(enemyRef(id), next)
   tx.update(roundRef(), new FieldPath('foes', id), shown(next, (r.data() as ShipRound).foes[id]?.init))
+})
+const listedRef = (id: string) => doc(db, at(`gm/shipyard/list/${id}`))
+export const addToShipyard = (id: string, e: EnemyShip) => setDoc(listedRef(id), e)
+export const removeListed = (id: string) => deleteDoc(listedRef(id))
+export const changeListed = (id: string, fn: (e: EnemyShip) => EnemyShip) => runTransaction(db, async (tx) => {
+  const e = await tx.get(listedRef(id))
+  if (!e.exists()) throw new Error('That ship is no longer on your list')
+  tx.set(listedRef(id), fn(e.data() as EnemyShip))
 })
 // Kept for later fights, with the damage it has now.
 export const saveToShipyard = ({ listed, ...e }: EnemyShip) => listed ? setDoc(doc(db, at(`gm/shipyard/list/${listed.id}`)), { ...e, name: listed.name }) : setDoc(doc(db, at(`gm/shipyard/list/${e.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || newId()}`)), e)

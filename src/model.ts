@@ -132,6 +132,7 @@ export interface Craft {
   berths?: number // hangar space it takes; 0 is too big
   destroyed: boolean
   crits?: Crit[]
+  visiting?: boolean // an ally here for one fight; it goes when the fight ends
 }
 
 // A captured ship can be on the books before anyone has worked out its stats.

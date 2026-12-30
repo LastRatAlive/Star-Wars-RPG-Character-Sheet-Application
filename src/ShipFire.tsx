@@ -1,19 +1,19 @@
 import { Portrait } from './Portrait'
 import { isDisguised } from './rules/shipFire'
 import { Hints, Net } from './Symbols'
-import { Fragment, type ReactNode, useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { BottomSheet } from './BottomSheet'
 import { Casualties } from './Casualties'
 import { useCollection } from './data'
 import { at } from './campaign'
 import type { Run } from './Encounter'
-import type { Arc, Craft, CrewMember, Department, Ship, ZoneId } from './model'
+import type { Arc, Craft, CrewMember, Department, Member, Ship, ZoneId } from './model'
 import { at as placed } from './rules/hangar'
 import { canFight, craftState } from './rules/wings'
 import { DicePool, useRoll } from './Rolls'
 import { d100, hullLimit, shieldsNow, speedNow, strainLimit } from './rules/crits'
 import { type Die, parsePool, type RollResult } from './rules/roller'
-import { aimDice, ARCS, blankShip, canCrit, type EnemyShip, gunLines, gunQualities, ourDefense, parseGuns, reloading, shipState, type Shot, spend } from './rules/shipFire'
+import { aimDice, ARCS, blankShip, canCrit, type EnemyShip, gunLines, gunQualities, isDown, ourDefense, parseGuns, reloading, shipState, type Shot, spend } from './rules/shipFire'
 import type { Effect, ShipRound } from './rules/shipRound'
 import * as act from './shipRoundActions'
 
@@ -136,7 +136,7 @@ export function EnemyPanel({ id, e, acting, round, ship, craft, departments, cre
 }
 
 const NUMBERS: [keyof EnemyShip, string][] = [['silhouette', 'Silhouette'], ['armor', 'Armor'], ['hullThreshold', 'Hull (each)'], ['strainThreshold', 'Strain'], ['speed', 'Speed'], ['handling', 'Handling'], ['count', 'How many']]
-function EnemyForm({ first, label, onSave, onCancel }: { first: EnemyShip; label: string; onSave: (e: EnemyShip) => void; onCancel: () => void }) {
+export function EnemyForm({ first, label, onSave, onCancel }: { first: EnemyShip; label: string; onSave: (e: EnemyShip) => void; onCancel: () => void }) {
   const [e, setE] = useState(first)
   const [guns, setGuns] = useState(gunLines(first.weapons))
   const ready = e.name.trim() && parsePool(e.gunners).length > 0
@@ -147,30 +147,46 @@ function EnemyForm({ first, label, onSave, onCancel }: { first: EnemyShip; label
       <div className="row wrap">Defense {ARCS.map((a) => <label key={a}>{a} <input type="number" min={0} max={4} value={e.defense[a]} onChange={(x) => setE({ ...e, defense: { ...e.defense, [a]: +x.target.value } })} /></label>)}</div>
       <label>Gunners' dice (y yellow, g green, b boost) <input value={e.gunners} onChange={(x) => setE({ ...e, gunners: x.target.value })} /></label>
       <label>Weapons, one to a line: name; damage; critical; arc; range; qualities; ammunition<textarea rows={4} value={guns} placeholder="Laser cannons; 6; 3; All; Close; Linked 1" onChange={(x) => setGuns(x.target.value)} /></label>
+      <label>Notes (only you see these)<textarea rows={2} value={e.notes} onChange={(x) => setE({ ...e, notes: x.target.value })} /></label>
       <div className="row"><button className="primary" disabled={!ready} onClick={() => onSave({ ...e, name: e.name.trim(), silhouette: Math.max(0, e.silhouette), count: Math.max(1, Math.round(e.count)), hullThreshold: Math.max(1, e.hullThreshold), strainThreshold: Math.max(1, e.strainThreshold), weapons: parseGuns(guns) })}>{label}</button><button onClick={onCancel}>Cancel</button></div>
     </div>
   )
 }
 
+// Puts a ship in the fight on either side. The fight gets its own copy.
+export function SendShip({ ship, listed, round, members, run, onSent }: { ship: EnemyShip; listed?: { id: string; name: string }; round: ShipRound; members: Record<string, Member>; run: Run; onSent: (name: string) => void }) {
+  const [ally, setAlly] = useState(false)
+  const [name, setName] = useState(''), [by, setBy] = useState('')
+  const [agility, setAgility] = useState(3)
+  const [s, setS] = useState(1), [a, setA] = useState(0)
+  const called = name.trim() || ship.name, e: EnemyShip = { ...ship, name: called, ...(listed && { listed }) }
+  const add = () => run((ally ? act.addAlly(e, { by, agility, from: round.round }, { s, a }) : act.addEnemyShip(e, { s, a })).then(() => onSent(called)))
+  return <div className="add-enemy">
+    <div className="targets" role="group" aria-label="Which side?"><button aria-pressed={!ally} onClick={() => setAlly(false)}>Enemy</button><button aria-pressed={ally} onClick={() => setAlly(true)}>Ally</button></div>
+    <input placeholder="Name players see (optional)" aria-label="Name players see" maxLength={80} value={name} onChange={(x) => setName(x.target.value)} />
+    {ally && <div className="row wrap"><label>Flown by <select value={by} onChange={(x) => setBy(x.target.value)}><option value="">The GM</option>{Object.values(members).filter((m) => m.role === 'player').map((m) => <option key={m.name} value={m.name}>{m.name}</option>)}</select></label>
+      {ship.count > 1 && <label>Pilots' Agility <input type="number" min={1} max={6} value={agility} onChange={(x) => setAgility(Math.max(1, Math.trunc(+x.target.value)))} /></label>}</div>}
+    <div className="row wrap"><label>Successes <input type="number" min={0} value={s} onChange={(x) => setS(Math.trunc(+x.target.value))} /></label><label>Advantage <input type="number" value={a} onChange={(x) => setA(Math.trunc(+x.target.value))} /></label></div>
+    {ally && <p className="muted small">Players can see an ally's stats and weapons, but not your notes. It leaves when the fight ends, unless you press Keep it on the Bridge page.</p>}
+    <button className="primary" disabled={isDown(ship)} onClick={add}>{ally ? `Add ${called} as an ally` : `Add ${called} as an enemy`}</button>
+    {isDown(ship) && <p className="warn-text small">It's {shipState(ship)}. Repair it on the Ships page first.</p>}
+  </div>
+}
+
 // Adding a ship from the GM's list, or a new one.
-export function AddEnemy({ run }: { run: Run }) {
+export function AddShip({ round, members, run }: { round: ShipRound; members: Record<string, Member>; run: Run }) {
   const yard = useCollection<EnemyShip>(at('gm/shipyard/list'))
   const [pick, setPick] = useState('')
-  const [name, setName] = useState('')
-  const [s, setS] = useState(1)
-  const [a, setA] = useState(0)
-  const [form, setForm] = useState(false)
-  const base = pick === '*' ? blankShip(name) : yard?.[pick]
-  const add = (e: EnemyShip) => { run(act.addEnemyShip({ ...e, name: e.name.trim() }, { s, a })); setPick(''); setName(''); setForm(false) }
+  const [made, setMade] = useState<EnemyShip | null>(null)
+  const ship = pick === '*' ? made : yard?.[pick]
+  const choose = (id: string) => { setPick(id); setMade(null) }
   return (
     <div className="add-enemy">
-      <h3>Enemy ship</h3>
-      <select aria-label="Enemy ship" value={pick} onChange={(e) => { setPick(e.target.value); setName(''); setForm(e.target.value === '*') }}><option value="">Pick a ship</option>
+      <h3>Enemy or allied ship</h3>
+      <select aria-label="Enemy or allied ship" value={pick} onChange={(e) => choose(e.target.value)}><option value="">Pick a ship</option>
         {Object.entries(yard ?? {}).sort(([, x], [, y]) => x.name.localeCompare(y.name)).map(([k, x]) => <option key={k} value={k}>{x.name}{x.hullTrauma ? ` (${x.hullTrauma} hull damage)` : ''}</option>)}<option value="*">New ship or squadron…</option></select>
-      {base && <><div className="row wrap"><label>Successes <input type="number" min={0} value={s} onChange={(e) => setS(+e.target.value)} /></label><label>Advantage <input type="number" value={a} onChange={(e) => setA(+e.target.value)} /></label></div>
-        {!form && <><input placeholder="Name players see (optional)" aria-label="Name players see" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
-          <button className="primary" onClick={() => add({ ...base, name: name.trim() || base.name, listed: { id: pick, name: base.name } })}>Add {base.name}</button></>}
-        {form && <Fragment key={pick}><EnemyForm first={base} label="Add ship" onSave={add} onCancel={() => { setForm(false); setPick('') }} /></Fragment>}</>}
+      {pick === '*' && !made && <EnemyForm first={blankShip('')} label="Next" onSave={setMade} onCancel={() => choose('')} />}
+      {ship && <SendShip key={pick} ship={ship} listed={pick === '*' ? undefined : { id: pick, name: ship.name }} round={round} members={members} run={run} onSent={() => choose('')} />}
     </div>
   )
 }

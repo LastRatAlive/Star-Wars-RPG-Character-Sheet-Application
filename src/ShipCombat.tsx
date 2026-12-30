@@ -23,7 +23,7 @@ import { describe, type Die, type RollResult } from './rules/roller'
 import { bonusDamage, canOrder, type Check, type Effect, effectText, type Gives, helping, type Order, ORDERS, outcome, powerEffects, type ShipRound, type ShipTurn, usedBy, withEffects } from './rules/shipRound'
 import { type EnemyShip, reloading } from './rules/shipFire'
 import { teamSound } from './rules/sounds'
-import { AddEnemy, EnemyPanel, FireDialog, type Gun, type Target } from './ShipFire'
+import { AddShip, EnemyPanel, FireDialog, type Gun, type Target } from './ShipFire'
 import * as act from './shipRoundActions'
 import { PowerPanel, STATIONS, type Team, teamsOf } from './Station'
 import { useGameData, useSheets, useSkills } from './useCharacters'
@@ -125,7 +125,7 @@ export function ShipPage(p: Aboard) {
 
 function EndShip({ onEnd }: { onEnd: () => void }) {
   const [sure, setSure] = useState(false)
-  return sure ? <div className="row wrap"><span>Our damage and losses stay. Orders, effects, enemy ships and their damage go; save a ship to your list first if it got away.</span><button className="danger" onClick={onEnd}>End ship combat</button><button onClick={() => setSure(false)}>Keep fighting</button></div>
+  return sure ? <div className="row wrap"><span>Our damage and losses stay. Orders, effects, enemy ships and their damage go; save a ship to your list first if it got away. Allies who came for this fight leave too, unless you press Keep it on the Bridge page.</span><button className="danger" onClick={onEnd}>End ship combat</button><button onClick={() => setSure(false)}>Keep fighting</button></div>
     : <button onClick={() => setSure(true)}>End ship combat</button>
 }
 
@@ -161,7 +161,7 @@ function Muster({ round, craft, members, bios, email, run }: { round: ShipRound;
     <section className="panel"><h2>Add to the order</h2>
       {missing.map(([e, m]) => <div key={e} className="row wrap item"><b>{m.name}</b><Initiative actors={actorsOf(Object.fromEntries(Object.entries(sheets).filter(([, x]) => x.owner === e)), bios, BLANK)} sheets={sheets} lent={BLANK} run={run} save={(_, who, score) => act.shipInitiative(m.name, who, score)} /></div>)}
       <AddWing round={round} craft={craft} members={members} run={run} />
-      <AddEnemy run={run} /></section>
+      <AddShip round={round} members={members} run={run} /></section>
   )
 }
 

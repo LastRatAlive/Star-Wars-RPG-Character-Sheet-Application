@@ -25,6 +25,7 @@ import { useRedAlert } from './RedAlert'
 import { DestinyCall, RollTable } from './Rolls'
 import { Threads } from './Threads'
 import { Roster } from './Roster'
+import { Ships } from './Ships'
 import { SignIn } from './SignIn'
 import { PhoneTabs } from './PhoneTabs'
 import { usePhone } from './usePhone'
@@ -111,7 +112,7 @@ function Console({ user }: { user: User }) {
   }
 
   const lent = isGM ? [] : Object.values(npcs ?? {})
-  const views: View[] = [...(shipOn ? (guest ? ['bridge', 'roster', 'logistics'] : ['bridge', 'station', 'roster', 'logistics']) as View[] : []), 'characters', ...(isGM || enc || round ? ['combat'] as View[] : []), ...(isGM ? ['obligation', 'npcs'] as View[] : lent.length ? ['squad'] as View[] : []), 'notes', 'threads', ...(isGM ? ['gm'] as View[] : [])]
+  const views: View[] = [...(shipOn ? (guest ? ['bridge', 'roster', 'logistics'] : ['bridge', 'station', 'roster', 'logistics']) as View[] : []), 'characters', ...(isGM || enc || round ? ['combat'] as View[] : []), ...(isGM ? ['obligation', 'npcs', ...(shipOn ? ['ships'] : [])] as View[] : lent.length ? ['squad'] as View[] : []), 'notes', 'threads', ...(isGM ? ['gm'] as View[] : [])]
   const phone = usePhone()
   // The pages each person uses most get a tab on phones; the rest go under More.
   const main = (isGM ? GM_TABS : guest ? GUEST_TABS : enc || round ? FIGHT_TABS : PLAYER_TABS).filter((v) => views.includes(v)).slice(0, 4)
@@ -170,6 +171,7 @@ function Console({ user }: { user: User }) {
         : current === 'notes' ? <NotesPage email={email} isGM={isGM} who={member.name} members={members} />
         : current === 'obligation' && isGM ? (bios ? <ObligationPage bios={bios} on={obligationOn} morality={!!campaign?.modules?.morality} email={email} who={member.name} /> : <p className="loading">Loading characters…</p>)
         : current === 'npcs' && isGM ? (npcs ? <Npcs key={`${npcOpen} ${visit}`} first={npcOpen} npcs={npcs} members={members ?? {}} start={npcStart} onStarted={npcStarted} /> : <p className="loading">Loading NPCs…</p>)
+        : current === 'ships' && isGM ? <Ships round={round} members={members ?? {}} onFight={() => openFight('ship')} />
         : current === 'squad' ? <Squad npcs={npcs ?? {}} />
         : current === 'gm' && isGM && (!shipOn || ship === null || (ship && departments && crew && craft))
           ? <GMPanel shipData={ship && departments && crew && craft ? { ship, departments, crew, craft } : null} hasShip={shipOn} campaignName={campaign?.name ?? 'Campaign'} members={members} who={member.name} />
@@ -212,8 +214,8 @@ function TestLogins() {
   )
 }
 
-type View = 'bridge' | 'station' | 'roster' | 'logistics' | 'characters' | 'combat' | 'obligation' | 'npcs' | 'squad' | 'notes' | 'threads' | 'gm'
-const VIEW_LABEL: Record<View, string> = { bridge: 'Bridge', station: 'My station', roster: 'Crew roster', logistics: 'Logistics & brig', characters: 'Characters', combat: 'Combat', obligation: 'Obligation', npcs: 'NPCs', squad: 'My squad', notes: 'Notes', threads: 'Downtime threads', gm: 'GM control' }
+type View = 'bridge' | 'station' | 'roster' | 'logistics' | 'characters' | 'combat' | 'obligation' | 'npcs' | 'ships' | 'squad' | 'notes' | 'threads' | 'gm'
+const VIEW_LABEL: Record<View, string> = { bridge: 'Bridge', station: 'My station', roster: 'Crew roster', logistics: 'Logistics & brig', characters: 'Characters', combat: 'Combat', obligation: 'Obligation', npcs: 'NPCs', ships: 'Ships', squad: 'My squad', notes: 'Notes', threads: 'Downtime threads', gm: 'GM control' }
 const SHORT_LABEL: Partial<Record<View, string>> = { characters: 'Character', station: 'Station', squad: 'Squad', gm: 'GM' }
 const PLAYER_TABS: View[] = ['characters', 'station', 'bridge', 'squad']
 // During a fight, Combat takes a tab and the rest move along to More.

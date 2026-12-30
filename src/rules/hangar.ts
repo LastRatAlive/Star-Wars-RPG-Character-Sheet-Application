@@ -13,8 +13,9 @@ export const placeOf = (c: Craft): Place => c.place ?? (c.launched ? 'formation'
 export function berthsOf(c: Craft): number {
   if (c.berths !== undefined) return c.berths
   if (/shuttle/i.test(`${c.type} ${c.name}`)) return 2
-  return !hasStats(c) || c.silhouette > 4 ? 0 : c.silhouette === 4 ? 2 : 1
+  return hasStats(c) ? berthsForSize(c.silhouette) : 0
 }
+export const berthsForSize = (silhouette: number) => (silhouette > 4 ? 0 : silhouette === 4 ? 2 : 1)
 export const at = (fleet: Fleet, place: Place) => Object.entries(fleet).filter(([, c]) => !c.destroyed && placeOf(c) === place).sort(([, a], [, b]) => berthsOf(a) - berthsOf(b) || a.name.localeCompare(b.name))
 export const lost = (fleet: Fleet) => Object.entries(fleet).filter(([, c]) => c.destroyed).sort(([, a], [, b]) => a.name.localeCompare(b.name))
 export const berthsUsed = (fleet: Fleet) => at(fleet, 'hangar').reduce((n, [, c]) => n + berthsOf(c), 0)

@@ -141,3 +141,5 @@ export const parseGuns = (text: string): EnemyGun[] => text.split('\n').filter((
   return { name, damage: Math.max(0, parseInt(damage) || 0), crit: parseInt(crit) || null, arc: arc || 'All', range: range || 'Close', qualities: qualities ?? '', ...(ammo && !isNaN(+ammo) && { ammo: Math.max(0, +ammo) }) }
 })
 export const blankShip = (name: string): EnemyShip => ({ name, silhouette: 5, speed: 3, handling: 0, armor: 4, hullTrauma: 0, hullThreshold: 30, systemStrain: 0, strainThreshold: 20, defense: { fore: 1, port: 1, starboard: 1, aft: 1 }, gunners: 'yyg', count: 1, weapons: [], crits: [], notes: '' })
+export const mended = (e: EnemyShip): EnemyShip => ({ ...e, hullTrauma: 0, systemStrain: 0, crits: [] })
+export const copyShip = (e: EnemyShip): EnemyShip => ({ ...mended(e), name: `${e.name} (copy)` })

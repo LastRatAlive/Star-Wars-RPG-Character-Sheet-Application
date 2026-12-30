@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { Craft } from '../model'
 import { currentSlot } from './encounter'
+import { blankShip, copyShip } from './shipFire'
 import { newShipRound } from './shipRound'
-import { alike, craftGuns, flyingIn, hitCraft, unhitCraft, type Wing, wingDice, wingOf, withWings } from './wings'
+import { alike, asAllies, craftGuns, flyingIn, hitCraft, unhitCraft, type Wing, wingDice, wingOf, withWings } from './wings'
 
 const craft = (over: Partial<Craft> = {}): Craft => ({ name: 'Fighter', type: 'Fighter', pilot: '', silhouette: 3, armor: 2, notes: '', hullTrauma: 0, hullThreshold: 6, systemStrain: 0, strainThreshold: 7, speed: 5, handling: 3, defense: null, weapons: '', launched: true, place: 'formation', destroyed: false, ...over })
 const wing = (over: Partial<Wing> = {}): Wing => ({ name: 'Wing', craft: ['a', 'b', 'c'], by: '', agility: 3, gunners: 'yyg', from: 1, ...over })
@@ -25,6 +26,21 @@ describe('wings', () => {
     expect(currentSlot(withWings({ ...r, round: 2 }, { a: craft() }))?.id).toBe('wing:w')
     expect(currentSlot(withWings({ ...r, round: 2 }, {}))?.id).toBe('Player')
     expect([wingOf(r, 'wing:w')?.name, wingOf(r, 'Player')]).toEqual(['Wing', undefined])
+  })
+  it('take in ships from the GM’s list, without the GM’s notes', () => {
+    const e = { ...blankShip('Hauler'), hullTrauma: 7, systemStrain: 2, notes: 'secret', art: 'pic', weapons: [{ name: 'Lasers', damage: 5, crit: 3, arc: 'All', range: 'Close', qualities: '' }] }
+    const [c] = asAllies(e)
+    expect(c).toMatchObject({ name: 'Hauler', hullTrauma: 7, systemStrain: 2, notes: '', art: 'pic', place: 'formation', visiting: true })
+    expect(craftGuns(c.weapons)).toEqual(e.weapons)
+    expect(asAllies({ ...e, name: 'Stranger', listed: { id: 'h', name: 'Hauler' } })[0].art).toBeUndefined()
+    expect(copyShip(e)).toMatchObject({ name: 'Hauler (copy)', hullTrauma: 0, systemStrain: 0, notes: 'secret' })
+  })
+  it('split a squadron into the craft still flying', () => {
+    const squad = { ...blankShip('Fighter'), silhouette: 3, count: 4, hullThreshold: 6, hullTrauma: 9 }
+    const all = asAllies(squad)
+    expect(all.map((c) => [c.name, c.hullTrauma])).toEqual([['Fighter 1', 0], ['Fighter 2', 0], ['Fighter 3', 3]])
+    expect(all.every((c) => flyingIn(wing({ craft: ['x'] }), { x: c }).length === 1)).toBe(true)
+    expect(asAllies({ ...squad, hullTrauma: 99 })).toEqual([])
   })
   it('group alike ships', () => {
     expect(alike([['a', craft()], ['s', craft({ type: 'Shuttle' })], ['b', craft({ name: 'Other' })]]).map((g) => g.map(([id]) => id))).toEqual([['a', 'b'], ['s']])

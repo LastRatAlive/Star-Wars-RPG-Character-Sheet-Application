@@ -1,9 +1,9 @@
 import { type Craft, type Crit, hasStats } from '../model'
 import { critCraft, type CritRow, hullLimit, strainLimit } from './crits'
 import { commandDice } from './dice'
-import { placeOf } from './hangar'
+import { berthsForSize, placeOf } from './hangar'
 import { type Die, parsePool } from './roller'
-import { critFor, type EnemyGun, nothing, parseGuns, pastArmor, type Shot } from './shipFire'
+import { critFor, type EnemyGun, type EnemyShip, flying, gunLines, isDisguised, nothing, parseGuns, pastArmor, type Shot } from './shipFire'
 import type { ShipRound } from './shipRound'
 
 // Our other ships in a ship fight. Alike ships can share a turn as a wing. As with any minion
@@ -34,6 +34,18 @@ export function alike(list: [string, Craft][]): [string, Craft][][] {
     groups.set(k, [...(groups.get(k) ?? []), x])
   }
   return [...groups.values()]
+}
+
+// A ship from the GM's list, joining our side for one fight. Players can see our ships, so its notes
+// stay behind, and so does its picture when it goes by another name. A squadron becomes one record
+// for each craft still flying, the last carrying any damage not yet enough to lose another.
+export function asAllies(e: EnemyShip): Craft[] {
+  const left = e.count > 1 ? flying(e) : 1, over = e.count > 1 ? e.hullTrauma - (e.count - left) * e.hullThreshold : e.hullTrauma
+  return Array.from({ length: left }, (_, i): Craft => ({
+    name: e.count > 1 ? `${e.name} ${i + 1}` : e.name, type: e.count > 1 ? e.name : '', pilot: '', notes: '', silhouette: e.silhouette, speed: e.speed, handling: e.handling, armor: e.armor,
+    hullThreshold: e.hullThreshold, strainThreshold: e.strainThreshold, hullTrauma: i === left - 1 ? over : 0, systemStrain: e.count > 1 ? 0 : e.systemStrain, defense: e.defense,
+    weapons: gunLines(e.weapons), crits: e.count > 1 ? [] : e.crits, destroyed: false, place: 'formation', launched: true, berths: berthsForSize(e.silhouette), visiting: true, ...(e.art && !isDisguised(e) && { art: e.art }),
+  }))
 }
 
 // Weapons are typed either as in the GM's ship list, or as "Name: Forward, Dmg 5, Crit 3, Close, Linked 1".

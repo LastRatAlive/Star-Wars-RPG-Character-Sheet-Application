@@ -147,6 +147,8 @@ export const editCraft = (id: string, c: CraftDetails) => runTransaction(db, asy
   const ref = doc(db, at(`craft/${id}`)), was = (await tx.get(ref)).data() as Craft
   tx.update(ref, { ...c, place: placeOf(was) })
 })
+// An ally that came for one fight stays on with the crew's ships.
+export const keepCraft = (id: string) => updateDoc(doc(db, at(`craft/${id}`)), { visiting: false })
 export const removeCraft = (id: string) => deleteDoc(doc(db, at(`craft/${id}`)))
 
 // Messages: one per player, keyed by their email. An empty text clears it.
@@ -250,6 +252,8 @@ export async function downloadBackup(campaignName: string) {
   }
   out.npcBuilds = {}
   ;(await getDocs(collection(db, at('gm/npcBuilds/list')))).forEach((d) => { out.npcBuilds[d.id] = d.data() })
+  out.shipyard = {}
+  ;(await getDocs(collection(db, at('gm/shipyard/list')))).forEach((d) => { out.shipyard[d.id] = d.data() })
   const blob = new Blob([JSON.stringify(out, (_k, v) => (v && typeof v === 'object' && 'toDate' in v ? v.toDate().toISOString() : v), 1)], { type: 'application/json' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
