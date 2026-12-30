@@ -35,7 +35,7 @@ export interface Effect {
   guns?: ZoneId // helps weapons mounted in this zone
 }
 export type OrderKind = 'action' | 'team' | 'move'
-export interface Order { id: string; kind: OrderKind; name: string; team?: string; said: string; result: string; gun?: string }
+export interface Order { id: string; kind: OrderKind; name: string; team?: string; said: string; result: string; gun?: string; landed?: string } // landed: what it did to the ship, once the GM's app has made the change
 export interface ShipTurn { who: string; by: string; station: StationId | ''; done: boolean; orders: Order[] }
 // Changes to the ship itself wait for the GM's app, which makes them and can take them back.
 export interface Due { id: string; text: string; strain: number; hull: number; more?: number; zone: ZoneId | ''; ammo?: string; launch?: string; hit?: { foe: string; shot: Shot } }
@@ -137,7 +137,7 @@ function shift(ship: Ship, d: Done, way: 1 | -1): Ship {
   const z = ship.zones[d.zone]
   return { ...s, zones: { ...ship.zones, [d.zone]: { ...z, integrity: Math.min(z.maxIntegrity, Math.max(0, z.integrity + way * d.integrity)) } } }
 }
-export const doneText = (d: Done) => [d.hull && `${d.hull} hull repaired`, d.integrity && `${d.zone} integrity +${d.integrity}`, d.strain && `${d.strain} system strain recovered`].filter(Boolean).join(', ') || 'nothing left to repair'
+export const doneText = (d: Done) => [d.hull && `${d.hull} hull repaired`, d.integrity && `${d.zone} integrity +${d.integrity}`, d.zone && !d.integrity && `${d.zone} had no damage to repair`, d.strain && `${d.strain} system strain recovered`].filter(Boolean).join(', ') || 'nothing left to repair'
 
 // The officer whose turn it is.
 export const officerTurn = (r: ShipRound) => { const s = currentSlot(r); return s?.side === 'pc' ? { slot: s.id, turn: r.turns[s.id] } : null }

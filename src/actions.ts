@@ -57,6 +57,8 @@ export async function setRedAlert(on: boolean) {
 export const setSystem = (who: string, zone: ZoneId, system: string, online: boolean) =>
   updateDoc(shipRef(), { [`zones.${zone}.systems.${system}.online`]: online }).then(() => log(who, `${system} ${online ? 'online' : 'offline'}`))
 
+export const wakeSystems = (who: string, list: { zone: ZoneId; id: string; name: string }[]) =>
+  updateDoc(shipRef(), Object.fromEntries(list.map((s) => [`zones.${s.zone}.systems.${s.id}.online`, true]))).then(() => log(who, `${list.map((s) => s.name).join(', ')} online`))
 export const setWeaponOnline = (who: string, id: string, online: boolean) =>
   updateDoc(shipRef(), { [`weapons.${id}.online`]: online }).then(() => log(who, `${id} ${online ? 'online' : 'offline'}`))
 

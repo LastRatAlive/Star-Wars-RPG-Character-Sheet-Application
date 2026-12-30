@@ -1,4 +1,4 @@
-import type { Arc, Ship, ZoneId } from '../model'
+import type { Arc, Ship, Zone, ZoneId } from '../model'
 import { hullLimit, shieldsNow } from './crits'
 import { POWER_ACTIONS } from './power'
 
@@ -46,3 +46,25 @@ export function applyHit(ship: Ship, zoneId: ZoneId, damage: number): HitResult 
     shipLost: hullTrauma > hullLimit(ship),
   }
 }
+
+// A section's condition in words.
+export const zoneState = (z: Pick<Zone, 'integrity' | 'maxIntegrity'>) => `${z.integrity} of ${z.maxIntegrity}${z.integrity <= 0 ? ', knocked out' : ''}`
+
+// The section most in need of repair, or nothing when they are all sound.
+export function worstZone(ship: Pick<Ship, 'zones'>): ZoneId | null {
+  const share = (id: ZoneId) => ship.zones[id].integrity / ship.zones[id].maxIntegrity
+  const hurt = (Object.keys(ship.zones) as ZoneId[]).filter((id) => share(id) < 1).sort((a, b) => share(a) - share(b) || a.localeCompare(b))
+  return hurt[0] ?? null
+}
+
+// A repair team mends the section it is standing in. Says when it's needed more somewhere else.
+export function repairAdvice(ship: Pick<Ship, 'zones'>, at: ZoneId): { text: string; send: ZoneId } | null {
+  const worst = worstZone(ship), here = ship.zones[at]
+  if (!worst || here.integrity / here.maxIntegrity <= ship.zones[worst].integrity / ship.zones[worst].maxIntegrity) return null
+  const there = `${ship.zones[worst].name} is at ${zoneState(ship.zones[worst])}.`
+  return { send: worst, text: here.integrity >= here.maxIntegrity ? `They're in ${here.name}, which isn't damaged, so they'd only repair the hull. ${there}` : `They'd repair ${here.name}, at ${zoneState(here)}. ${there}` }
+}
+
+// Systems still switched off in sections that have been repaired. Any broken by a critical hit wait for that to be fixed.
+export const wakeable = (ship: Pick<Ship, 'zones' | 'crits'>) => (Object.entries(ship.zones) as [ZoneId, Zone][]).flatMap(([zone, z]) => (z.integrity <= 0 ? []
+  : Object.entries(z.systems).filter(([id, s]) => !s.online && !ship.crits.some((c) => c.broke?.zone === zone && c.broke.id === id)).map(([id, s]) => ({ zone, id, name: s.name }))))

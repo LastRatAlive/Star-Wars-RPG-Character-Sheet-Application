@@ -140,6 +140,8 @@ export const freeTeam = (team: string) => change((r) => { const alone = { ...r.a
 export const addEffect = (e: Effect) => change((r) => ({ effects: [...r.effects, e] }))
 export const dropEffect = (id: string) => change((r) => ({ effects: r.effects.filter((e) => e.id !== id) }))
 
+// Notes on an order what came of it, where the officer who gave it can see.
+const landed = (turns: ShipRound['turns'], id: string, text: string) => Object.fromEntries(Object.entries(turns).map(([k, t]) => [k, t.orders.some((o) => o.id === id) ? { ...t, orders: t.orders.map((o) => (o.id === id ? { ...o, landed: text } : o)) } : t]))
 // The GM's app makes waiting changes. Another open tab may have got there first.
 export type Did = { repair: Done } | { ammo: string } | { foe: string; enemy: EnemyChange } | { us: OurChange } | { craft: string; hit: CraftChange } | { launch: string }
 export interface ShipChange { at: Timestamp; text: string; did: Did }
@@ -181,6 +183,7 @@ export async function makeDue(due: Due) {
     }
     const { ship: after, did } = applyDue(ship, due)
     tx.set(shipRef(), after)
+    tx.update(roundRef(), { turns: landed(round.turns, due.id, doneText(did)) })
     note(`${due.text}: ${doneText(did)}`, { repair: did })
     return doneText(did)
   })
@@ -235,7 +238,10 @@ export async function undoShipChange(who: string, id: string) {
     } else if ('ammo' in did) {
       const w = ship.weapons[did.ammo]
       tx.update(shipRef(), new FieldPath('weapons', did.ammo, 'ammo'), Math.min(w.maxAmmo ?? 0, (w.ammo ?? 0) + 1))
-    } else tx.set(shipRef(), 'us' in did ? unhitUs(ship, did.us) : undoDue(ship, did.repair))
+    } else {
+      tx.set(shipRef(), 'us' in did ? unhitUs(ship, did.us) : undoDue(ship, did.repair))
+      if ('repair' in did && r.exists()) tx.update(roundRef(), { turns: landed((r.data() as ShipRound).turns, id, 'undone by the GM') })
+    }
     tx.delete(c.ref)
     return text
   })
