@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { BottomSheet } from './BottomSheet'
+import { usePhone } from './usePhone'
 import { ART_LIMIT, ART_SIZE, drag, initials, isArt, minZoom, place, START, zoomTo, type Frame } from './rules/portrait'
 
 type Size = 'tiny' | 'mid' | 'large'
@@ -53,12 +54,24 @@ function Picker({ name, art, note, onSave, onClose }: { name: string; art: strin
   const [f, setF] = useState<Frame>(START)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const canvas = useRef<HTMLCanvasElement>(null)
+  const canvas = useRef<HTMLCanvasElement>(null), input = useRef<HTMLInputElement>(null), phone = usePhone()
   const held = useRef<{ x: number; y: number } | null>(null)
   useEffect(() => { if (img && canvas.current) paint(canvas.current, img, f) }, [img, f])
   useEffect(() => () => { if (img) URL.revokeObjectURL(img.src) }, [img])
   const w = img?.naturalWidth ?? 1, h = img?.naturalHeight ?? 1
   const choose = (file: File | undefined) => { if (!file) return; setError(''); load(file).then((i) => { setImg(i); setF(START) }, (e) => setError(e.message)) }
+  // Dropping or pasting a picture works even where the browser's file window won't open.
+  useEffect(() => {
+    const over = (e: DragEvent) => e.preventDefault()
+    const drop = (e: DragEvent) => {
+      e.preventDefault()
+      const file = e.dataTransfer?.files[0]
+      if (file) choose(file); else setError('Save that picture to your computer first, then drag the file here.')
+    }
+    const paste = (e: ClipboardEvent) => { const file = [...(e.clipboardData?.files ?? [])].find((x) => x.type.startsWith('image/')); if (file) { e.preventDefault(); choose(file) } }
+    window.addEventListener('dragover', over); window.addEventListener('drop', drop); window.addEventListener('paste', paste)
+    return () => { window.removeEventListener('dragover', over); window.removeEventListener('drop', drop); window.removeEventListener('paste', paste) }
+  }, [])
   const save = async (make: () => string) => {
     setBusy(true); setError('')
     try { await onSave(make()); onClose() } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false) }
@@ -79,7 +92,9 @@ function Picker({ name, art, note, onSave, onClose }: { name: string; art: strin
           <label className="art-zoom">Zoom <input type="range" min={minZoom(w, h)} max={4} step={0.01} value={f.zoom} onChange={(e) => { const z = +e.target.value; setF((now) => zoomTo(w, h, now, z)) }} /></label>
           <p className="muted">Drag the picture to position it.</p>
         </> : art && <img className="art-full" src={art} alt={name} />}
-        <label className="file-button">{img || art ? 'Choose another picture' : 'Choose a picture'}<input type="file" accept="image/*" onChange={(e) => { choose(e.target.files?.[0]); e.target.value = '' }} /></label>
+        <button className="file-button" onClick={() => input.current?.click()}>{img || art ? 'Choose another picture' : 'Choose a picture'}</button>
+        <input ref={input} type="file" hidden accept="image/jpeg,image/png,image/webp,image/gif" onChange={(e) => { choose(e.target.files?.[0]); e.target.value = '' }} />
+        {!phone && <p className="muted">Or drag a picture file onto this page, or copy a picture and press {/Mac/.test(navigator.platform) ? 'Cmd' : 'Ctrl'}+V.</p>}
         {note && <p className="muted">{note}</p>}
         {error && <p className="bad-text" role="alert">{error}</p>}
       </div>
