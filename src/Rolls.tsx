@@ -55,6 +55,8 @@ function useFeed(path: string, enabled: boolean) {
 export function RollTable({ player, isGM, players, guest, fights, children }: { guest: boolean; fights: Setting[]; player: string; isGM: boolean; players: number; children: ReactNode }) {
   const [extra, setExtra] = useState(NONE)
   const [secret, setSecret] = useState(false)
+  // Dice set in the tray join one roll, then go, unless they're kept.
+  const [keepDice, setKeepDice] = useState(false)
   const [open, setOpen] = useState(() => window.innerWidth >= DOCK_WIDTH)
   const [error, setError] = useState('')
   // On a phone, your latest roll pops up for a few seconds, then shrinks to the strip above the tabs.
@@ -91,6 +93,7 @@ export function RollTable({ player, isGM, players, guest, fights, children }: { 
       const result = roll(faces)
       setMine({ score: isScore(what), title: who === player ? label : `${who}: ${label}`, result, damage: damage ?? null, secret: hide })
       setPop(true)
+      if (!keepDice) setExtra(NONE)
       if (guest) { keep(who, label, result.faces, damage ?? null); onResult?.(result); return }
       run(addDoc(collection(db, at(hide ? 'gm/rolls/list' : 'rolls')), {
         at: serverTimestamp(), player, who, what: label, faces: result.faces, damage: damage ?? null,
@@ -130,6 +133,7 @@ export function RollTable({ player, isGM, players, guest, fights, children }: { 
   const phone = usePhone()
   const [asking, setAsking] = useState<Asking | null>(null)
   const secretBox = isGM && <label className={`secret-box ${secret ? 'warn-text' : ''}`}><input type="checkbox" checked={secret} onChange={(e) => setSecret(e.target.checked)} /> Roll in secret (only you see it)</label>
+  const keepBox = <label className="secret-box"><input type="checkbox" checked={keepDice} onChange={(e) => setKeepDice(e.target.checked)} /> Keep these dice for every roll</label>
   const feed = (
     <ul className="feed">
       {rolls.length === 0 && <li className="muted">No rolls yet. {phone ? 'Tap' : 'Click'} any skill, weapon or team roll.</li>}
@@ -178,10 +182,11 @@ export function RollTable({ player, isGM, players, guest, fights, children }: { 
             ))}
           </div>
           <div className="dice-set">
-            {pool.length === 0 ? <span className="muted">Dice you add here also join every skill, weapon and team roll until you clear them.</span>
+            {pool.length === 0 ? <span className="muted">Dice you add here also join your next skill, weapon or team roll.</span>
               : pool.map((d, i) => <button key={i} aria-label={`Remove ${EXTRAS.find(([k]) => k === d)?.[1]}`} onClick={() => add(d, -1)}><i className={`big-die die-${d}`} /></button>)}
           </div>
-          {pool.length > 0 && <p className="muted small">Tap a die above to remove it. These also join every skill, weapon and team roll until you clear them.</p>}
+          {pool.length > 0 && <p className="muted small">Tap a die above to remove it. These also join {keepDice ? 'every skill, weapon and team roll until you clear them' : 'your next skill, weapon or team roll'}.</p>}
+          {keepBox}
           {secretBox}
           <h3>Recent rolls</h3>
           {feed}
@@ -197,7 +202,7 @@ export function RollTable({ player, isGM, players, guest, fights, children }: { 
         <aside className="roll-side">
           <h2>Rolls <button onClick={() => setOpen(false)}>Hide</button></h2>
           {destiny}
-          <p className="muted small">These dice are added to every roll you make:</p>
+          <p className="muted small">These dice are added to {keepDice ? 'every roll you make' : 'your next roll'}:</p>
           {EXTRAS.map(([d, label]) => (
             <div key={d} className="stepper"><i className={`die die-${d}`} /><span>{label}</span>
               <button aria-label={`Less ${label}`} disabled={extra[d] === 0} onClick={() => add(d, -1)}>−</button><b>{extra[d]}</b>
@@ -207,6 +212,7 @@ export function RollTable({ player, isGM, players, guest, fights, children }: { 
             <button disabled={!pool.length} onClick={() => rollIt(player, 'Dice', [])}>Roll just these</button>
             <button disabled={!pool.length} onClick={() => setExtra(NONE)}>Clear</button>
           </div>
+          {keepBox}
           {secretBox}
           {error && <p className="bad-text">{error}</p>}
           {feed}

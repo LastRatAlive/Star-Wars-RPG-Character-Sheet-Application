@@ -4,7 +4,7 @@ import { advanceRound, beginCombat, finishCombat, log } from './actions'
 import { at } from './campaign'
 import { encounterOver } from './careActions'
 import { db } from './firebase'
-import type { Craft, Ship, StationId, ZoneId } from './model'
+import type { Craft, CrewMember, Ship, StationId, ZoneId } from './model'
 import { movedTo, placeOf } from './rules/hangar'
 import { asAllies, type CraftChange, hitCraft, unhitCraft, type Wing, wingKey } from './rules/wings'
 import type { Score } from './rules/encounter'
@@ -132,24 +132,27 @@ export const takeBackOrder = (slot: string, id: string) => change((r) => { const
   turns: { ...r.turns, [slot]: { ...r.turns[slot], orders: r.turns[slot].orders.filter((o) => o.id !== id) } },
   effects: r.effects.filter((e) => e.order !== id), due: r.due.filter((d) => !d.id.startsWith(id)),
 } })
-export const teamAlone = (team: string, result: string, used: string[], made: { due: Due | null }, gun?: string) => change((r) => {
+export const teamAlone = (team: string, result: string, used: string[], made: { effect: Effect | null; due: Due | null }, gun?: string) => change((r) => {
   if (usedBy(r, team)) throw new Error('That team has already acted this round')
-  return { alone: { ...r.alone, [team]: result }, effects: r.effects.filter((e) => !(e.next && used.includes(e.id))), due: [...r.due, ...(made.due ? [made.due] : []), ...ammoFor({ id: newId(), gun })], ...(gun && { fired: { ...r.fired, [gun]: r.round } }) }
+  return { alone: { ...r.alone, [team]: result }, effects: [...r.effects.filter((e) => !(e.next && used.includes(e.id))), ...(made.effect ? [made.effect] : [])], due: [...r.due, ...(made.due ? [made.due] : []), ...ammoFor({ id: newId(), gun })], ...(gun && { fired: { ...r.fired, [gun]: r.round } }) }
 })
-export const freeTeam = (team: string) => change((r) => { const alone = { ...r.alone }; delete alone[team]; return { alone } })
+export const freeTeam = (team: string) => change((r) => { const alone = { ...r.alone }; delete alone[team]; return { alone, effects: r.effects.filter((e) => !e.order.startsWith(aloneId(team))), due: r.due.filter((d) => !d.id.startsWith(aloneId(team))) } })
+// Names what a team did on its own, so the result finds its way back to that team.
+export const aloneId = (team: string) => `alone-${team}-`
 export const addEffect = (e: Effect) => change((r) => ({ effects: [...r.effects, e] }))
 export const dropEffect = (id: string) => change((r) => ({ effects: r.effects.filter((e) => e.id !== id) }))
 
-// Notes on an order what came of it, where the officer who gave it can see.
-const landed = (turns: ShipRound['turns'], id: string, text: string) => Object.fromEntries(Object.entries(turns).map(([k, t]) => [k, t.orders.some((o) => o.id === id) ? { ...t, orders: t.orders.map((o) => (o.id === id ? { ...o, landed: text } : o)) } : t]))
+// Notes on an order, or on a team that acted alone, what came of it, where the players can see.
+const landed = (r: ShipRound, id: string, text: string) => ({ turns: onOrder(r.turns, id, text), alone: Object.fromEntries(Object.entries(r.alone).map(([k, v]) => [k, id.startsWith(aloneId(k)) ? `${v.split(' → ')[0]} → ${text}` : v])) })
+const onOrder = (turns: ShipRound['turns'], id: string, text: string) => Object.fromEntries(Object.entries(turns).map(([k, t]) => [k, t.orders.some((o) => o.id === id) ? { ...t, orders: t.orders.map((o) => (o.id === id ? { ...o, landed: text } : o)) } : t]))
 // The GM's app makes waiting changes. Another open tab may have got there first.
-export type Did = { repair: Done } | { ammo: string } | { foe: string; enemy: EnemyChange } | { us: OurChange } | { craft: string; hit: CraftChange } | { launch: string }
+export type Did = { repair: Done } | { ammo: string } | { foe: string; enemy: EnemyChange } | { us: OurChange } | { craft: string; hit: CraftChange } | { launch: string } | { mended: string; by: number } | { crew: string }
 export interface ShipChange { at: Timestamp; text: string; did: Did }
 export async function makeDue(due: Due) {
   const rows = due.hit?.shot.crit ? (await loadCrits())?.hits ?? null : null
   return runTransaction(db, async (tx) => {
     const r = await tx.get(roundRef()), s = await tx.get(shipRef()), e = due.hit ? await tx.get(enemyRef(due.hit.foe)) : null
-    const c = due.launch ? await tx.get(craftRef(due.launch)) : null
+    const c = due.launch || due.mend ? await tx.get(craftRef(due.launch ?? due.mend!.craft)) : null
     const round = r.data() as ShipRound | undefined
     if (!round?.due.some((d) => d.id === due.id)) return ''
     const rest = { due: round.due.filter((d) => d.id !== due.id) }
@@ -172,6 +175,13 @@ export async function makeDue(due: Due) {
       note(`${x.name} launched`, { launch: due.launch })
       return `${x.name} is in formation.`
     }
+    if (due.mend) {
+      const x = c?.data() as Craft | undefined, by = x && !x.destroyed ? Math.min(x.hullTrauma, Math.max(0, +due.mend.hull || 0)) : 0
+      const text = by ? `${x!.name}: ${by} hull repaired` : 'nothing left to repair'
+      tx.update(roundRef(), { ...rest, ...landed(round, due.id, text) })
+      if (by) { tx.update(craftRef(due.mend.craft), { hullTrauma: x!.hullTrauma - by }); note(`${due.text}: ${text}`, { mended: due.mend.craft, by }) }
+      return text
+    }
     const ship = s.data() as Ship
     tx.update(roundRef(), rest)
     if (due.ammo) {
@@ -183,10 +193,25 @@ export async function makeDue(due: Due) {
     }
     const { ship: after, did } = applyDue(ship, due)
     tx.set(shipRef(), after)
-    tx.update(roundRef(), { turns: landed(round.turns, due.id, doneText(did)) })
+    tx.update(roundRef(), landed(round, due.id, doneText(did)))
     note(`${due.text}: ${doneText(did)}`, { repair: did })
     return doneText(did)
   })
+}
+// The GM picks who the medical team gets back on their feet, or nobody.
+export async function rally(who: string, due: Due, crewId: string | null) {
+  const text = await runTransaction(db, async (tx) => {
+    const r = await tx.get(roundRef()), ref = crewId ? doc(db, at(`crew/${crewId}`)) : null, c = ref ? await tx.get(ref) : null
+    const round = r.data() as ShipRound | undefined
+    if (!round?.due.some((d) => d.id === due.id)) return ''
+    const person = c?.data() as CrewMember | undefined
+    if (ref && person?.dutyStatus !== 'WOUNDED') throw new Error('They are not wounded any more')
+    const text = person ? `${person.name} is back on duty` : 'nobody could go back on duty'
+    tx.update(roundRef(), { due: round.due.filter((d) => d.id !== due.id), ...landed(round, due.id, text) })
+    if (ref) { tx.update(ref, { dutyStatus: 'ACTIVE / ON DUTY' }); tx.set(changeRef(due.id), { at: serverTimestamp(), text: `${due.text}: ${text}`, did: { crew: crewId } }) }
+    return text
+  })
+  if (text) await log(who, `${due.text}: ${text}`)
 }
 // An enemy ship's shot: remember it fired, then land the hit.
 export const enemyFired = (id: string, gun: number) => runTransaction(db, async (tx) => {
@@ -225,7 +250,13 @@ export async function undoShipChange(who: string, id: string) {
     const c = await tx.get(changeRef(id)), s = await tx.get(shipRef()), r = await tx.get(roundRef())
     if (!c.exists()) return ''
     const { did, text } = c.data() as ShipChange, ship = s.data() as Ship
-    if ('craft' in did || 'launch' in did) {
+    if ('mended' in did) {
+      const x = await tx.get(craftRef(did.mended))
+      if (x.exists()) tx.update(x.ref, { hullTrauma: (x.data() as Craft).hullTrauma + did.by })
+    } else if ('crew' in did) {
+      const x = await tx.get(doc(db, at(`crew/${did.crew}`)))
+      if (x.exists()) tx.update(x.ref, { dutyStatus: 'WOUNDED' })
+    } else if ('craft' in did || 'launch' in did) {
       const x = await tx.get(craftRef('craft' in did ? did.craft : did.launch))
       if (x.exists()) tx.set(x.ref, 'craft' in did ? unhitCraft(x.data() as Craft, did.hit) : movedTo(x.data() as Craft, 'hangar'))
     } else if ('enemy' in did) {
@@ -240,8 +271,8 @@ export async function undoShipChange(who: string, id: string) {
       tx.update(shipRef(), new FieldPath('weapons', did.ammo, 'ammo'), Math.min(w.maxAmmo ?? 0, (w.ammo ?? 0) + 1))
     } else {
       tx.set(shipRef(), 'us' in did ? unhitUs(ship, did.us) : undoDue(ship, did.repair))
-      if ('repair' in did && r.exists()) tx.update(roundRef(), { turns: landed((r.data() as ShipRound).turns, id, 'undone by the GM') })
     }
+    if (('repair' in did || 'mended' in did || 'crew' in did) && r.exists()) tx.update(roundRef(), landed(r.data() as ShipRound, id, 'undone by the GM'))
     tx.delete(c.ref)
     return text
   })

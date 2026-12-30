@@ -1,5 +1,5 @@
 import { useGuest } from './guest'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import * as act from './actions'
 import type { Member, Pick, Thread } from './model'
 import { fillBoxes } from './rules/logistics'
@@ -15,7 +15,11 @@ export function Threads({ threads, picks, members, email, isGM, who }: {
   const run = (p: Promise<unknown>) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }
   const guest = useGuest()
   const mine = picks[email]
-  const [approach, setApproach] = useState(mine?.approach ?? '')
+  // Until they type, the box shows what's saved, which may arrive after the page does.
+  const [typed, setTyped] = useState<string | null>(null)
+  const approach = typed ?? mine?.approach ?? '', unsaved = !!mine && approach !== mine.approach
+  const box = useRef<HTMLTextAreaElement>(null)
+  const save = (thread: string) => act.pickThread(email, { thread, approach, name: who }).then(() => setTyped(null))
   const list = Object.entries(threads).sort(([, a], [, b]) => a.order - b.order)
 
   return (
@@ -33,12 +37,12 @@ export function Threads({ threads, picks, members, email, isGM, who }: {
               </div>
               <p>{t.known}</p>
               <p className="muted">Ways to pull on it: {t.ways}</p>
-              {pickers.length > 0 && <p className="pickers">{pickers.map(([e, p]) => <span key={e}><b>{p.name}</b>: {p.approach}{isGM && <button onClick={() => run(act.clearPick(e))}>Clear</button>}</span>)}</p>}
+              {pickers.length > 0 && <p className="pickers">{pickers.map(([e, p]) => <span key={e}><b>{p.name}</b>: {p.approach || <em className="muted">hasn't said how yet</em>}{isGM && <button onClick={() => run(act.clearPick(e))}>Clear</button>}</span>)}</p>}
               <div className="row wrap">
                 {t.status === 'RESOLVED' && <em className="ok-text">RESOLVED</em>}
                 {t.status === 'HIDDEN' && <em className="muted">HIDDEN from players</em>}
                 {!isGM && !guest && t.status === 'OPEN' && mine?.thread !== id && (
-                  <button onClick={() => run(act.pickThread(email, { thread: id, approach, name: who }))}>Work on this thread</button>
+                  <button onClick={() => run(save(id).then(() => { box.current?.scrollIntoView({ block: 'center' }); box.current?.focus({ preventScroll: true }) }))}>Work on this thread</button>
                 )}
                 {isGM && <>
                   <button onClick={() => run(act.changeThread(who, id, (x) => ({ ...x, filled: fillBoxes(x.filled, x.needed, 1).filled }), 'box filled'))}>Fill a box</button>
@@ -57,12 +61,13 @@ export function Threads({ threads, picks, members, email, isGM, who }: {
           <h2>My downtime pick</h2>
           <p>{mine ? <>Working on <b>{threads[mine.thread]?.title ?? mine.thread}</b>.</> : 'Pick one thread to work on between episodes.'}</p>
           <label className="column">How are you working on it?
-            <textarea rows={4} value={approach} onChange={(e) => setApproach(e.target.value)} placeholder="For example: slicing the station's shipping logs to see who changed the route" />
+            <textarea ref={box} rows={4} value={approach} onChange={(e) => setTyped(e.target.value)} placeholder="For example: slicing the station's shipping logs to see who changed the route" />
           </label>
           <div className="row">
-            {mine && <button className="primary" onClick={() => run(act.pickThread(email, { ...mine, approach, name: who }))}>Save write-up</button>}
-            {mine && <button onClick={() => run(act.clearPick(email))}>Drop pick</button>}
+            {mine && <button className="primary" disabled={!unsaved} onClick={() => run(save(mine.thread))}>{unsaved || !approach ? 'Save write-up' : 'Saved'}</button>}
+            {mine && <button onClick={() => { setTyped(null); run(act.clearPick(email)) }}>Drop pick</button>}
           </div>
+          {!mine && !!typed && <p className="warn-text">Pick a thread to save this.</p>}
           <p className="muted">The GM rolls with you at the table and records the result.</p>
         </section>
       )}

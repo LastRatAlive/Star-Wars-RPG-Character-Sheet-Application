@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Ship } from '../model'
 import { currentSlot, turnKey } from './encounter'
-import { applyDue, bonusDamage, canOrder, type Effect, effectText, enemyShip, type Gives, helping, newShipRound, nextShipRound, type Order, outcome, powerEffects, type ShipRound, undoDue, usedBy, withEffects } from './shipRound'
+import { askText, givesText, applyDue, bonusDamage, canOrder, type Effect, effectText, enemyShip, type Gives, helping, newShipRound, nextShipRound, type Order, outcome, powerEffects, type ShipRound, undoDue, usedBy, withEffects } from './shipRound'
 
 const order = (kind: Order['kind'], team?: string): Order => ({ id: 'o', kind, name: '', said: '', result: '', ...(team && { team }) })
 const eff = (over: Partial<Effect>): Effect => ({ id: 'e', order: 'e', name: 'E', boost: 0, setback: 0, upgrade: 0, calm: 0, next: false, note: '', ...over })
@@ -96,5 +96,29 @@ describe('repairs', () => {
   })
   it('ignores a request to make things worse', () => {
     expect(applyDue(ship, { id: '1', text: '', strain: -4, hull: -4, zone: '' }).ship).toEqual(ship)
+  })
+})
+
+describe('what teams do', () => {
+  const hit = (success: number) => ({ success, succeeded: success > 0 })
+  const names = (ids: string[]) => ids.join(' and '), skill = (s: string) => s
+  it('mends the small craft picked, and leaves who recovers to the GM', () => {
+    expect(outcome('1', 'Deck', { pick: 'craft', mend: 'each' }, hit(3), { craft: 'alpha' }).due).toMatchObject({ hull: 0, mend: { craft: 'alpha', hull: 3 } })
+    expect(outcome('1', 'Deck', { pick: 'craft', mend: 'each' }, hit(3)).due).toBeNull()
+    expect(outcome('1', 'Medical', { rally: true }, hit(1)).due).toMatchObject({ rally: true, hull: 0, strain: 0 })
+    expect(outcome('1', 'Medical', { rally: true }, hit(0)).due).toBeNull()
+  })
+  it('is explained before the order is given', () => {
+    expect(givesText(undefined, names, skill)).toBe('The GM decides the effect')
+    expect(givesText({ enemy: true, setback: 1, until: 'round' }, names, skill)).toBe('Attacks on the ship: 1 setback, this round')
+    expect(givesText({ skills: ['Gunnery'], boost: 1, until: 'next' }, names, skill)).toBe('Gunnery checks: 1 boost, next check only')
+    expect(givesText({ teams: ['a', 'b'], boost: 'each', until: 'next' }, names, skill)).toBe('a and b: 1 boost per success, next check only')
+    expect(givesText({ strain: 'each', cost: 1 }, names, skill)).toBe('1 system strain recovered per success. Costs you 1 strain')
+    expect(givesText({ pick: 'craft', mend: 'each' }, names, skill)).toBe('1 hull repaired per success on one small craft in the hangar')
+  })
+  it('says who spends advantage and threat', () => {
+    expect(askText({ advantage: 2, triumph: 0, despair: 0 })).toBe('2 advantage: ask the GM how to spend it')
+    expect(askText({ advantage: -1, triumph: 1, despair: 0 })).toBe('1 triumph: ask the GM how to spend it. 1 threat: the GM decides what it costs')
+    expect(askText({ advantage: 0, triumph: 0, despair: 0 })).toBe('')
   })
 })

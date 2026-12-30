@@ -15,7 +15,7 @@ export interface Gives {
   skills?: string[] // any check with these skills,
   all?: 'teams' | 'officers' // every team, or every check on the bridge,
   enemy?: boolean // or attacks against the ship
-  pick?: 'team' | 'zone' // chosen when the order is given
+  pick?: 'team' | 'zone' | 'craft' // chosen when the order is given
   boost?: Amount; setback?: Amount; upgrade?: number
   calm?: number // setback dice removed
   until?: 'next' | 'round' // used up by the next check it helps, or lasts the round
@@ -23,6 +23,9 @@ export interface Gives {
   defense?: number // added to the shields of the zone picked
   fire?: string[] | 'any' // the officer fires one of these weapons in person
   strain?: Amount; hull?: Amount // recovered by the ship
+  mend?: Amount // hull recovered by one small craft in the hangar
+  rally?: boolean // the GM picks someone wounded to go back on duty
+  label?: string // what the button says, for a team that can also fire
   cost?: number // strain the officer suffers, whatever the result
   note?: string // anything else; {n} is the number of successes
 }
@@ -35,10 +38,10 @@ export interface Effect {
   guns?: ZoneId // helps weapons mounted in this zone
 }
 export type OrderKind = 'action' | 'team' | 'move'
-export interface Order { id: string; kind: OrderKind; name: string; team?: string; said: string; result: string; gun?: string; landed?: string } // landed: what it did to the ship, once the GM's app has made the change
+export interface Order { id: string; kind: OrderKind; name: string; team?: string; said: string; result: string; gun?: string; landed?: string; ask?: string } // landed: what it did to the ship, once the GM's app has made the change
 export interface ShipTurn { who: string; by: string; station: StationId | ''; done: boolean; orders: Order[] }
 // Changes to the ship itself wait for the GM's app, which makes them and can take them back.
-export interface Due { id: string; text: string; strain: number; hull: number; more?: number; zone: ZoneId | ''; ammo?: string; launch?: string; hit?: { foe: string; shot: Shot } }
+export interface Due { id: string; text: string; strain: number; hull: number; more?: number; zone: ZoneId | ''; ammo?: string; launch?: string; mend?: { craft: string; hull: number }; rally?: boolean; hit?: { foe: string; shot: Shot } }
 export interface ShipRound extends Omit<Encounter, 'turns' | 'foes'> {
   foes: Record<string, ShownShip>
   fired?: Record<string, number> // the round each weapon last fired; enemy ones are "ship:number"
@@ -85,7 +88,7 @@ export function withEffects(dice: Die[], effects: Effect[]): Die[] {
 const amount = (a: Amount | undefined, successes: number) => (a === 'each' ? successes : a ?? 0)
 
 // What an order leaves behind: a lasting effect, a change to the ship, or nothing.
-export function outcome(id: string, name: string, gives: Gives | undefined, r: Pick<RollResult, 'success' | 'succeeded'>, pick: { team?: string; zone?: ZoneId; more?: number } = {}): { effect: Effect | null; due: Due | null } {
+export function outcome(id: string, name: string, gives: Gives | undefined, r: Pick<RollResult, 'success' | 'succeeded'>, pick: { team?: string; zone?: ZoneId; craft?: string; more?: number } = {}): { effect: Effect | null; due: Due | null } {
   if (!gives || !r.succeeded) return { effect: null, due: null }
   const n = r.success
   const teams = gives.pick === 'team' && pick.team ? [pick.team] : gives.teams
@@ -95,11 +98,29 @@ export function outcome(id: string, name: string, gives: Gives | undefined, r: P
     ...(teams && { teams }), ...(gives.skills && { skills: gives.skills }), ...(gives.all && { all: gives.all }), ...(gives.enemy && { enemy: true }),
     ...(gives.damage && { damage: amount(gives.damage, n) }), ...(gives.defense && pick.zone && { defense: gives.defense, zone: pick.zone }),
   }
-  const strain = amount(gives.strain, n), hull = amount(gives.hull, n)
+  const strain = amount(gives.strain, n), hull = amount(gives.hull, n), mend = pick.craft ? amount(gives.mend, n) : 0
   return {
     effect: e.boost || e.setback || e.upgrade || e.calm || e.damage || e.defense || e.note ? e : null,
-    due: strain || hull ? { id, text: name, strain, hull, zone: hull ? pick.zone ?? '' : '', ...(hull > 0 && pick.more && { more: pick.more }) } : null,
+    due: strain || hull || mend || gives.rally ? { id, text: name, strain, hull, zone: hull ? pick.zone ?? '' : '', ...(hull > 0 && pick.more && { more: pick.more }), ...(mend > 0 && { mend: { craft: pick.craft!, hull: mend } }), ...(gives.rally && { rally: true }) } : null,
   }
+}
+
+// What an order does if it works, for whoever is about to give it.
+export function givesText(g: Gives | undefined, team: (ids: string[]) => string, skill: (id: string) => string): string {
+  if (!g) return 'The GM decides the effect'
+  const each = (a: Amount | undefined, what: string) => a && `${a === 'each' ? 1 : a} ${what}${a === 'each' ? ' per success' : ''}`
+  const dice = [each(g.boost, 'boost'), each(g.setback, 'setback'), g.upgrade && `difficulty upgraded ${g.upgrade === 1 ? 'once' : `${g.upgrade} times`}`, g.calm && `up to ${g.calm} setback removed`, g.damage && `${each(g.damage, 'extra damage')} on a hit`].filter(Boolean).join(', ')
+  const who = g.enemy ? 'Attacks on the ship' : g.pick === 'team' ? 'The team you pick' : g.all === 'teams' ? 'Every team' : g.all === 'officers' ? 'Every bridge check' : [...(g.teams?.length ? [team(g.teams)] : []), ...(g.skills ?? []).map((s) => `${skill(s)} checks`)].join(', ')
+  const lasts = g.until === 'next' ? ', next check only' : g.until === 'round' ? ', this round' : ''
+  return [dice && `${who}: ${dice}${lasts}`, g.defense && `+${g.defense} defense in the zone you pick${lasts}`, g.fire && 'You fire the weapon yourself',
+    g.hull && `${each(g.hull, 'hull repaired')}`, g.strain && `${each(g.strain, 'system strain recovered')}`, g.mend && `${each(g.mend, 'hull repaired')} on one small craft in the hangar`,
+    g.rally && 'One wounded crew member goes back on duty. The GM picks who', g.note && !/[{]/.test(g.note) && `${g.note}${lasts}`, g.cost && `Costs you ${g.cost} strain`].filter(Boolean).join('. ')
+}
+// The app never spends these, so it says who does.
+export function askText(r: Pick<RollResult, 'advantage' | 'triumph' | 'despair'>): string {
+  const good = [r.triumph && `${r.triumph} triumph`, r.advantage > 0 && `${r.advantage} advantage`].filter(Boolean).join(' and ')
+  const bad = [r.despair && `${r.despair} despair`, r.advantage < 0 && `${-r.advantage} threat`].filter(Boolean).join(' and ')
+  return [good && `${good}: ask the GM how to spend it`, bad && `${bad}: the GM decides what it costs`].filter(Boolean).join('. ')
 }
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
