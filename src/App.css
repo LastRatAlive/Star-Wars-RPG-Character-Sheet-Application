@@ -97,6 +97,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 .station-teams { grid-column: span 7; } .station-side { grid-column: span 5; display: grid; gap: 1rem; align-content: start; min-width: 0; }
 .roster { grid-column: span 12; } .roster h2 input { font-size: 0.8rem; text-transform: none; letter-spacing: 0; width: 18rem; }
 .team.big .team-line { font-size: 0.8rem; }
+.rapport-why { margin-top: 0.4rem; white-space: pre-wrap; overflow-wrap: anywhere; } .rapport-why textarea { width: 100%; }
 .team code { font-size: 0.72rem; color: var(--muted); background: #0b0f14; padding: 0.1rem 0.3rem; border-radius: 3px; }
 .power-row button { min-width: 16rem; text-align: left; }
 @container (max-width: 1200px) { .gm-combat, .gm-damage, .gm-weapons, .gm-crits, .gm-craft, .gm-mobile, .gm-messages, .station-teams, .station-side { grid-column: span 12; } }

@@ -92,7 +92,7 @@ export interface Department {
 }
 
 // One officer's station: special actions, and how well each team works with them.
-export interface Rapport { boost: number; setback: number }
+export interface Rapport { boost: number; setback: number; why?: string } // everyone can read why
 export interface StationInfo {
   economy: string
   actions: { name: string; skill: string; effect: string }[]

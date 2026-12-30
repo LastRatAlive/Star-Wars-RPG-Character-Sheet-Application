@@ -8,7 +8,7 @@ import { at, campaignPath } from './campaign'
 import { effect, type GmObligation, isD100, isLocked, NO_SECRETS, type Obligation, type ObligationChange, type ObligationRequest, partyTotal, requested, resolve, type SecretObligation, setValue, table } from './rules/obligation'
 import { db } from './firebase'
 import { breakSystem, critCraft, type CritRow, critShip, healInjury, type Injury, repairCrit } from './rules/crits'
-import type { Arc, Craft, Crit, DutyStatus, PowerSpend, Ship, ZoneId } from './model'
+import type { Arc, Craft, Crit, DutyStatus, PowerSpend, Rapport, Ship, ZoneId } from './model'
 import { playSound } from './sound'
 import { HANGAR_SIZE, movedTo, noDock, type Place, PLACES, placeOf } from './rules/hangar'
 import { adjust, endCombat, hitCraft, nextRound, repairZone, startCombat } from './rules/combat'
@@ -95,7 +95,7 @@ export const beginCombat = (who: string) => changeShip(startCombat).then(resetAc
 export const advanceRound = (who: string) => changeShip(nextRound).then(resetActed).then(() => log(who, 'Next round'))
 export const finishCombat = (who: string) => changeShip(endCombat).then(resetActed).then(() => log(who, 'Combat ended'))
 
-export const setRapport = (station: string, team: string, r: { boost: number; setback: number }) => updateDoc(doc(db, at(`stations/${station}`)), { [`rapport.${team}`]: r })
+export const setRapport = (station: string, team: string, r: Rapport) => updateDoc(doc(db, at(`stations/${station}`)), { [`rapport.${team}`]: r })
 
 // Players: mark their own team acted, and the Engineer spends power tokens.
 export const setActed = (dept: string, acted: boolean) => updateDoc(doc(db, at(`departments/${dept}`)), { acted })

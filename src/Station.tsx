@@ -61,7 +61,7 @@ export function Station({ station, ship, departments, crew, canAct, isGM, email,
   const own = teams.filter((t) => station === 'command' || t.d.station === station)
   const others = teams.filter((t) => !own.includes(t))
   const row = (t: Team, mineToMark: boolean) => (
-    <TeamRow key={t.id} t={t} officer={officer} helps={helps} skills={skills} rapport={info?.rapport?.[t.id]} showActed={ship.combat.active && !onOrders} quiet={!!onOrders}
+    <TeamRow key={`${station}-${t.id}`} t={t} officer={officer} helps={helps} skills={skills} rapport={info?.rapport?.[t.id]} showActed={ship.combat.active && !onOrders} quiet={!!onOrders}
       onActed={mineToMark && canAct && !onOrders ? () => run(act.setActed(t.id, !t.d.acted)) : undefined}
       onRapport={isGM && info ? (r) => run(act.setRapport(station, t.id, r)) : undefined} />
   )
@@ -124,6 +124,19 @@ function TeamRow({ t, officer, helps, skills, rapport = { boost: 0, setback: 0 }
             <button aria-label={`More rapport ${k} with ${t.d.name}`} disabled={rapport[k] >= 5} onClick={() => onRapport({ ...rapport, [k]: rapport[k] + 1 })}>+</button></span>
         ))}
       </div>
+      {onRapport ? <RapportReason value={rapport.why ?? ''} team={t.d.name} onSave={(why) => onRapport({ ...rapport, why })} />
+        : rapport.why && <p className="action-effect rapport-why"><b>Rapport:</b> {rapport.why}</p>}
+    </div>
+  )
+}
+
+function RapportReason({ value, team, onSave }: { value: string; team: string; onSave: (why: string) => void }) {
+  const [text, setText] = useState<string | null>(null)
+  return (
+    <div className="rapport-why">
+      <label className="column"><small className="muted">Reason for the rapport (players can read this)</small>
+        <textarea rows={text || value ? 2 : 1} maxLength={500} aria-label={`Reason for the rapport with ${team}`} value={text ?? value} onChange={(e) => setText(e.target.value)} /></label>
+      {text !== null && text !== value && <span className="row"><button className="primary" onClick={() => { onSave(text.trim()); setText(null) }}>Save</button><button onClick={() => setText(null)}>Undo</button></span>}
     </div>
   )
 }
