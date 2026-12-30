@@ -154,8 +154,6 @@ export const keepCraft = (id: string) => updateDoc(doc(db, at(`craft/${id}`)), {
 export const removeCraft = (id: string) => deleteDoc(doc(db, at(`craft/${id}`)))
 
 // Messages: one per player, keyed by their email. An empty text clears it.
-export const sendMessage = (email: string, text: string) =>
-  text.trim() ? setDoc(doc(db, at(`messages/${email}`)), { text: text.trim(), at: serverTimestamp() }) : deleteDoc(doc(db, at(`messages/${email}`)))
 
 // Drill mode (design plan, section 8). Starting a drill saves the real ship, teams, crew and
 // craft in the GM-only area; the drill then runs on the normal records, so players see nothing
@@ -238,7 +236,7 @@ export async function changeThread(who: string, id: string, fn: (t: import('./mo
 }
 
 // Backups: the GM downloads the whole campaign, GM records included, as one JSON file.
-const BACKUP_PARTS = ['members', 'ship', 'departments', 'crew', 'craft', 'logistics', 'cargo', 'captives', 'threads', 'picks', 'messages', 'log', 'characters', 'sheets', 'notes', 'journal', 'sharedNotes', 'npcs', 'npcBios', 'rolls', 'stations', 'drafts', 'settings']
+const BACKUP_PARTS = ['members', 'ship', 'departments', 'crew', 'craft', 'logistics', 'cargo', 'captives', 'threads', 'picks', 'messages', 'chats', 'log', 'characters', 'sheets', 'notes', 'journal', 'sharedNotes', 'npcs', 'npcBios', 'rolls', 'stations', 'drafts', 'settings']
 
 export async function downloadBackup(campaignName: string) {
   const out: Record<string, Record<string, unknown>> = {}

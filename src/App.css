@@ -93,14 +93,14 @@ button:disabled { opacity: 0.4; cursor: default; }
 .sim { color: #c084fc; font-size: 0.7rem; letter-spacing: 0.1em; }
 .casualties { list-style: none; padding: 0; } .casualties li { display: flex; gap: 0.5rem; align-items: center; margin: 0.3rem 0; } .casualties li span { flex: 1; }
 .gm-combat, .gm-damage { grid-column: span 6; } .gm-systems { grid-column: span 12; }
-.gm-weapons, .gm-crits, .gm-craft, .gm-mobile, .gm-messages { grid-column: span 6; }
+.gm-weapons, .gm-crits, .gm-craft, .gm-mobile { grid-column: span 6; }
 .station-teams { grid-column: span 7; } .station-side { grid-column: span 5; display: grid; gap: 1rem; align-content: start; min-width: 0; }
 .roster { grid-column: span 12; } .roster h2 input { font-size: 0.8rem; text-transform: none; letter-spacing: 0; width: 18rem; }
 .team.big .team-line { font-size: 0.8rem; }
 .rapport-why { margin-top: 0.4rem; white-space: pre-wrap; overflow-wrap: anywhere; } .rapport-why textarea { width: 100%; }
 .team code { font-size: 0.72rem; color: var(--muted); background: #0b0f14; padding: 0.1rem 0.3rem; border-radius: 3px; }
 .power-row button { min-width: 16rem; text-align: left; }
-@container (max-width: 1200px) { .gm-combat, .gm-damage, .gm-weapons, .gm-crits, .gm-craft, .gm-mobile, .gm-messages, .station-teams, .station-side { grid-column: span 12; } }
+@container (max-width: 1200px) { .gm-combat, .gm-damage, .gm-weapons, .gm-crits, .gm-craft, .gm-mobile, .station-teams, .station-side { grid-column: span 12; } }
 
 .log-fuel { grid-column: span 4; } .log-supplies { grid-column: span 8; } .log-cargo { grid-column: span 7; } .log-brig { grid-column: span 5; }
 .threads { grid-column: span 8; } .my-pick { grid-column: span 4; align-self: start; }
@@ -391,3 +391,10 @@ canvas.art-full { touch-action: none; cursor: grab; } canvas.art-full:active { c
 /* Who a check is against, in the roll window. */
 .against select { flex: 1; min-width: 0; max-width: 100%; }
 .repair-advice { margin: 0.2rem 0 0.6rem; font-size: 0.85rem; }
+
+.chat-count { display: inline-block; min-width: 1.3rem; margin-left: 0.4rem; padding: 0 0.35rem; border-radius: 1rem; background: var(--warn); color: #14100a; font-size: 0.78rem; font-style: normal; font-weight: 700; text-align: center; }
+.chat-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; } .chat-new { flex: 1 1 16rem; min-width: 0; } .chat-new p { margin: 0.2rem 0 0; overflow-wrap: anywhere; }
+.chat-write { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; } .chat-strip .chat-write { flex: 1 1 20rem; } .chat-write textarea, .note-open .chat-write textarea { flex: 1 1 10rem; width: auto; min-width: 0; min-height: 2.4rem; resize: vertical; font: inherit; } .chat-write p { flex-basis: 100%; margin: 0; }
+.app.phone .chat-write textarea { font-size: 1rem; min-height: 2.75rem; flex-basis: 100%; }
+.chat-lines { display: flex; flex-direction: column; gap: 0.7rem; max-height: 55dvh; min-height: 8rem; overflow-y: auto; } .chat-line { align-self: flex-start; max-width: 85%; padding: 0.4rem 0.8rem; border-radius: 8px; background: var(--button); } .chat-line.own { align-self: flex-end; border: 1px solid var(--accent); } .chat-line p { margin: 0.15rem 0 0; overflow-wrap: anywhere; }
+.chat-last { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; white-space: normal !important; }

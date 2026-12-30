@@ -22,7 +22,9 @@ All paths below are inside `campaigns/{id}/`. The campaign document itself holds
 | `ship/state` | Members | GM; the Engineer may change only `power.spent` |
 | `departments/{id}` | Members | GM; a player may flip `acted` on their own station's teams |
 | `crew`, `craft`, `cargo`, `captives` | Members | GM |
-| `messages/{email}` | GM; each player their own | GM |
+| `chats/{pair}` | GM; the two people in it | GM; those two may add a message as themselves or mark it read. Nobody else can change or delete one |
+| `messages/{email}` | GM; each player their own | GM. Older one-way notes, moved into `chats` when the GM opens the app |
+| `settings/people` | Members | GM's app. Player and character names, never emails |
 | `threads/{id}` | GM; players see `OPEN` and `RESOLVED` | GM |
 | `picks/{email}` | Members | GM; each player their own |
 | `gm/**`, `log` | GM only | GM only |

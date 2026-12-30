@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { byName } from './rules/order'
 import * as act from './actions'
 import { endShip, nextShip, startShip } from './shipRoundActions'
-import { useCollection, useDoc } from './data'
+import { useDoc } from './data'
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore'
 import { useEffect } from 'react'
 import { db } from './firebase'
@@ -40,7 +40,7 @@ export function GMPanel({ shipData, hasShip, campaignName, members, who }: {
   const { run, error } = useRun()
   const drill = useDoc<{ active: boolean }>(at('gm/drill'))
 
-  const messages = <Messages members={members} run={run} />, players = <Players members={members} hasShip={hasShip} run={run} who={who} />
+  const players = <Players members={members} hasShip={hasShip} run={run} who={who} />
   const setup = <><DiscordSounds run={run} /><TabletopPanel campaignName={campaignName} run={run} /></>, log = <ChangeLog campaignName={campaignName} run={run} />
   return (
     <div className="board gm">
@@ -48,11 +48,11 @@ export function GMPanel({ shipData, hasShip, campaignName, members, who }: {
       <Parts label="GM control" parts={[
         ['Damage', shipData && <ShipControls {...shipData} drill={!!drill} run={run} who={who} part="damage" />],
         ['Ship', shipData && <ShipControls {...shipData} drill={!!drill} run={run} who={who} part="ship" />],
-        ['Players', <>{messages}{players}</>],
+        ['Players', players],
         ['Setup', <>{setup}{log}</>],
       ]}>
         {shipData && <ShipControls {...shipData} drill={!!drill} run={run} who={who} />}
-        {messages}{setup}{players}{log}
+        {setup}{players}{log}
       </Parts>
     </div>
   )
@@ -221,25 +221,6 @@ function MobileTeams({ departments, run }: { departments: Record<string, Departm
             {ZONES.map((z) => <option key={z}>{z}</option>)}
           </select>
         </label>
-      ))}
-    </section>
-  )
-}
-
-function Messages({ members, run }: { members: Record<string, Member> | undefined; run: Run }) {
-  const messages = useCollection<{ text: string }>(at('messages'))
-  const [drafts, setDrafts] = useState<Record<string, string>>({})
-  const players = Object.entries(members ?? {}).filter(([, m]) => m.role === 'player')
-  return (
-    <section className="panel gm-messages">
-      <h2>Messages to players</h2>
-      {players.length === 0 && <p className="muted">No players yet. Add them under Players and guests.</p>}
-      {players.map(([email, m]) => (
-        <div key={email} className="row wrap">
-          <b>{m.name}</b>
-          <input className="grow" placeholder={messages?.[email]?.text ?? 'No message'} value={drafts[email] ?? ''} onChange={(e) => setDrafts({ ...drafts, [email]: e.target.value })} />
-          <button onClick={() => run(act.sendMessage(email, drafts[email] ?? '').then(() => setDrafts({ ...drafts, [email]: '' })))}>{drafts[email] ? 'Send' : 'Clear'}</button>
-        </div>
       ))}
     </section>
   )

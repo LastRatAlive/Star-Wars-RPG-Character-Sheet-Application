@@ -17,21 +17,22 @@ const Icon = ({ name }: { name: string }) => <svg viewBox="0 0 24 24" aria-hidde
 
 // The phone's bottom tabs: the pages used most, the dice tray, and everything else under More.
 export function PhoneTabs({ tabs, rest, current, go, who, onSignOut }: {
-  tabs: { id: string; label: string }[]; rest: { id: string; label: string }[]; current: string; go: (id: string) => void; who: string; onSignOut: () => void
+  tabs: { id: string; label: string }[]; rest: { id: string; label: string; count?: number }[]; current: string; go: (id: string) => void; who: string; onSignOut: () => void
 }) {
   const tray = useTray()
   const [more, setMore] = useState(false)
+  const count = rest.reduce((n, t) => n + (t.count ?? 0), 0)
   const pick = (id: string) => { setMore(false); go(id); window.scrollTo(0, 0) }
   return (
     <>
       <nav className="phone-tabs" aria-label="Pages">
         {tabs.map((t) => <button key={t.id} aria-current={current === t.id ? 'page' : undefined} onClick={() => pick(t.id)}><Icon name={t.id} />{t.label}</button>)}
         <button aria-haspopup="dialog" onClick={() => tray.setOpen(true)}><Icon name="dice" />Dice{tray.extra > 0 && <i className="badge" aria-label={`${tray.extra} dice set`}>{tray.extra}</i>}</button>
-        <button aria-haspopup="dialog" aria-current={rest.some((t) => t.id === current) ? 'page' : undefined} onClick={() => setMore(true)}><Icon name="more" />More</button>
+        <button aria-haspopup="dialog" aria-current={rest.some((t) => t.id === current) ? 'page' : undefined} onClick={() => setMore(true)}><Icon name="more" />More{count > 0 && <i className="badge" aria-label={`${count} new messages`}>{count}</i>}</button>
       </nav>
       {more && (
         <BottomSheet title="More" onClose={() => setMore(false)} footer={<><span className="muted">{who}</span><button onClick={onSignOut}>Sign out</button></>}>
-          <div className="more-list">{rest.map((t) => <button key={t.id} aria-current={current === t.id ? 'page' : undefined} onClick={() => pick(t.id)}>{t.label}</button>)}</div>
+          <div className="more-list">{rest.map((t) => <button key={t.id} aria-current={current === t.id ? 'page' : undefined} onClick={() => pick(t.id)}>{t.label}{!!t.count && <i className="chat-count" aria-label={`${t.count} new`}>{t.count}</i>}</button>)}</div>
         </BottomSheet>
       )}
     </>

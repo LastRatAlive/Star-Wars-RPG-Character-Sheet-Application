@@ -6,6 +6,7 @@ export function memberProblem(email: string, name: string, members: Record<strin
   const e = email.trim().toLowerCase(), n = name.trim()
   if (!/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(e)) return 'Enter the full email address they sign in with.'
   if (!n) return 'Enter the name to show for them.'
+  if (n.toLowerCase() === 'gm') return 'That name is kept for the GM. Pick a different name.'
   if (members[e]) return `${e} is already on the list.`
   if (Object.values(members).some((m) => m.name.trim().toLowerCase() === n.toLowerCase())) return `Someone is already called ${n}. Pick a different name.`
   return ''

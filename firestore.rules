@@ -103,10 +103,52 @@ service cloud.firestore {
         allow write: if isGM();
       }
 
-      // Each player reads only their own message.
+      // The older one-way notes from the GM. The GM's app moves any that are left into chats.
       match /messages/{memberEmail} {
         allow read: if isGM() || (isMember() && memberEmail == email());
         allow write: if isGM();
+      }
+
+      // Private messages, one record for each pair of people, who go by their names on the member
+      // list. The GM is "GM" and can read them all. A player may start one with the GM or another
+      // player, add a message as themselves, or note that they have read it. Nobody but the GM can
+      // change or remove what was said.
+      match /chats/{id} {
+        function lineOk(line) {
+          return line.keys().hasOnly(['from', 'at', 'text']) && line.from == me().name && line.at is timestamp
+            && line.text is string && line.text.size() > 0 && line.text.size() <= 1000;
+        }
+        function isPerson(name) {
+          return name == 'GM' || name in get(/databases/$(database)/documents/campaigns/$(campaign)/settings/people).data.names;
+        }
+        function onlyMyRead() {
+          return request.resource.data.read.diff(resource.data.read).affectedKeys().hasOnly([me().name])
+            && request.resource.data.read[me().name] is int;
+        }
+        // The old messages, then the new one. A full record drops its oldest.
+        function addsOne(was, now) {
+          return (was.size() < 200 && now.size() == was.size() + 1 && now[0:was.size()] == was)
+            || (was.size() == 200 && now.size() == 200 && now[0:199] == was[1:200]);
+        }
+        allow get: if isGM() || (isPlayer() && (resource == null || me().name in resource.data.between));
+        allow list: if isGM() || (isPlayer() && me().name in resource.data.between);
+        allow write: if isGM();
+        allow create: if isPlayer() && me().name != 'GM'
+          && request.resource.data.keys().hasOnly(['between', 'list', 'count', 'read'])
+          && request.resource.data.between is list && request.resource.data.between.size() == 2
+          && request.resource.data.between[0] != request.resource.data.between[1]
+          && me().name in request.resource.data.between
+          && isPerson(request.resource.data.between[0]) && isPerson(request.resource.data.between[1])
+          && request.resource.data.list is list && request.resource.data.list.size() == 1 && lineOk(request.resource.data.list[0])
+          && request.resource.data.count == 1
+          && request.resource.data.read.keys().hasOnly([me().name]) && request.resource.data.read[me().name] == 1;
+        allow update: if isPlayer() && me().name in resource.data.between && changesOnly(['list', 'count', 'read'])
+          && request.resource.data.count == resource.data.count + 1
+          && addsOne(resource.data.list, request.resource.data.list)
+          && lineOk(request.resource.data.list[request.resource.data.list.size() - 1])
+          && onlyMyRead() && request.resource.data.read[me().name] == request.resource.data.count;
+        allow update: if isPlayer() && me().name in resource.data.between && changesOnly(['read'])
+          && onlyMyRead() && request.resource.data.read[me().name] <= resource.data.count;
       }
 
       // Players see OPEN and RESOLVED threads only. HIDDEN rows are refused.

@@ -480,7 +480,73 @@ describe('sounds', () => {
   })
 })
 
-describe('messages', () => {
+describe('private messages', () => {
+  const line = (from: string, text = 'Hi') => ({ from, at: new Date(1000), text })
+  const pair = (a: string, b: string, from = a) => ({ between: [a, b], list: [line(from)], count: 1, read: { [from]: 1 } })
+  const chat = (who: string, id: string) => doc(as(who), C, 'chats', id)
+  beforeEach(() => env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore()
+    await setDoc(doc(db, C, 'settings', 'people'), { names: ['H4-M3R', 'Lucien', 'Captain'], who: {} })
+    await setDoc(doc(db, C, 'chats', 'two'), pair('H4-M3R', 'Lucien'))
+    await setDoc(doc(db, C, 'chats', 'gm'), pair('GM', 'Lucien'))
+  }))
+  const added = (from: string, text = 'Yes') => ({ ...pair('H4-M3R', 'Lucien'), list: [line('H4-M3R'), line(from, text)], count: 2, read: { 'H4-M3R': 1, [from]: 2 } })
+
+  it('are read by the two people in them and the GM, and nobody else', async () => {
+    for (const who of [MATT, ENGINEER, GM]) await assertSucceeds(getDoc(chat(who, 'two')))
+    for (const who of [CAPTAIN, GUEST, STRANGER]) await assertFails(getDoc(chat(who, 'two')))
+    await assertFails(getDoc(chat(MATT, 'gm')))
+    const mine = (who: string, name: string) => getDocs(query(collection(as(who), C, 'chats'), where('between', 'array-contains', name)))
+    await assertSucceeds(mine(MATT, 'H4-M3R'))
+    await assertFails(mine(MATT, 'Lucien'))
+    await assertFails(getDocs(collection(as(MATT), C, 'chats')))
+    await assertFails(mine(GUEST, 'Visitor'))
+    await assertSucceeds(getDocs(collection(as(GM), C, 'chats')))
+  })
+  it('start with the GM or another player, as yourself', async () => {
+    await assertSucceeds(getDoc(chat(MATT, 'new')))
+    await assertSucceeds(setDoc(chat(MATT, 'a'), pair('H4-M3R', 'GM')))
+    await assertSucceeds(setDoc(chat(MATT, 'b'), pair('Captain', 'H4-M3R', 'H4-M3R')))
+    await assertFails(setDoc(chat(MATT, 'c'), pair('H4-M3R', 'Captain', 'Captain')))
+    await assertFails(setDoc(chat(MATT, 'd'), pair('Lucien', 'Captain')))
+    await assertFails(setDoc(chat(MATT, 'e'), pair('H4-M3R', 'Nobody')))
+    await assertFails(setDoc(chat(MATT, 'f'), pair('H4-M3R', 'H4-M3R')))
+    await assertFails(setDoc(chat(MATT, 'g'), { ...pair('H4-M3R', 'GM'), extra: true }))
+    await assertFails(setDoc(chat(GUEST, 'h'), pair('Visitor', 'GM')))
+  })
+  it('take one more message, only from the person sending it', async () => {
+    await assertFails(setDoc(chat(ENGINEER, 'two'), added('H4-M3R')))
+    await assertFails(setDoc(chat(CAPTAIN, 'two'), added('Captain')))
+    await assertFails(setDoc(chat(ENGINEER, 'two'), added('Lucien', '')))
+    await assertFails(setDoc(chat(ENGINEER, 'two'), added('Lucien', 'x'.repeat(1001))))
+    await assertFails(setDoc(chat(ENGINEER, 'two'), { ...added('Lucien'), count: 5 }))
+    await assertSucceeds(setDoc(chat(ENGINEER, 'two'), added('Lucien')))
+    await assertSucceeds(setDoc(chat(GM, 'gm'), { ...pair('GM', 'Lucien'), list: [line('GM'), line('GM', 'More')], count: 2 }))
+  })
+  it('cannot be changed or removed by players', async () => {
+    await assertFails(setDoc(chat(ENGINEER, 'two'), { ...added('Lucien'), list: [line('H4-M3R', 'Changed'), line('Lucien', 'Yes')] }))
+    await assertFails(updateDoc(chat(MATT, 'two'), { list: [] }))
+    await assertFails(updateDoc(chat(MATT, 'two'), { between: ['H4-M3R', 'Captain'] }))
+    await assertFails(deleteDoc(chat(MATT, 'two')))
+    await assertSucceeds(deleteDoc(chat(GM, 'two')))
+  })
+  it('note only your own reading', async () => {
+    await assertSucceeds(updateDoc(chat(ENGINEER, 'two'), new FieldPath('read', 'Lucien'), 1))
+    await assertFails(updateDoc(chat(ENGINEER, 'two'), new FieldPath('read', 'H4-M3R'), 0))
+    await assertFails(updateDoc(chat(ENGINEER, 'two'), new FieldPath('read', 'Lucien'), 9))
+    await assertFails(updateDoc(chat(CAPTAIN, 'two'), new FieldPath('read', 'Captain'), 1))
+  })
+  it('drop only the oldest once the record is full', async () => {
+    const list = Array.from({ length: 200 }, (_, i) => line('H4-M3R', `m${i}`))
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), C, 'chats', 'full'), { between: ['H4-M3R', 'Lucien'], list, count: 200, read: {} }))
+    const next = (l: unknown[]) => ({ between: ['H4-M3R', 'Lucien'], list: l, count: 201, read: { Lucien: 201 } })
+    await assertFails(setDoc(chat(ENGINEER, 'full'), next([...list.slice(2), line('Lucien')])))
+    await assertFails(setDoc(chat(ENGINEER, 'full'), next([...list, line('Lucien')])))
+    await assertSucceeds(setDoc(chat(ENGINEER, 'full'), next([...list.slice(1), line('Lucien')])))
+  })
+})
+
+describe('older messages', () => {
   it('shows each player only their own message', async () => {
     await assertSucceeds(getDoc(doc(as(MATT), C, 'messages', MATT)))
     await assertFails(getDoc(doc(as(MATT), C, 'messages', ENGINEER)))

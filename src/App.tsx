@@ -17,6 +17,9 @@ import { OpposedEngine } from './useOpponents'
 import { useSendTable } from './table'
 import { Logistics } from './Logistics'
 import { Npcs, Squad } from './Npcs'
+import { ChatStrips, MessagesPage, PeopleEngine } from './Messages'
+import { useChats } from './useChats'
+import { chatId, GM, type People, waiting } from './rules/chat'
 import { NotesPage } from './Notes'
 import { ObligationPage } from './Obligation'
 import type { PublicObligation } from './actions'
@@ -79,7 +82,10 @@ function Console({ user }: { user: User }) {
   const obligationOn = campaign?.modules?.obligation !== false
   const obligation = useDoc<PublicObligation>(at('settings/obligation'), ok)
   const syncing = useSyncing(campaignPath, ok)
-  const message = useDoc<{ text: string }>(at(`messages/${email || '_'}`), ok && member?.role === 'player')
+  // The GM goes by one name in messages; everyone else by the name they're listed under.
+  const chatName = isGM ? GM : member?.name ?? ''
+  const chats = useChats(isGM, chatName, ok && !guest), people = useDoc<People>(at('settings/people'), ok && !guest)
+  const [chatOpen, setChatOpen] = useState<string | null>(null)
   const drill = useDoc<{ active: boolean }>(at('gm/drill'), ok && member?.role === 'gm')
   const fight = useDoc<Encounter>(at('combat/state'), ok), enc = fight ?? null
   const loadedRound = useDoc<ShipRound>(at('combat/ship'), shipOn), savedRound = loadedRound ?? null
@@ -112,7 +118,8 @@ function Console({ user }: { user: User }) {
   }
 
   const lent = isGM ? [] : Object.values(npcs ?? {})
-  const views: View[] = [...(shipOn ? (guest ? ['bridge', 'roster', 'logistics'] : ['bridge', 'station', 'roster', 'logistics']) as View[] : []), 'characters', ...(isGM || enc || round ? ['combat'] as View[] : []), ...(isGM ? ['obligation', 'npcs', ...(shipOn ? ['ships'] : [])] as View[] : lent.length ? ['squad'] as View[] : []), 'notes', 'threads', ...(isGM ? ['gm'] as View[] : [])]
+  const views: View[] = [...(shipOn ? (guest ? ['bridge', 'roster', 'logistics'] : ['bridge', 'station', 'roster', 'logistics']) as View[] : []), 'characters', ...(isGM || enc || round ? ['combat'] as View[] : []), ...(isGM ? ['obligation', 'npcs', ...(shipOn ? ['ships'] : [])] as View[] : lent.length ? ['squad'] as View[] : []), 'notes', ...(guest ? [] : ['messages'] as View[]), 'threads', ...(isGM ? ['gm'] as View[] : [])]
+  const news = waiting(chats ?? {}, chatName)
   const phone = usePhone()
   // The pages each person uses most get a tab on phones; the rest go under More.
   const main = (isGM ? GM_TABS : guest ? GUEST_TABS : enc || round ? FIGHT_TABS : PLAYER_TABS).filter((v) => views.includes(v)).slice(0, 4)
@@ -141,7 +148,7 @@ function Console({ user }: { user: User }) {
       </header>
       <nav className="tabs">
         {!phone && views.map((v) => (
-          <button key={v} className={current === v ? 'active' : ''} onClick={() => setView(v)}>{VIEW_LABEL[v]}</button>
+          <button key={v} className={current === v ? 'active' : ''} onClick={() => setView(v)}>{VIEW_LABEL[v]}{v === 'messages' && news > 0 && <i className="chat-count" aria-label={`${news} new`}>{news}</i>}</button>
         ))}
         {current === 'station' && isGM && (
           <select value={gmStation} onChange={(e) => setGmStation(e.target.value as StationId)}>
@@ -150,7 +157,8 @@ function Console({ user }: { user: User }) {
         )}
       </nav>
       {guest && <div className="gm-message" role="note"><span>You're visiting as a guest. Look at anything you like: you can't change the campaign, and dice you roll are seen only by you.</span></div>}
-      {message?.text && <div className="gm-message"><b>Message from the GM:</b> {message.text}</div>}
+      {current !== 'messages' && <ChatStrips chats={chats ?? {}} me={chatName} people={people} onOpen={(id) => { setChatOpen(id); setView('messages') }} />}
+      {isGM && <PeopleEngine members={members} bios={bios} />}
       {isGM && <ConnectObsidian />}
       <DestinyCall />
       {enc && <CombatStrip enc={enc} isGM={isGM} player={member.name} email={email} bios={bios ?? {}} lent={isGM ? {} : npcs ?? {}} onOpen={current === 'combat' && !shipFight ? null : () => openFight('people')} />}
@@ -168,6 +176,7 @@ function Console({ user }: { user: User }) {
         : current === 'combat' && shipFight ? (!round ? <div className="sheet"><section className="panel"><h2>Ship combat</h2><p className="muted">Officers take turns giving two orders each, and the teams carry them out. This starts the ship's round counter and clears the power tokens spent.</p><button className="primary" onClick={() => { startShip(member.name).catch((e) => alert(e.message)) }}>Start ship combat</button></section></div>
           : ship && departments && crew ? <ShipPage round={round} ship={ship} craft={craft ?? {}} departments={departments} crew={crew} bios={bios ?? {}} members={members ?? {}} me={me} /> : <p className="loading">Loading ship status…</p>)
         : current === 'combat' ? <CombatPage enc={enc} isGM={isGM} who={member.name} email={email} npcs={npcs ?? {}} bios={bios ?? {}} members={members ?? {}} focus={focus} onShow={show} onFull={full} />
+        : current === 'messages' ? <MessagesPage chats={chats ?? {}} me={chatName} people={people} open={chatOpen ?? (isGM || phone ? null : chatId(chatName, GM))} setOpen={setChatOpen} />
         : current === 'notes' ? <NotesPage email={email} isGM={isGM} who={member.name} members={members} />
         : current === 'obligation' && isGM ? (bios ? <ObligationPage bios={bios} on={obligationOn} morality={!!campaign?.modules?.morality} email={email} who={member.name} /> : <p className="loading">Loading characters…</p>)
         : current === 'npcs' && isGM ? (npcs ? <Npcs key={`${npcOpen} ${visit}`} first={npcOpen} npcs={npcs} members={members ?? {}} start={npcStart} onStarted={npcStarted} /> : <p className="loading">Loading NPCs…</p>)
@@ -188,7 +197,7 @@ function Console({ user }: { user: User }) {
     </div>
     </EncounterProvider>
     {phone && <PhoneTabs current={current} go={(id) => setView(id as View)} who={member.name} onSignOut={() => signOut(auth)}
-      tabs={main.map((v) => ({ id: v, label: SHORT_LABEL[v] ?? VIEW_LABEL[v] }))} rest={views.filter((v) => !main.includes(v)).map((v) => ({ id: v, label: VIEW_LABEL[v] }))} />}
+      tabs={main.map((v) => ({ id: v, label: SHORT_LABEL[v] ?? VIEW_LABEL[v] }))} rest={views.filter((v) => !main.includes(v)).map((v) => ({ id: v, label: VIEW_LABEL[v], count: v === 'messages' ? news : 0 }))} />}
     </RollTable>
     </GuestContext.Provider>
   )
@@ -214,8 +223,8 @@ function TestLogins() {
   )
 }
 
-type View = 'bridge' | 'station' | 'roster' | 'logistics' | 'characters' | 'combat' | 'obligation' | 'npcs' | 'ships' | 'squad' | 'notes' | 'threads' | 'gm'
-const VIEW_LABEL: Record<View, string> = { bridge: 'Bridge', station: 'My station', roster: 'Crew roster', logistics: 'Logistics & brig', characters: 'Characters', combat: 'Combat', obligation: 'Obligation', npcs: 'NPCs', ships: 'Ships', squad: 'My squad', notes: 'Notes', threads: 'Downtime threads', gm: 'GM control' }
+type View = 'bridge' | 'station' | 'roster' | 'logistics' | 'characters' | 'combat' | 'obligation' | 'npcs' | 'ships' | 'squad' | 'notes' | 'messages' | 'threads' | 'gm'
+const VIEW_LABEL: Record<View, string> = { bridge: 'Bridge', station: 'My station', roster: 'Crew roster', logistics: 'Logistics & brig', characters: 'Characters', combat: 'Combat', obligation: 'Obligation', npcs: 'NPCs', ships: 'Ships', squad: 'My squad', notes: 'Notes', messages: 'Messages', threads: 'Downtime threads', gm: 'GM control' }
 const SHORT_LABEL: Partial<Record<View, string>> = { characters: 'Character', station: 'Station', squad: 'Squad', gm: 'GM' }
 const PLAYER_TABS: View[] = ['characters', 'station', 'bridge', 'squad']
 // During a fight, Combat takes a tab and the rest move along to More.
