@@ -372,13 +372,23 @@ export const assignPlayer = (who: string, id: string, email: string) =>
 // just the name, role and blurb, so nothing else can reach a player.
 type NpcT = import('./rules/npc').Npc
 const npcNote = (id: string) => doc(db, at(`gm/npcNotes/list/${id}`))
+const npcCard = (n: NpcT) => ({ name: n.name, role: n.role, blurb: n.blurb, ...(n.art ? { art: n.art } : {}), ...(n.crewId ? { crewId: n.crewId } : {}) })
+// Shows an NPC's card to players, or takes it away. `blurb` is left out to keep the one it has.
+export const setNpcShared = (id: string, shared: boolean, blurb?: string) => runTransaction(db, async (tx) => {
+  const ref = doc(db, at(`npcs/${id}`)), card = doc(db, at(`npcBios/${id}`)), n = (await tx.get(ref)).data() as NpcT | undefined
+  if (!n) throw new Error('That NPC has been deleted')
+  const next = { ...n, shared, blurb: blurb ?? n.blurb }
+  tx.update(ref, { shared, blurb: next.blurb })
+  if (shared) tx.set(card, npcCard(next))
+  else tx.delete(card)
+})
 export async function saveNpc(id: string, n: NpcT, notes: string) {
   const batch = writeBatch(db)
   batch.set(doc(db, at(`npcs/${id}`)), n)
   if (notes.trim()) batch.set(npcNote(id), { text: notes })
   else batch.delete(npcNote(id))
   const card = doc(db, at(`npcBios/${id}`))
-  if (n.shared) batch.set(card, { name: n.name, role: n.role, blurb: n.blurb, ...(n.art ? { art: n.art } : {}), ...(n.crewId ? { crewId: n.crewId } : {}) })
+  if (n.shared) batch.set(card, npcCard(n))
   else batch.delete(card)
   await batch.commit()
 }

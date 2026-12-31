@@ -12,7 +12,7 @@ import { CHARACTERISTICS, type CharKey, type SkillInfo, type Weapon } from './ru
 import { npcIsDroid, ranksIn, TALENTS } from './rules/medicine'
 import { NpcForce } from './ForceUse'
 import { Treat } from './Treat'
-import { handout, isHidden, maxWounds, newNpc, npcDice, npcRank, standing, type Npc, type NpcKind, type NpcTemplate } from './rules/npc'
+import { handout, isHidden, maxWounds, seenAs, type Seen, newNpc, npcDice, npcRank, standing, type Npc, type NpcKind, type NpcTemplate } from './rules/npc'
 import { Injuries } from './Crits'
 import { charsNow } from './rules/crits'
 import { loadBestiary, useSkills } from './useCharacters'
@@ -30,6 +30,7 @@ import { npcDraft, type NpcBuild } from './rules/fullNpc'
 import { emptyDraft } from './rules/creation'
 
 const KINDS: Record<NpcKind, string> = { minion: 'Minions', rival: 'Rival', nemesis: 'Nemesis' }
+const SEEN: Record<Seen, string> = { all: 'All', seen: 'Players can see', hidden: 'Hidden' }
 const newId = () => Math.random().toString(36).slice(2, 12)
 type Editing = { id: string; npc: Npc; notes: string; isNew: boolean; build?: NpcBuild }
 
@@ -46,6 +47,8 @@ export function Npcs({ first, npcs, members, start, onStarted }: { first?: strin
   const [editing, setEditing] = useState<Editing | null>(null)
   const [picking, setPicking] = useState<Partial<Npc> | null>(null)
   const [filter, setFilter] = useState('')
+  const [seen, setSeen] = useState<Seen>('all')
+  const [showing, setShowing] = useState<string | null>(null) // about to be shown to players, from the list
   const [error, setError] = useState('')
   const run = (p: Promise<unknown>) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }
   // A phone shows the list or the person, not both. Going back returns to the same place in the list.
@@ -61,7 +64,7 @@ export function Npcs({ first, npcs, members, start, onStarted }: { first?: strin
   useEffect(() => {
     if (!start) return
     const found = Object.entries(npcs).find(([, n]) => n.crewId === start.serviceId)
-    setEditing(null); setFilter('')
+    setEditing(null); setFilter(''); setSeen('all')
     if (found) { setOpen(found[0]); setPicking(null) }
     else setPicking({ name: start.name, role: start.role, crewId: start.serviceId, group: 'Crew', count: 1 })
     onStarted()
@@ -69,10 +72,10 @@ export function Npcs({ first, npcs, members, start, onStarted }: { first?: strin
 
   const groups = useMemo(() => {
     const f = filter.toLowerCase(), out: Record<string, [string, Npc][]> = {}
-    for (const e of Object.entries(npcs)) if (`${e[1].name} ${e[1].role} ${e[1].group}`.toLowerCase().includes(f)) (out[e[1].group || 'Other'] ??= []).push(e)
+    for (const e of Object.entries(npcs)) if (seenAs(e[1], seen) && `${e[1].name} ${e[1].role} ${e[1].group}`.toLowerCase().includes(f)) (out[e[1].group || 'Other'] ??= []).push(e)
     for (const l of Object.values(out)) l.sort(([, a], [, b]) => a.name.localeCompare(b.name))
     return Object.entries(out).sort(([a], [b]) => a.localeCompare(b))
-  }, [npcs, filter])
+  }, [npcs, filter, seen])
 
   if (skillError) return <p className="loading">Couldn't load the skill list: {skillError}</p>
   if (!skills || !notes) return <p className="loading">Loading NPCs…</p>
@@ -83,7 +86,7 @@ export function Npcs({ first, npcs, members, start, onStarted }: { first?: strin
     const b = builds?.[building]
     if (!b) return <p className="loading">Opening the character builder…</p>
     return <Builder key={building} id={building} record={{ owner: 'npc', player: '', submitted: false, draft: b.draft }} npc={{ hasStatblock: !!npcs[building] }} obligation={false} morality={false} isGM email="npc" who="" members={undefined} bios={{}}
-      onClose={() => setBuilding(null)} onAdded={(id) => { setBuilding(null); setFilter(''); setOpen(id) }} />
+      onClose={() => setBuilding(null)} onAdded={(id) => { setBuilding(null); setFilter(''); setSeen('all'); setOpen(id) }} />
   }
 
   return (
@@ -95,16 +98,23 @@ export function Npcs({ first, npcs, members, start, onStarted }: { first?: strin
           <button onClick={startBuild}>Build a full NPC</button>
           {unfinished.map(([id, b]) => <button key={id} className="npc-row" onClick={() => setBuilding(id)}><span>{b.draft.name || 'Unnamed NPC'}</span><small className="warn-text inline">Still being built</small></button>)}
           <input className="wide-input" placeholder="Search name, role or group" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <div className="chips seen-chips" role="group" aria-label="Which NPCs to list">{(Object.keys(SEEN) as Seen[]).map((k) => (
+            <button key={k} aria-pressed={seen === k} onClick={() => setSeen(k)}>{SEEN[k]}<small>{Object.values(npcs).filter((n) => seenAs(n, k)).length}</small></button>
+          ))}</div>
           {lent > 0 && <p className="row wrap"><span className="warn-text">{lent} with players</span><button title="Deletes handed-out copies. NPCs you lent directly come back with their wounds." onClick={() => run(act.takeBackNpcs(npcs))}>Take all back</button></p>}
           {groups.length === 0 && <p className="muted">No NPCs found.</p>}
           {groups.map(([g, list]) => (
             <div key={g}>
               <h3>{g}</h3>
               {list.map(([id, n]) => (
-                <button key={id} className={`npc-row ${open === id && !editing && !picking ? 'active' : ''}`} onClick={() => { setOpen(id); setEditing(null); setPicking(null) }}>
+                <div key={id} className="npc-line"><button className={`npc-row ${open === id && !editing && !picking ? 'active' : ''}`} onClick={() => { setOpen(id); setEditing(null); setPicking(null) }}>
                   <span className="with-face">{n.art && <Portrait size="tiny" name={n.name} art={n.art} />}<span>{n.name} <small className="muted inline">{n.role}</small></span></span>
-                  <small className={standing(n) ? 'muted inline' : 'bad-text'}>{!standing(n) ? 'Down' : n.kind === 'minion' ? `${standing(n)}/${n.count}` : KINDS[n.kind]}{n.player ? ` · ${members[n.player]?.name ?? n.player}` : ''}{n.shared ? ' · shared' : ''}</small>
+                  <small className={standing(n) ? 'muted inline' : 'bad-text'}>{!standing(n) ? 'Down' : n.kind === 'minion' ? `${standing(n)}/${n.count}` : KINDS[n.kind]}{n.player ? ` · ${members[n.player]?.name ?? n.player}` : ''}</small>
                 </button>
+                  {!n.temp && <button className="seen-switch" role="switch" aria-checked={n.shared} aria-label={`Players can see ${n.name}`} title={n.shared ? 'Hide from players' : 'Show to players'}
+                    onClick={() => (n.shared ? run(act.setNpcShared(id, false)) : setShowing(showing === id ? null : id))}>{n.shared ? 'Visible' : n.player ? 'Lent only' : 'Hidden'}</button>}
+                  {showing === id && !n.shared && <PlayerCard id={id} n={n} run={run} onDone={() => setShowing(null)} />}
+                </div>
               ))}
             </div>
           ))}
@@ -116,7 +126,7 @@ export function Npcs({ first, npcs, members, start, onStarted }: { first?: strin
                 onSave={(n, text) => {
                   // Keep any damage dealt while the form was open.
                   const live = npcs[editing.id]
-                  run(act.saveNpc(editing.id, live ? { ...n, taken: live.taken, strainTaken: live.strainTaken, crits: live.crits ?? [], player: live.player } : n, text).then(() => (editing.build ? act.copyNpcBuild(editing.id, editing.build) : undefined)).then(() => { setOpen(editing.id); setEditing(null) }))
+                  run(act.saveNpc(editing.id, live ? { ...n, taken: live.taken, strainTaken: live.strainTaken, crits: live.crits ?? [], player: live.player, shared: live.shared, blurb: live.blurb } : n, text).then(() => (editing.build ? act.copyNpcBuild(editing.id, editing.build) : undefined)).then(() => { setOpen(editing.id); setEditing(null) }))
                 }} />
             : shown && open ? <>
                 <Statblock key={open} id={open} n={shown} skills={skills} run={run}
@@ -171,6 +181,26 @@ export function Squad({ npcs }: { npcs: Record<string, Npc> }) {
     <div className="sheet npcs squad">
       {error && <div className="panel error-bar">{error}</div>}
       {Object.entries(npcs).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, n]) => <Statblock key={id} id={id} n={n} skills={skills} run={run} />)}
+    </div>
+  )
+}
+
+// The card players see, exactly as they'd see it, and the switch that shows or hides it.
+function PlayerCard({ id, n, run, onDone }: { id: string; n: Npc; run: (p: Promise<unknown>) => void; onDone?: () => void }) {
+  const [text, setText] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const blurb = text ?? n.blurb
+  const save = (shared: boolean) => { setBusy(true); run(act.setNpcShared(id, shared, blurb.trim()).then(() => { setText(null); onDone?.() }).finally(() => setBusy(false))) }
+  return (
+    <div className={`player-card ${n.shared ? 'on' : ''}`}>
+      <small className="muted">{n.shared ? 'Players can see this card:' : 'Hidden. Players would see this card:'}</small>
+      <div className="with-face">{n.art && <Portrait size="tiny" name={n.name} art={n.art} />}<span><b>{n.name}</b> <span className="muted">{n.role}</span></span></div>
+      <textarea rows={2} aria-label="What players know about them" placeholder="What players know about them (optional)" value={blurb} onChange={(e) => setText(e.target.value)} />
+      <div className="row wrap">
+        {n.shared ? <>{blurb !== n.blurb && <button className="primary" disabled={busy} onClick={() => save(true)}>Save</button>}<button disabled={busy} onClick={() => save(false)}>Hide from players</button></>
+          : <button className="primary" disabled={busy} onClick={() => save(true)}>{busy ? 'Saving…' : 'Show to players'}</button>}
+        {onDone && <button onClick={onDone}>Cancel</button>}
+      </div>
     </div>
   )
 }
@@ -236,7 +266,8 @@ export function Statblock({ id, n, skills, run, gm, brief }: {
         {gm && <span className="row tight">{gm.onBuild && <button className="primary" onClick={gm.onBuild}>Open character build</button>}<button onClick={gm.onEdit}>Edit</button><button onClick={gm.onCopy}>Copy</button>
           {sure ? <><button className="bad-text" onClick={gm.onDelete}>Delete for good</button><button onClick={() => setSure(false)}>Keep</button></> : <button onClick={() => setSure(true)}>Delete</button>}</span>}
         {brief && <button onClick={brief.onFull}>Full statblock</button>}</h2></div>
-      <p className="muted">{[KINDS[n.kind], n.role, n.group].filter(Boolean).join(' · ')}{!isGM ? '' : seen ? ` · players see ${seen.name === n.name ? 'them' : `"${seen.name}"`} in this fight` : brief ? '' : n.shared ? ' · players can see a card with the name, role and blurb' : ' · players have no card for them'}{secret && ' · rolls are secret until you press Show everyone'}</p>
+      <p className="muted">{[KINDS[n.kind], n.role, n.group].filter(Boolean).join(' · ')}{!isGM ? '' : seen ? ` · players see ${seen.name === n.name ? 'them' : `"${seen.name}"`} in this fight` : ''}{secret && ' · rolls are secret until you press Show everyone'}</p>
+      {gm && !n.temp && <PlayerCard id={id} n={n} run={run} />}
       {gm && <Lend id={id} n={n} players={gm.players} run={run} />}
       {!brief && <div className="chars">{(Object.keys(CHARACTERISTICS) as CharKey[]).map((k) => <div key={k} className="char"><b className={now[k] < n.chars[k] ? 'bad-text' : ''}>{now[k]}</b><span>{CHARACTERISTICS[k]}</span></div>)}</div>}
       <div className="trackers">
@@ -318,8 +349,8 @@ function Editor({ value, skills, groups, onSave, onCancel }: { value: Editing; s
       <div className="form">
         <label className="full">Gear <input value={n.gear} onChange={(e) => set({ gear: e.target.value })} /></label>
         <label className="full">GM notes (never shown to players) <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
-        <label className="full"><span><input type="checkbox" checked={n.shared} onChange={(e) => set({ shared: e.target.checked })} /> Show players a card with the name, role and this blurb</span></label>
-        {n.shared && <label className="full">Blurb players see <textarea rows={2} value={n.blurb} onChange={(e) => set({ blurb: e.target.value })} /></label>}
+        {value.isNew && <label className="full"><span><input type="checkbox" checked={n.shared} onChange={(e) => set({ shared: e.target.checked })} /> Show players a card with the name, role and this blurb</span></label>}
+        {value.isNew && n.shared && <label className="full">Blurb players see <textarea rows={2} value={n.blurb} onChange={(e) => set({ blurb: e.target.value })} /></label>}
       </div>
       <div className="row"><button className="primary" disabled={!n.name.trim() || !!weapon} title={weapon ? 'Save or cancel the weapon first' : ''} onClick={() => onSave({ ...n, name: n.name.trim(), talents: n.talents.filter((t) => t.name.trim()) }, notes)}>Save</button><button onClick={onCancel}>Cancel</button></div>
     </section>

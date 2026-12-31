@@ -47,6 +47,9 @@ export interface Npc extends NpcTemplate {
 
 // Players don't know this NPC exists: not shared, and nobody has been lent it. Its rolls start out secret.
 export const isHidden = (n: Npc) => !n.shared && !n.player
+// The GM's list, narrowed to the NPCs players can see or to those they can't.
+export type Seen = 'all' | 'seen' | 'hidden'
+export const seenAs = (n: Npc, want: Seen) => want === 'all' || isHidden(n) === (want === 'hidden')
 
 // A fresh copy for a player to run in one scene.
 export const handout = (n: Npc, email: string, playerName: string): Npc =>

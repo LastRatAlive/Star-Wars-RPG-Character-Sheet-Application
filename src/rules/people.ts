@@ -14,4 +14,8 @@ export const aboutCrew = (c: Pick<CrewMember, 'name' | 'serviceId'>, bios: Recor
   const id = characterOf(c, bios)
   return id ? aboutCharacter(id) : `crew:${c.serviceId}`
 }
+// The table's one shared note about someone, kept with the other shared notes under an ID made from
+// who it's about, so two people starting it at once can't make two.
+export const ABOUT = 'about:'
+export const sharedAbout = (about: string) => ABOUT + about.replaceAll('/', '_')
 export const aboutNpc = (id: string, card: Pick<NpcCard, 'crewId'>) => (card.crewId ? `crew:${card.crewId}` : `npc:${id}`)

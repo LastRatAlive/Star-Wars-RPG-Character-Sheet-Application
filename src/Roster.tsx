@@ -3,9 +3,9 @@ import { useMemo, useState, type ReactNode } from 'react'
 import * as act from './actions'
 import { BottomSheet } from './BottomSheet'
 import type { Bio, CrewMember, Department, DutyStatus, NpcCard } from './model'
-import { AboutNote } from './Notes'
+import { AboutNote, TableNote } from './Notes'
 import { aboutCrew, characterOf } from './rules/people'
-import { useNotes } from './useCharacters'
+import { useNotes, useTableNotes } from './useCharacters'
 import type { Npc } from './rules/npc'
 import { Fold } from './Fold'
 
@@ -22,6 +22,7 @@ export function Roster({ crew, departments, isGM, who, email, npcs, bios, cards,
   const [error, setError] = useState('')
   const [shown, setShown] = useState<CrewMember | null>(null)
   const notes = useNotes(false, email)
+  const table = useTableNotes()
   const groups = useMemo(() => {
     const f = filter.toLowerCase()
     const out: Record<string, CrewMember[]> = {}
@@ -69,7 +70,7 @@ export function Roster({ crew, departments, isGM, who, email, npcs, bios, cards,
           </Fold>
         ))}
       </section>
-      {shown && <PersonCard c={shown} team={shown.team ? departments[shown.team]?.name ?? '' : ''} charId={characterOf(shown, bios)} bios={bios} mine={mine} note={<AboutNote key={shown.serviceId} about={aboutCrew(shown, bios)} name={shown.name} notes={notes} email={email} isGM={isGM} />}
+      {shown && <PersonCard c={shown} team={shown.team ? departments[shown.team]?.name ?? '' : ''} charId={characterOf(shown, bios)} bios={bios} mine={mine} note={<div key={shown.serviceId}>{!characterOf(shown, bios) && <TableNote about={aboutCrew(shown, bios)} name={shown.name} notes={table} who={who} />}<AboutNote about={aboutCrew(shown, bios)} name={shown.name} notes={notes} email={email} isGM={isGM} /></div>}
         card={Object.values(cards).find((x) => x.crewId === shown.serviceId)} onClose={() => setShown(null)} onSheet={onSheet} onStatblock={isGM ? () => onStatblock(shown) : undefined} />}
     </div>
   )

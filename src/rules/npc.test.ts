@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SkillInfo } from './character'
-import { handout, hurt, isHidden, maxWounds, newNpc, npcDice, npcRank, standing, type Npc } from './npc'
+import { handout, hurt, isHidden, maxWounds, newNpc, npcDice, npcRank, standing, type Npc, seenAs } from './npc'
 
 const skills: Record<string, SkillInfo> = { RH: { name: 'Ranged (Heavy)', char: 'AG', group: 'Combat' }, COOL: { name: 'Cool', char: 'PR', group: 'General' } }
 const squad: Npc = newNpc(undefined, { kind: 'minion', count: 4, wounds: 5, skills: { RH: 0 }, chars: { BR: 3, AG: 3, INT: 2, CUN: 2, WIL: 3, PR: 1 } })
@@ -60,5 +60,9 @@ describe('hidden NPCs', () => {
     expect(isHidden(newNpc(undefined, { name: 'Spy' }))).toBe(true)
     expect(isHidden(newNpc(undefined, { name: 'Spy', shared: true }))).toBe(false)
     expect(isHidden(newNpc(undefined, { name: 'Trooper', player: 'gunner@test.example' }))).toBe(false)
+  })
+  it('sorts everyone into those players can see and those they cannot', () => {
+    const list = [newNpc(undefined, { name: 'Spy' }), newNpc(undefined, { name: 'Guide', shared: true }), newNpc(undefined, { name: 'Trooper', player: 'gunner@test.example' })]
+    expect((['all', 'seen', 'hidden'] as const).map((want) => list.filter((n) => seenAs(n, want)).map((n) => n.name))).toEqual([['Spy', 'Guide', 'Trooper'], ['Guide', 'Trooper'], ['Spy']])
   })
 })

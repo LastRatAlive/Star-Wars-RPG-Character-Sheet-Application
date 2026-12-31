@@ -1,5 +1,5 @@
 import type { Poison } from './rules/poison'
-import { collection, doc, getDoc, getDocs, onSnapshot, query, where } from 'firebase/firestore'
+import { collection, doc, documentId, getDoc, getDocs, onSnapshot, query, where } from 'firebase/firestore'
 import { useEffect, useMemo, useState } from 'react'
 import { at } from './campaign'
 import { db } from './firebase'
@@ -13,7 +13,8 @@ import type { SymbolData } from './Symbols'
 import type { CareerInfo, GameData, Sheet, SkillInfo, SpecInfo } from './rules/character'
 import type { CreationInfo, Draft, SpeciesInfo } from './rules/creation'
 import type { DriveKind } from './rules/drives'
-import type { Note } from './rules/notes'
+import type { Note, SharedNote } from './rules/notes'
+import { ABOUT } from './rules/people'
 import type { PowerInfo } from './rules/forcePower'
 import type { SignatureInfo } from './rules/signature'
 import type { Npc, NpcTemplate } from './rules/npc'
@@ -121,6 +122,14 @@ export function useNotes(all: boolean, email: string) {
       setData(Object.fromEntries(s.docs.map((d) => [d.id, d.data() as Note])))
     }, () => setData({}))
   }, [all, email])
+  return data
+}
+
+// The table's shared notes about people, without reading the rest of the shared notes.
+export function useTableNotes() {
+  const [data, setData] = useState<Record<string, SharedNote> | undefined>(undefined)
+  useEffect(() => onSnapshot(query(collection(db, at('sharedNotes')), where(documentId(), '>=', ABOUT), where(documentId(), '<', `${ABOUT}\uf8ff`)),
+    (s) => setData(Object.fromEntries(s.docs.map((d) => [d.id, d.data() as SharedNote]))), () => setData({})), [])
   return data
 }
 

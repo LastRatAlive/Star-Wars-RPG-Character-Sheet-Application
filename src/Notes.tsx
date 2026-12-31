@@ -5,6 +5,7 @@ import { at } from './campaign'
 import { useCollection } from './data'
 import type { Member } from './model'
 import { MAX_TEXT, MAX_TITLE, newestFirst, noteName, outdated, type Note, type SharedNote } from './rules/notes'
+import { ABOUT, sharedAbout } from './rules/people'
 import { useNotes } from './useCharacters'
 
 type Run = (p: Promise<unknown>) => void
@@ -39,7 +40,7 @@ export function NotesPage({ email, isGM, who, members }: { email: string; isGM: 
         <h2>Shared notes {!guest && <button onClick={() => setOpen({ space: 'shared', id: newId() })}>New shared note</button>}</h2>
         <small className="muted">{guest ? 'Every player can read and edit these. You can read them.' : 'Everyone can read and edit these.'}</small>
         {Object.keys(shared).length === 0 && <p className="muted">Nothing yet.</p>}
-        {newestFirst(shared).map(([id, n]) => row('shared', id, n, n.author))}
+        {newestFirst(shared).map(([id, n]) => row('shared', id, n, id.startsWith(ABOUT) ? 'person' : n.author))}
         {isGM && <h2>Players' notes</h2>}
         {isGM && owners.length === 0 && <p className="muted">Nothing yet.</p>}
         {isGM && owners.map(([o, name]) => <div key={o}><h3>{name}</h3>{others.filter(([, n]) => n.owner === o).map(([id, n]) => row('theirs', id, n))}</div>)}
@@ -129,6 +130,35 @@ export function AboutNote({ about, name, notes, email, isGM }: { about: string; 
   )
 }
 
+// What the table knows about someone: one note that everyone reads and edits, shown next to them.
+// `notes` is undefined while loading.
+export function TableNote({ about, name, notes, who }: { about: string; name: string; notes: Record<string, SharedNote> | undefined; who: string }) {
+  const guest = useGuest(), id = sharedAbout(about), note = notes?.[id]
+  const [edit, setEdit] = useState<{ text: string; base: number } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  if (!notes) return null
+  const rev = note?.rev ?? 0, clash = !!edit && !busy && edit.base !== rev
+  if (!edit) {
+    const start = () => setEdit({ text: note?.text ?? '', base: rev })
+    if (!note?.text.trim()) return guest ? null : <button onClick={start}>Add a shared note</button>
+    return <div className="table-note"><small className="muted">Shared note · last changed by {note.editor}</small><p>{note.text}</p>{!guest && <button onClick={start}>Edit shared note</button>}</div>
+  }
+  const save = () => {
+    setBusy(true); setError('')
+    act.saveShared(id, { title: note?.title || name.slice(0, MAX_TITLE), text: edit.text.trim() }, edit.base, who).then(() => setEdit(null)).catch((e) => setError(e.message ?? String(e))).finally(() => setBusy(false))
+  }
+  return (
+    <div className="table-note">
+      <label className="column about-note">Shared note <small className="muted">Everyone can read and edit this</small>
+        <textarea autoFocus rows={4} maxLength={MAX_TEXT} value={edit.text} placeholder={`What does the group know about ${name}?`} onChange={(e) => setEdit({ ...edit, text: e.target.value })} /></label>
+      {clash && <p className="warn-text" role="alert">{note ? `${note.editor} saved a newer version while you were writing.` : 'Someone deleted this note while you were writing.'} Your text is still here. <button onClick={() => setEdit({ text: note ? `${note.text}\n\n${edit.text}` : edit.text, base: rev })}>{note ? 'Put theirs above mine' : 'Keep mine'}</button></p>}
+      {error && <p className="bad-text">{error}</p>}
+      <div className="row wrap"><button className="primary" disabled={busy || clash || edit.text === (note?.text ?? '')} onClick={save}>Save</button><button disabled={busy} onClick={() => setEdit(null)}>Cancel</button></div>
+    </div>
+  )
+}
+
 // A shared note is saved with a button. If someone else saved it first, nobody's text is lost.
 function Shared({ id, note, email, who, isGM, run, onOpen }: { id: string; note: SharedNote | undefined; email: string; who: string; isGM: boolean; run: Run; onOpen: (o: Open | null) => void }) {
   const [edit, setEdit] = useState<{ title: string; text: string; base: number } | null>(null)
@@ -147,7 +177,7 @@ function Shared({ id, note, email, who, isGM, run, onOpen }: { id: string; note:
     <div className="row wrap">
       <button className="primary" disabled={!edit || busy || clash || blank} onClick={save}>Save</button>
       <small className="muted" role="status">{edit ? 'Not saved yet' : note ? `By ${note.author}${note.editor !== note.author ? `, last changed by ${note.editor}` : ''}` : 'Everyone will see this once you save it'}</small>
-      {note && mine && <button disabled={!!edit} title="Moves it back to your own notes" onClick={() => run(act.unshareNote(id, note, email).then(() => onOpen({ space: 'mine', id })))}>Make private</button>}
+      {note && mine && !id.startsWith(ABOUT) && <button disabled={!!edit} title="Moves it back to your own notes" onClick={() => run(act.unshareNote(id, note, email).then(() => onOpen({ space: 'mine', id })))}>Make private</button>}
       {note && (mine || isGM) && <Delete onDelete={() => { run(act.deleteShared(id)); onOpen(null) }} />}
     </div>
   </>
