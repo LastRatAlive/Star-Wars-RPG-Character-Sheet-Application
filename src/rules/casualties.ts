@@ -17,9 +17,3 @@ export function suggestCasualties(
   }
   return shuffled.slice(0, Math.max(0, count))
 }
-
-// What the roll list says when someone's status changes, or nothing if it isn't news.
-export function casualtyNews(c: Pick<CrewMember, 'role'>, status: string): string {
-  const what = status === 'WOUNDED' ? 'wounded' : status === 'KIA' ? 'killed in action' : ''
-  return what && c.role ? `${what} · ${c.role}`.slice(0, 200) : what
-}

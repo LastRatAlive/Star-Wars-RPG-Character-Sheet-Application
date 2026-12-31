@@ -57,7 +57,7 @@ export function Roster({ crew, departments, isGM, who, email, npcs, bios, cards,
                   <tr key={c.serviceId} className={c.dutyStatus === 'ACTIVE / ON DUTY' ? '' : 'offline'}>
                     <td className="muted">{c.serviceId}</td><td><button className="name-link" onClick={() => open(c)}>{c.name}</button></td><td className="muted">{c.role}{c.note && <small>{c.note}</small>}</td><td>{c.station}</td>
                     <td>{isGM
-                      ? <select value={STATUSES.includes(c.dutyStatus) ? c.dutyStatus : 'ACTIVE / ON DUTY'} onChange={(e) => act.setDuty(who, c, e.target.value).catch((x) => setError(x.message))}>
+                      ? <select value={STATUSES.includes(c.dutyStatus) ? c.dutyStatus : 'ACTIVE / ON DUTY'} onChange={(e) => act.setDuty(who, c.serviceId, c.name, e.target.value).catch((x) => setError(x.message))}>
                           {STATUSES.map((s) => <option key={s}>{s}</option>)}
                         </select>
                       : <em className={c.dutyStatus === 'ACTIVE / ON DUTY' ? 'ok-text' : 'bad-text'}>{c.dutyStatus}</em>}</td>

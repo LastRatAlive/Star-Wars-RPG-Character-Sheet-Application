@@ -29,8 +29,8 @@ export function Casualties({ ship, zone, departments, crew, run, who }: { ship: 
           {suggested.map((c) => (
             <li key={c.serviceId}>
               <span>{c.name} <small className="muted">{c.role} · {c.team && departments[c.team]?.name}</small></span>
-              <button onClick={() => run(act.setDuty(who, c, 'WOUNDED').then(() => drop(c)))}>Wounded</button>
-              <button className="danger" onClick={() => run(act.setDuty(who, c, 'KIA').then(() => drop(c)))}>KIA</button>
+              <button onClick={() => run(act.setDuty(who, c.serviceId, c.name, 'WOUNDED').then(() => drop(c)))}>Wounded</button>
+              <button className="danger" onClick={() => run(act.setDuty(who, c.serviceId, c.name, 'KIA').then(() => drop(c)))}>KIA</button>
               <button onClick={() => drop(c)}>Skip</button>
             </li>
           ))}
