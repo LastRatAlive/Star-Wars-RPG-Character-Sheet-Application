@@ -6,7 +6,7 @@ import { useDoc } from './data'
 import { DestinyPool, mayRoll, rollForDestiny } from './Destiny'
 import { at } from './campaign'
 import { db } from './firebase'
-import { playSound, useSoundFeed } from './sound'
+import { playSound, QuietContext, useSoundFeed } from './sound'
 import { usePhone } from './usePhone'
 import { type Asking, RollWindow } from './RollWindow'
 import { Faces, Hints, Net } from './Symbols'
@@ -155,6 +155,7 @@ export function RollTable({ player, isGM, players, guest, fights, children }: { 
   return (
     <RollContext.Provider value={rollIt}>
      <AnnounceContext.Provider value={announce}>
+     <QuietContext.Provider value={guest || (isGM && secret)}>
      <TrayContext.Provider value={tray}>
      <AskContext.Provider value={setAsking}>
       <div className={`shell ${phone ? 'on-phone' : open ? 'docked' : 'with-bar'}`}>{children}</div>
@@ -223,6 +224,7 @@ export function RollTable({ player, isGM, players, guest, fights, children }: { 
         onRoll={(dice, what, hidden) => { setAsking(null); setOpen((o) => o && !phone); rollThese(asking.who, what, dice, asking.damage, asking.sound, asking.hidden || hidden) }} />}
      </AskContext.Provider>
      </TrayContext.Provider>
+     </QuietContext.Provider>
      </AnnounceContext.Provider>
     </RollContext.Provider>
   )

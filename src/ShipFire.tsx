@@ -11,6 +11,7 @@ import type { Arc, Craft, CrewMember, Department, Member, Ship, ZoneId } from '.
 import { at as placed } from './rules/hangar'
 import { canFight, craftState } from './rules/wings'
 import { DicePool, useRoll } from './Rolls'
+import { useHeldSound } from './sound'
 import { d100, hullLimit, shieldsNow, speedNow, strainLimit } from './rules/crits'
 import { type Die, parsePool, type RollResult } from './rules/roller'
 import { aimDice, ARCS, blankShip, canCrit, type EnemyShip, gunLines, gunQualities, isDown, ourDefense, parseGuns, reloading, shipState, type Shot, spend } from './rules/shipFire'
@@ -50,6 +51,8 @@ export function FireDialog({ who, dice, guns, targets, sil, against = [], zones,
   // Keep who was shot at on screen, even once they're out of the fight.
   const [aimed, setAimed] = useState<Target | null>(null)
   const target = aimed ?? targets.find((t) => t.id === targetId)
+  // Only for our side: an enemy lining up a shot stays silent until it fires.
+  useHeldSound(!gun || zones || result ? undefined : 'ship-targeting')
   if (!gun) return <BottomSheet title={who} onClose={onClose}><p className="muted">No weapons to fire.</p></BottomSheet>
   const q = gunQualities(gun.qualities)
   const pool = [...(gun.dice ?? dice), ...(target ? aimDice(sil, target.sil, target.defense[arc], gun.qualities, zones && !target.ship ? [] : against) : []), ...Array<Die>(boost).fill('b'), ...Array<Die>(setback).fill('s')]

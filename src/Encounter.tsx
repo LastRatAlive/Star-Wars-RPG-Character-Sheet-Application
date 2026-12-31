@@ -24,7 +24,8 @@ import { aimDice, aimNow, coverNow, defenseNow, guardedNow, type Stance } from '
 import { type Active, EFFECTS, type EffectKind, effectsNow, type Effects, turnsLeft } from './rules/effects'
 import { edge, edgeText, qualities, type Trigger, triggers as triggersOf } from './rules/qualities'
 import { actionsUsed, type Cost, COSTS, overspent, type Spent, spentNow } from './rules/turn'
-import { weaponSound } from './rules/sounds'
+import { readySound, weaponSound } from './rules/sounds'
+import { useHeldSound } from './sound'
 import { loadCrits, useGameData, useSheets, useSkills } from './useCharacters'
 
 export type Run = (p: Promise<unknown>) => void
@@ -191,6 +192,7 @@ function AttackDialog({ enc, spec, targets, near, npcs, isGM, player, email, onR
   const [sent, setSent] = useState<string | null>(null)
   const [leaving, setLeaving] = useState(false) // tried to close with a hit not sent yet
   const unsent = !!result?.succeeded && sent === null
+  useHeldSound(result || spec.hidden ? undefined : readySound(w))
   const [error, setError] = useState('')
   const [pc, setPc] = useState<{ id: string; stats: act.PcStats } | null>(null)
   const kindOf = (id: string) => targets.find((t) => t.id === id)?.kind ?? (spec.at === 'pc' && npcs[id] ? 'ally' : spec.at) // someone just taken down is no longer listed

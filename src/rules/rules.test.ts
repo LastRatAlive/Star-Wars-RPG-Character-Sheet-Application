@@ -5,7 +5,7 @@ import { endCombat, hitCraft, nextRound, repairZone, startCombat, weaponReady } 
 import { crewSetback, teamStatus, teamStrength } from './crew'
 import { commandDice, dicePool } from './dice'
 import { jump } from './fuel'
-import { newFeedId, SOUNDS, weaponSound } from './sounds'
+import { newFeedId, readySound, SOUNDS, weaponSound } from './sounds'
 import { FACES, parsePool, roll, tally, describe as describeRoll } from './roller'
 import { cargoUsed, fillBoxes, jumpsLeft, uncounted } from './logistics'
 import { canSpend, tokensSpent } from './power'
@@ -269,6 +269,10 @@ describe('sounds', () => {
     expect([pick('E-11', 'RANGHVY'), pick('Pistol', 'RANGLT'), pick('E-web', 'GUNN'), pick('Truncheon', 'MELEE'), pick('Fists', 'BRAWL'), pick('Saber', 'LTSABER'), pick('Frag grenade', 'RANGLT')])
       .toEqual(['blaster', 'blaster', 'heavy-weapon', 'melee', 'brawl', 'lightsaber', 'explosion'])
     expect(Object.keys(SOUNDS).every((s) => /^[a-z0-9-]{1,40}$/.test(s))).toBe(true)
+  })
+  it('arms only what is thrown by hand', () => {
+    const names = ['Frag Grenade', 'Thermal Detonator', 'Grenade Launcher', 'E-11', 'Shaped Charge']
+    expect(names.map((name) => readySound({ name }))).toEqual(['grenade-primed', 'grenade-primed', undefined, undefined, undefined])
   })
   it('makes long feed IDs that differ', () => {
     expect(newFeedId()).toMatch(/^[0-9a-f]{32}$/)

@@ -8,7 +8,9 @@ export const SOUNDS: Record<string, string> = {
   'melee': 'A melee attack',
   'brawl': 'A brawl attack',
   'lightsaber': 'A lightsaber attack',
+  'grenade-primed': 'A grenade or detonator in hand, until it is thrown',
   'explosion': 'A grenade or detonator',
+  'ship-targeting': "The crew's gunners or pilots choosing a target, until they fire",
   'ship-guns': "A gunnery team firing the ship's weapons",
   'hyperspace': 'The jump to lightspeed',
   'red-alert': 'The klaxon when red alert goes on',
@@ -20,6 +22,9 @@ export function weaponSound(w: Pick<Weapon, 'name' | 'skill'>): string {
   const bySkill: Record<string, string> = { RANGLT: 'blaster', RANGHVY: 'blaster', GUNN: 'heavy-weapon', BRAWL: 'brawl', LTSABER: 'lightsaber', MECH: 'explosion' }
   return bySkill[w.skill] ?? 'melee'
 }
+
+// What a weapon sounds like while its target is being chosen. A launcher's grenades aren't armed by hand.
+export const readySound = (w: Pick<Weapon, 'name'>) => (/grenade|detonator/i.test(w.name) && !/launch/i.test(w.name) ? 'grenade-primed' : undefined)
 
 // Only gunnery teams make a sound when they act.
 export const teamSound = (skill: string) => (skill === 'GUNN' ? 'ship-guns' : undefined)
