@@ -1,24 +1,50 @@
 import { describe, expect, it } from 'vitest'
-import { foeFrom } from './encounter'
+import { type Encounter, foeFrom, newEncounter } from './encounter'
 import { newNpc } from './npc'
-import { canGive, diceIn, GIFTS, joins, sidesFrom, usedText, type Waiting, waitingFor } from './passed'
+import { diceIn, forWhom, GIFTS, joins, momentOf, sideOf, sidesFrom, usedText, type Waiting, waitingFor } from './passed'
 
 const die = (to: string, d: 'b' | 's'): Waiting => ({ id: to + d, player: 'P', from: 'A', to, die: d })
 
 describe('dice passed on', () => {
   it('wait for the person they were given to', () => {
     const list = [die('B', 'b'), die('C', 's'), die('B', 's')]
-    expect(diceIn(waitingFor(list, 'B'))).toEqual(['b', 's'])
-    expect(waitingFor(list, 'A')).toEqual([])
-    expect([usedText(waitingFor(list, 'B')), usedText([die('B', 's'), die('B', 's')]), usedText([])]).toEqual(['1 boost, 1 setback passed on', '2 setback passed on', ''])
+    const waiting = (who: string) => waitingFor(list, who, 'party', null)
+    expect(diceIn(waiting('B'))).toEqual(['b', 's'])
+    expect(waiting('A')).toEqual([])
+    expect([usedText(waiting('B')), usedText([die('B', 's'), die('B', 's')]), usedText([])]).toEqual(['1 boost, 1 setback passed on', '2 setback passed on', ''])
   })
   it('join checks, but not scores or Force dice alone', () => {
     expect([joins('Cool', ['g', 'p']), joins('Initiative (Cool)', ['g']), joins('Catches their breath (Cool)', ['y']), joins('Move', ['w', 'w']), joins('Move with Discipline', ['w', 'y'])]).toEqual([true, false, false, false, true])
   })
-  it('cost less for the next ally, who is never the one who rolled', () => {
+  it('cost less when whoever acts next gets it', () => {
     expect(GIFTS.map((g) => [g.kind, g.die, g.cost])).toEqual([['next', 'b', 1], ['boost', 'b', 2], ['setback', 's', 2]])
-    expect(GIFTS.map((g) => canGive(g, 'A', 'A'))).toEqual([false, true, true])
-    expect(GIFTS.map((g) => canGive(g, 'A', ''))).toEqual([false, false, false])
+  })
+  describe('with no name', () => {
+    const score = { s: 0, a: 0 }, foe = { name: 'X', state: '', down: false, melee: 0, ranged: 0, adversary: 0, init: { s: 1, a: 0 } }
+    // A goes first, then the enemy, then B.
+    const fight = (turns: Encounter['turns'], foeDone = false): Encounter => ({ ...newEncounter('f', { x: foe }), init: { a: { who: 'A', s: 2, a: 0 }, b: { who: 'B', ...score } }, turns, foeTurns: { x: foeDone } })
+    const a = { who: 'A', done: false, key: 'a' }, done = { ...a, done: true }
+    const given = momentOf(fight({ a }), null)!
+    const next: Waiting = { id: 'n', player: 'P', from: 'A', to: '', die: 'b', side: 'party', turn: given.turn }
+    const gets = (e: Encounter | null, who: string, side: 'party' | 'foes' | null = 'party') => waitingFor([next], who, side, momentOf(e, null)).length === 1
+    it('wait for the turn to pass, and skip the enemy', () => {
+      expect([gets(fight({ a }), 'A'), gets(fight({ a }), 'B')]).toEqual([false, false])
+      expect([gets(fight({ a: done }), 'X', 'foes'), gets(fight({ a: done }), 'B')]).toEqual([false, false])
+    })
+    it('go to the ally whose turn it is, and nobody else', () => {
+      const b = fight({ a: done, b: { who: 'B', done: false, key: 'b' } }, true), open = fight({ a: done }, true)
+      expect([gets(b, 'B'), gets(b, 'C'), gets(b, 'A')]).toEqual([true, false, false])
+      expect([gets(open, 'B'), gets(open, 'C'), gets(open, 'A')]).toEqual([true, true, false]) // nobody has claimed the turn yet
+    })
+    it('go to the next ally to roll when nobody is taking turns', () => {
+      expect([gets(null, 'B'), gets(null, 'A'), gets(null, 'X', 'foes'), gets(null, 'Y', null)]).toEqual([true, false, false, false])
+      expect(momentOf(newEncounter('f', {}), null)).toBeNull()
+    })
+    it('say who they are for', () => {
+      expect([forWhom(next), forWhom({ ...next, side: 'foes' }), forWhom({ ...next, to: 'B' })]).toEqual(['Next ally to act', 'Next enemy to act', 'B'])
+      const sides = { party: ['A'], foes: ['X'], others: [] }
+      expect([sideOf(sides, 'X', true), sideOf(sides, 'A', true), sideOf(sides, 'Q', true), sideOf(sides, 'Q', false)]).toEqual(['foes', 'party', null, 'party'])
+    })
   })
   it('can go to anyone in the fight still up, by the name players see', () => {
     const n = { ...newNpc(), name: 'Real name' }, foe = { ...foeFrom(n), name: 'Stranger' }

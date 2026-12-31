@@ -408,16 +408,20 @@ service cloud.firestore {
       }
 
       // Boost and setback dice bought with advantage, waiting for someone's next check. Whoever makes
-      // that check uses them up, so any player may remove one. Guests see these: names, never emails.
+      // that check uses them up, so any player may remove one. A boost for whoever acts next has a
+      // side and the turn it was given on instead of a name. Guests see these: names, never emails.
       match /passed/{id} {
         allow read: if isMember();
         allow create: if isPlayer()
-          && request.resource.data.keys().hasOnly(['at', 'player', 'from', 'to', 'die'])
+          && request.resource.data.keys().hasOnly(['at', 'player', 'from', 'to', 'die', 'side', 'turn'])
           && request.resource.data.player == me().name
           && request.resource.data.at == request.time
           && request.resource.data.die in ['b', 's']
           && request.resource.data.from is string && request.resource.data.from.size() <= 200
-          && request.resource.data.to is string && request.resource.data.to.size() > 0 && request.resource.data.to.size() <= 200;
+          && request.resource.data.to is string && request.resource.data.to.size() <= 200
+          && (request.resource.data.to.size() > 0 ? !('side' in request.resource.data) && !('turn' in request.resource.data)
+            : request.resource.data.die == 'b' && request.resource.data.get('side', '') in ['party', 'foes']
+              && request.resource.data.get('turn', 0) is string && request.resource.data.turn.size() <= 400);
         allow delete: if isPlayer();
       }
 

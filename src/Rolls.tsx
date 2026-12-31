@@ -12,7 +12,7 @@ import { type Asking, RollWindow } from './RollWindow'
 import { Faces, Hints, Net } from './Symbols'
 import { PassDice, WaitingDice } from './Pass'
 import { PassContext, type Purse } from './passContext'
-import { diceIn, joins, type Passed, type Sides, usedText, waitingFor } from './rules/passed'
+import { diceIn, joins, type Moment, type Passed, sideOf, type Sides, usedText, waitingFor } from './rules/passed'
 import { canSpend, type Setting } from './rules/hints'
 import { isScore, type RealDie, roll, scoreText, settle, usesDice, tally, upgrade, type Die, type RollResult } from './rules/roller'
 
@@ -56,7 +56,7 @@ function useFeed(path: string, enabled: boolean) {
   return list
 }
 
-export function RollTable({ player, isGM, players, guest, fights, sides, children }: { sides: Sides; guest: boolean; fights: Setting[]; player: string; isGM: boolean; players: number; children: ReactNode }) {
+export function RollTable({ player, isGM, players, guest, fights, sides, moment, children }: { sides: Sides; moment: Moment | null; guest: boolean; fights: Setting[]; player: string; isGM: boolean; players: number; children: ReactNode }) {
   const [extra, setExtra] = useState(NONE)
   const [secret, setSecret] = useState(false)
   // Dice set in the tray join one roll, then go, unless they're kept.
@@ -77,9 +77,12 @@ export function RollTable({ player, isGM, players, guest, fights, sides, childre
   // A guest's rolls are only for them: they show in their own list and are never saved.
   const passed = useCollection<Passed>(at('passed'))
   const waiting = useMemo(() => Object.entries(passed ?? {}).map(([id, p]) => ({ ...p, id })), [passed])
-  const passing = useMemo(() => ({ list: waiting, sides, player }), [waiting, sides, player])
+  const passing = useMemo(() => {
+    const side = (who: string) => sideOf(sides, who, isGM)
+    return { list: waiting, sides, player, turn: moment?.turn ?? '', sideOf: side, comingTo: (who: string) => waitingFor(waiting, who, side(who), moment) }
+  }, [waiting, sides, player, isGM, moment])
   // A guest's practice rolls don't use up anyone's dice.
-  const coming = (who: string, what: string, dice: Die[]) => (!guest && joins(what, dice) ? waitingFor(waiting, who) : [])
+  const coming = (who: string, what: string, dice: Die[]) => (!guest && joins(what, dice) ? passing.comingTo(who) : [])
   const [practice, setPractice] = useState<(Roll & { id: string })[]>([])
   const keep = (who: string, what: string, faces: RollResult['faces'], damage: number | null) =>
     setPractice((l) => [{ id: `practice-${Date.now()}-${l.length}`, at: Timestamp.now(), player, who, what, faces, damage }, ...l].slice(0, SHOWN))

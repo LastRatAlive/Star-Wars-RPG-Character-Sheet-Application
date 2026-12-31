@@ -26,7 +26,7 @@ import type { PublicObligation } from './actions'
 import { useNpcs, useSheets } from './useCharacters'
 import { useRedAlert } from './RedAlert'
 import { DestinyCall, RollTable } from './Rolls'
-import { sidesFrom } from './rules/passed'
+import { momentOf, sidesFrom } from './rules/passed'
 import { Threads } from './Threads'
 import { Roster } from './Roster'
 import { Ships } from './Ships'
@@ -95,6 +95,7 @@ function Console({ user }: { user: User }) {
   const shipNow = !campaign ? undefined : !shipOn ? null : loadedRound && !craft ? undefined : loadedRound && round
   useSendTable(isGM, campaign?.name, fight, shipNow, craft)
   const sides = useMemo(() => sidesFrom(Object.values(bios ?? {}).map((b) => b.name), Object.values(npcCards ?? {}).map((c) => c.name), enc, round, Object.values(departments ?? {}).map((d) => d.name)), [bios, npcCards, enc, round, departments])
+  const moment = useMemo(() => momentOf(enc, round), [enc, round])
   const [view, setView] = useHashView()
   // Which fight the Combat page shows, when there's a choice.
   const [scale, setScale] = useState<'people' | 'ship' | null>(null)
@@ -133,7 +134,7 @@ function Console({ user }: { user: User }) {
   const me = { isGM, name: member.name, email, station: member.station ?? '' as const }
   return (
     <GuestContext.Provider value={guest}>
-    <RollTable sides={sides} guest={guest} fights={[...(enc ? ['fight' as const] : []), ...(round ? ['ship' as const] : [])]} player={member.name} isGM={isGM} players={Object.values(members ?? {}).filter((m) => m.role === 'player').length}>
+    <RollTable sides={sides} moment={moment} guest={guest} fights={[...(enc ? ['fight' as const] : []), ...(round ? ['ship' as const] : [])]} player={member.name} isGM={isGM} players={Object.values(members ?? {}).filter((m) => m.role === 'player').length}>
     <EncounterProvider enc={enc} isGM={isGM} player={member.name} email={email} npcs={npcs} bios={bios ?? {}} cards={npcCards ?? {}}
       go={show}>
     <div className={`app ${phone ? 'phone' : ''}`}>

@@ -1,28 +1,45 @@
-import type { Encounter } from './encounter'
+import { currentSlot, type Encounter, slots, turnKey } from './encounter'
 import { type Die, isScore, usesDice } from './roller'
 import type { ShipRound } from './shipRound'
 
 // Dice bought with one roll's advantage for someone's next check. They wait under the name that
-// person rolls by, join their next check by themselves, and are then gone.
+// person rolls by, join their next check by themselves, and are then gone. One for whoever acts
+// next has no name: it says whose side it helps, and the turn it was given on, which has to pass.
 export type PassedDie = 'b' | 's'
-export interface Passed { player: string; from: string; to: string; die: PassedDie }
+export type Side = 'party' | 'foes'
+export interface Passed { player: string; from: string; to: string; die: PassedDie; side?: Side; turn?: string }
 export type Waiting = Passed & { id: string }
 
-// What advantage buys. A boost costs less when it can only go to whichever ally acts next.
+// What advantage buys. A boost costs less when whoever acts next gets it, instead of someone chosen.
 export type GiftKind = 'next' | 'boost' | 'setback'
 export interface Gift { kind: GiftKind; die: PassedDie; cost: number; label: string; hint: string }
 export const GIFTS: Gift[] = [
-  { kind: 'next', die: 'b', cost: 1, label: 'Boost, acting next', hint: 'Only for the next ally to act' },
-  { kind: 'boost', die: 'b', cost: 2, label: 'Boost, anyone', hint: 'Any ally, or yourself' },
+  { kind: 'next', die: 'b', cost: 1, label: 'Boost whoever acts next', hint: 'Goes to the next ally to take a turn and roll' },
+  { kind: 'boost', die: 'b', cost: 2, label: 'Boost', hint: 'Any ally, or yourself' },
   { kind: 'setback', die: 's', cost: 2, label: 'Setback', hint: 'For whoever you rolled against' },
 ]
 export const CHEAPEST = Math.min(...GIFTS.map((g) => g.cost))
-// The next ally to act is never the one who just did.
-export const canGive = (g: Gift, from: string, to: string) => !!to && !(g.kind === 'next' && from === to)
+
+// Whose turn it is. Null when nobody is taking turns.
+export interface Moment { turn: string; side: Side | null; who: string } // who: '' if any ally may be rolling
+export function momentOf(enc: Encounter | null, round: ShipRound | null): Moment | null {
+  const e = (enc ?? round) as Encounter | null
+  if (!e || !slots(e).length) return null
+  const s = currentSlot(e)
+  // In a ship fight an officer's team rolls under its own name, so the turn doesn't name the roller.
+  return { turn: turnKey(e), side: !s ? null : s.side === 'pc' ? 'party' : 'foes', who: enc && s ? s.who : '' }
+}
 
 // Initiative and catching your breath aren't helped, and neither is a roll of only Force dice.
 export const joins = (what: string, dice: Die[]) => !isScore(what) && usesDice(dice.map((die) => ({ die })), 'gy')
-export const waitingFor = (list: Waiting[], who: string) => list.filter((p) => p.to === who)
+// An unnamed die goes to the first ally of the giver to roll on a later turn of their own. Outside
+// a fight, that's the next ally to roll.
+export const waitingFor = (list: Waiting[], who: string, side: Side | null, now: Moment | null) => list.filter((p) => {
+  if (p.to) return p.to === who
+  if (!side || p.side !== side || p.from === who) return false
+  return !now || (now.turn !== p.turn && now.side === side && (!now.who || now.who === who))
+})
+export const forWhom = (p: Passed) => p.to || (p.side === 'foes' ? 'Next enemy to act' : 'Next ally to act')
 export const diceIn = (list: Passed[]) => list.map((p) => p.die)
 
 const count = (list: Passed[], die: PassedDie, word: string) => { const n = list.filter((p) => p.die === die).length; return n ? `${n} ${word}` : '' }
@@ -34,8 +51,10 @@ export interface Sides { party: string[]; foes: string[]; others: string[] }
 export function sidesFrom(characters: string[], cards: string[], enc: Pick<Encounter, 'foes' | 'allies'> | null, round: Pick<ShipRound, 'foes' | 'wings'> | null, teams: string[]): Sides {
   const up = (list: Record<string, { name: string; down?: boolean }> | undefined) => Object.values(list ?? {}).filter((f) => !f.down).map((f) => f.name)
   const tidy = (names: string[], not: string[] = []) => [...new Set(names)].filter((n) => n && !not.includes(n)).sort((a, b) => a.localeCompare(b))
-  const party = tidy([...characters, ...up(enc?.allies), ...(round ? teams : [])])
+  const party = tidy([...characters, ...up(enc?.allies), ...up(round?.wings), ...(round ? teams : [])])
   const foes = tidy([...up(enc?.foes), ...up(round?.foes)], party)
   // Outside a fight, a check can be against anyone the players have met.
   return { party, foes, others: enc || round ? [] : tidy(cards, party) }
 }
+// A player always rolls for the party. The GM rolls for either side.
+export const sideOf = (s: Sides, who: string, isGM: boolean): Side | null => (s.foes.includes(who) ? 'foes' : s.party.includes(who) || !isGM ? 'party' : null)
