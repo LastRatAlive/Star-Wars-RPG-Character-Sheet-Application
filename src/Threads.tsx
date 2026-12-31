@@ -14,6 +14,9 @@ export function Threads({ threads, picks, members, email, isGM, who }: {
   const [error, setError] = useState('')
   const run = (p: Promise<unknown>) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }
   const guest = useGuest()
+  const [removing, setRemoving] = useState('')
+  // Takes the choice as it was made: by the time the change is saved, the menu has gone back to the old one.
+  const setStatus = (id: string, status: Thread['status']) => run(act.changeThread(who, id, (x) => ({ ...x, status }), `status ${status}`))
   const mine = picks[email]
   // Until they type, the box shows what's saved, which may arrive after the page does.
   const [typed, setTyped] = useState<string | null>(null)
@@ -47,9 +50,11 @@ export function Threads({ threads, picks, members, email, isGM, who }: {
                 {isGM && <>
                   <button onClick={() => run(act.changeThread(who, id, (x) => ({ ...x, filled: fillBoxes(x.filled, x.needed, 1).filled }), 'box filled'))}>Fill a box</button>
                   <button onClick={() => run(act.changeThread(who, id, (x) => ({ ...x, filled: fillBoxes(x.filled, x.needed, -1).filled }), 'box cleared'))}>Clear a box</button>
-                  <select value={t.status} onChange={(e) => run(act.changeThread(who, id, (x) => ({ ...x, status: e.target.value as Thread['status'] }), `status ${e.target.value}`))}>
+                  <select value={t.status} aria-label={`Status of ${t.title}`} onChange={(e) => setStatus(id, e.target.value as Thread['status'])}>
                     <option>OPEN</option><option>RESOLVED</option><option>HIDDEN</option>
                   </select>
+                  {removing === id ? <><span>Remove it for good?{pickers.length > 0 && ' Anyone working on it loses their pick.'}</span><button className="danger" onClick={() => { setRemoving(''); run(act.removeThread(who, id, t.title, pickers.map(([e]) => e))) }}>Yes, remove</button><button onClick={() => setRemoving('')}>Keep it</button></>
+                    : <button onClick={() => setRemoving(id)}>Remove</button>}
                 </>}
               </div>
             </div>

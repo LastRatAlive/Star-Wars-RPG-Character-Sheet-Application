@@ -235,6 +235,14 @@ export async function changeThread(who: string, id: string, fn: (t: import('./mo
   await log(who, `${id}: ${what}`)
 }
 
+export async function removeThread(who: string, id: string, title: string, pickers: string[]) {
+  const batch = writeBatch(db)
+  batch.delete(doc(db, at(`threads/${id}`)))
+  pickers.forEach((e) => batch.delete(doc(db, at(`picks/${e}`))))
+  await batch.commit()
+  await log(who, `${id}: removed (${title})`)
+}
+
 // Backups: the GM downloads the whole campaign, GM records included, as one JSON file.
 const BACKUP_PARTS = ['members', 'ship', 'departments', 'crew', 'craft', 'logistics', 'cargo', 'captives', 'threads', 'picks', 'messages', 'chats', 'log', 'characters', 'sheets', 'notes', 'journal', 'sharedNotes', 'npcs', 'npcBios', 'rolls', 'stations', 'drafts', 'settings']
 
@@ -615,6 +623,8 @@ const changeDestiny = (fn: (d: Destiny) => Partial<Destiny>) =>
 // once everyone has rolled. The note doesn't say whose doing it was.
 const shift = async () => destinyShift((await getDocs(collection(db, at('sheets')))).docs.map((d) => d.data() as SheetT))
 export const openDestiny = async () => { const { light } = await shift(); await setDoc(destinyRef(), { light, dark: 0, last: light ? `New session, starting with ${light} light` : 'New session', open: true, rolled: [] } satisfies Destiny) }
+// Between sessions the pool is empty and closed, which shows as just the button to start it.
+export const clearDestiny = () => setDoc(destinyRef(), { light: 0, dark: 0, last: '', open: false, rolled: [] } satisfies Destiny)
 export const joinDestiny = (player: string, light: number, dark: number) => changeDestiny((d) => {
   if (!d.open || d.rolled.includes(player)) throw new Error('You already rolled, or the GM closed the pool')
   return { light: d.light + light, dark: d.dark + dark, rolled: [...d.rolled, player], last: `${player} rolled for destiny` }

@@ -219,7 +219,7 @@ export function RollTable({ player, isGM, players, guest, fights, children }: { 
         </aside>
       )}
       {asking && <RollWindow ask={asking} isGM={isGM} tray={pool} secret={asking.hidden ? <p className="warn-text small">Only you see this roll.</p> : secretBox}
-        destiny={destinyPool && !guest ? { left: destinyPool[side], side, armed, onArm: setArm } : null} onClose={() => setAsking(null)}
+        destiny={destinyPool && !guest && destinyPool.light + destinyPool.dark > 0 ? { left: destinyPool[side], side, armed, onArm: setArm } : null} onClose={() => setAsking(null)}
         onRoll={(dice, what, hidden) => { setAsking(null); setOpen((o) => o && !phone); rollThese(asking.who, what, dice, asking.damage, asking.sound, asking.hidden || hidden) }} />}
      </AskContext.Provider>
      </TrayContext.Provider>
