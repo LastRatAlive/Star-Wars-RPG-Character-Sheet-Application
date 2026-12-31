@@ -21,6 +21,7 @@ import { ChatStrips, MessagesPage, PeopleEngine } from './Messages'
 import { useChats } from './useChats'
 import { chatId, GM, type People, waiting } from './rules/chat'
 import { NotesPage } from './Notes'
+import { Notices } from './Notices'
 import { ObligationPage } from './Obligation'
 import type { PublicObligation } from './actions'
 import { useNpcs, useSheets } from './useCharacters'
@@ -164,6 +165,7 @@ function Console({ user }: { user: User }) {
       {isGM && <PeopleEngine members={members} bios={bios} />}
       {isGM && <ConnectObsidian />}
       <DestinyCall />
+      {shipOn && <Notices />}
       {enc && <CombatStrip enc={enc} isGM={isGM} player={member.name} email={email} bios={bios ?? {}} lent={isGM ? {} : npcs ?? {}} onOpen={current === 'combat' && !shipFight ? null : () => openFight('people')} />}
       {round && <ShipStrip round={round} me={me} bios={bios ?? {}} onOpen={current === 'combat' && shipFight ? null : () => openFight('ship')} />}
       {isGM && <><CareEngine /><PoisonEngine /><OpposedEngine /></>}
