@@ -5,7 +5,7 @@ import { endCombat, hitCraft, nextRound, repairZone, startCombat, weaponReady } 
 import { crewSetback, teamStatus, teamStrength } from './crew'
 import { commandDice, dicePool } from './dice'
 import { jump } from './fuel'
-import { newFeedId, readySound, SOUNDS, weaponSound } from './sounds'
+import { actionSound, newFeedId, readySound, SOUNDS, teamSound, weaponSound } from './sounds'
 import { FACES, parsePool, roll, tally, describe as describeRoll } from './roller'
 import { cargoUsed, fillBoxes, jumpsLeft, uncounted } from './logistics'
 import { canSpend, tokensSpent } from './power'
@@ -268,6 +268,10 @@ describe('sounds', () => {
     const pick = (name: string, skill: string) => weaponSound({ name, skill })
     expect([pick('E-11', 'RANGHVY'), pick('Pistol', 'RANGLT'), pick('E-web', 'GUNN'), pick('Truncheon', 'MELEE'), pick('Fists', 'BRAWL'), pick('Saber', 'LTSABER'), pick('Frag grenade', 'RANGLT')])
       .toEqual(['blaster', 'blaster', 'heavy-weapon', 'melee', 'brawl', 'lightsaber', 'explosion'])
+    expect(['GUNN', 'Gunnery', 'COMP', 'Computers', 'MECH', ''].map(teamSound)).toEqual(['ship-guns', 'ship-guns', 'scan', 'scan', undefined, undefined])
+    expect(actionSound({ name: 'Long Look', effect: 'Scans a ship for weak points.' })).toBe('scan')
+    expect(actionSound({ name: 'Wide Sensor Sweep', effect: '' })).toBe('scan')
+    expect(actionSound({ name: 'Jam Them', effect: 'Blinds enemy sensor arrays.' })).toBeUndefined()
     expect(Object.keys(SOUNDS).every((s) => /^[a-z0-9-]{1,40}$/.test(s))).toBe(true)
   })
   it('arms only what is thrown by hand', () => {

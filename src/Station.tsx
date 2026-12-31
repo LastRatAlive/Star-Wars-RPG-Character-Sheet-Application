@@ -11,7 +11,7 @@ import { commandDice } from './rules/dice'
 import type { Die } from './rules/roller'
 import { RedAlertSwitch } from './RedAlert'
 import { DicePool, useAsk } from './Rolls'
-import { teamSound } from './rules/sounds'
+import { actionSound, teamSound } from './rules/sounds'
 import { canSpend, POWER_ACTIONS, tokensSpent } from './rules/power'
 import { weaponReady } from './rules/combat'
 import { drugged } from './rules/drugs'
@@ -154,7 +154,7 @@ function SpecialActions({ info, officer, helps, skills }: { info: StationInfo; o
           <div key={a.name} className="team">
             <div className="team-head"><b>{a.name}</b><span className="muted">{s?.name ?? a.skill}</span></div>
             <p className="action-effect">{a.effect}</p>
-            {officer && <div className="team-line team-actions"><DicePool dice={dice} /><button className="primary" onClick={() => ask({ who: officer.name, what: a.name, dice })}>Roll</button></div>}
+            {officer && <div className="team-line team-actions"><DicePool dice={dice} /><button className="primary" onClick={() => ask({ who: officer.name, what: a.name, dice, sound: actionSound(a) })}>Roll</button></div>}
           </div>
         )
       })}

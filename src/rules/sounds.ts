@@ -12,6 +12,7 @@ export const SOUNDS: Record<string, string> = {
   'explosion': 'A grenade or detonator',
   'ship-targeting': "The crew's gunners or pilots choosing a target, until they fire",
   'ship-guns': "A gunnery team firing the ship's weapons",
+  'scan': 'A sensors team at work, or an order that scans',
   'hyperspace': 'The jump to lightspeed',
   'red-alert': 'The klaxon when red alert goes on',
 }
@@ -26,8 +27,11 @@ export function weaponSound(w: Pick<Weapon, 'name' | 'skill'>): string {
 // What a weapon sounds like while its target is being chosen. A launcher's grenades aren't armed by hand.
 export const readySound = (w: Pick<Weapon, 'name'>) => (/grenade|detonator/i.test(w.name) && !/launch/i.test(w.name) ? 'grenade-primed' : undefined)
 
-// Only gunnery teams make a sound when they act.
-export const teamSound = (skill: string) => (skill === 'GUNN' ? 'ship-guns' : undefined)
+// Gunnery and sensor teams make a sound when they act. Takes a skill's code or its name.
+export const teamSound = (skill: string) => (/^gunn(ery)?$/i.test(skill) ? 'ship-guns' : /^comp(uters)?$/i.test(skill) ? 'scan' : undefined)
+
+// A special action that scans something, going by its own description.
+export const actionSound = (a: { name: string; effect: string }) => (/\bscan(s|ning)?\b|\bsensor (sweep|scan)/i.test(`${a.name} ${a.effect}`) ? 'scan' : undefined)
 
 // 128 random bits, so nobody can guess where a campaign's sounds are sent.
 export const newFeedId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')

@@ -22,7 +22,7 @@ import { currentSlot, slots } from './rules/encounter'
 import { describe, type Die, type RollResult } from './rules/roller'
 import { askText, bonusDamage, canOrder, type Check, type Due, type Effect, effectText, type Gives, givesText, helping, type Order, ORDERS, outcome, powerEffects, type ShipRound, type ShipTurn, usedBy, withEffects } from './rules/shipRound'
 import { type EnemyShip, heldFire, teamWeapons } from './rules/shipFire'
-import { teamSound } from './rules/sounds'
+import { actionSound, teamSound } from './rules/sounds'
 import { AddShip, EnemyPanel, FireDialog, type Gun, type Target } from './ShipFire'
 import * as act from './shipRoundActions'
 import { PowerPanel, STATIONS, type Team, teamsOf } from './Station'
@@ -277,7 +277,7 @@ function Officer({ slot, turn, ship, craft, crew, round, teams, skills, effects,
           {canOrder(turn.orders, 'action') && info && <><h3>Special actions</h3>
             {info.actions.map((a, i) => skills[a.skill] && <Special key={a.name} name={a.name} effect={a.effect} idle={!!info.gives?.[i]?.fire && !targets.length} does={explain(info.gives?.[i], departments, skills)} skill={skills[a.skill].name} gives={info.gives?.[i]} teams={departments} ship={ship} busy={busy}
               dice={withEffects([...officerDice(sheet!, a.skill, skills), ...helps(a.skill)], helping(effects, { skill: a.skill, officer: true }))}
-              onGive={(pick) => info.gives?.[i]?.fire && targets.length ? setFiring({ kind: 'action', name: a.name, base: [...officerDice(sheet!, a.skill, skills), ...helps(a.skill)], check: { skill: a.skill, officer: true }, which: (w) => { const f = info.gives![i].fire!; return f === 'any' || f.includes(w) } }) : give('action', a.name, { skill: a.skill, officer: true }, [...officerDice(sheet!, a.skill, skills), ...helps(a.skill)], info.gives?.[i], pick)} />)}</>}
+              onGive={(pick) => info.gives?.[i]?.fire && targets.length ? setFiring({ kind: 'action', name: a.name, base: [...officerDice(sheet!, a.skill, skills), ...helps(a.skill)], check: { skill: a.skill, officer: true }, which: (w) => { const f = info.gives![i].fire!; return f === 'any' || f.includes(w) } }) : give('action', a.name, { skill: a.skill, officer: true }, [...officerDice(sheet!, a.skill, skills), ...helps(a.skill)], info.gives?.[i], pick, actionSound(a))} />)}</>}
         </>}
       {firing && <FireDialog who={firing.kind === 'team' ? firing.name : turn.who} dice={firing.base} sil={ship.silhouette} targets={targets} guns={gunsFor(ship, round, effects, firing.check, firing.base, firing.which)}
         onRoll={(g, t, r) => { const o = act.newId(); setOid(o)
