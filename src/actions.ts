@@ -8,8 +8,9 @@ import { at, campaignPath } from './campaign'
 import { effect, type GmObligation, isD100, isLocked, NO_SECRETS, type Obligation, type ObligationChange, type ObligationRequest, partyTotal, requested, resolve, type SecretObligation, setValue, table } from './rules/obligation'
 import { db } from './firebase'
 import { breakSystem, critCraft, type CritRow, critShip, healInjury, type Injury, repairCrit } from './rules/crits'
-import type { Arc, Craft, Crit, DutyStatus, PowerSpend, Rapport, Ship, ZoneId } from './model'
+import type { Arc, Craft, CrewMember, Crit, DutyStatus, PowerSpend, Rapport, Ship, ZoneId } from './model'
 import { playSound } from './sound'
+import { casualtyNews } from './rules/casualties'
 import { HANGAR_SIZE, movedTo, noDock, type Place, PLACES, placeOf } from './rules/hangar'
 import { adjust, endCombat, hitCraft, nextRound, repairZone, startCombat } from './rules/combat'
 import { destinyShift } from './rules/morality'
@@ -117,8 +118,15 @@ export async function undoPower(index: number) {
 }
 
 // Crew and small craft.
-export const setDuty = (who: string, serviceId: string, name: string, status: DutyStatus) =>
-  updateDoc(doc(db, at(`crew/${serviceId}`)), { dutyStatus: status }).then(() => log(who, `${name}: ${status}`))
+// Someone newly wounded or killed also shows in the roll list, for the whole table. Players can
+// already see it on the roster, so it's never secret.
+export async function setDuty(who: string, c: Pick<CrewMember, 'serviceId' | 'name' | 'role'>, status: DutyStatus) {
+  const batch = writeBatch(db), news = casualtyNews(c, status)
+  batch.update(doc(db, at(`crew/${c.serviceId}`)), { dutyStatus: status })
+  if (news) batch.set(doc(collection(db, at('rolls'))), { at: serverTimestamp(), player: who, who: c.name, what: news, faces: [], damage: null })
+  await batch.commit()
+  await log(who, `${c.name}: ${status}`)
+}
 
 export const setTeamZone = (dept: string, zone: ZoneId) => updateDoc(doc(db, at(`departments/${dept}`)), { currentZone: zone })
 
