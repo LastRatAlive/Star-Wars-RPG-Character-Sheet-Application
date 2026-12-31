@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Encounter } from './encounter'
+import { type Encounter, pcLooks } from './encounter'
 import { newShipRound } from './shipRound'
 import { withWings } from './wings'
 import { readCode, tableCode, tableView, type SharedRoll } from './table'
@@ -20,6 +20,18 @@ describe('what the tabletop panel is sent', () => {
       { name: 'Boss', roll: '', side: 'foe', now: false, done: false, down: true },
     ])
     expect(v.fight?.foes).toEqual([{ name: 'Boss', state: 'down', down: true }, { name: 'Masked thug', state: 'hurt', down: false }])
+  })
+  it('lists the party before those fighting beside them, in words only', () => {
+    const health = { wounds: 7, mostWounds: 12, strain: 3, mostStrain: 13 }
+    const party = [{ name: 'Zara', ...pcLooks(health, enc, 'Zara') }, { name: 'Ash', ...pcLooks({ ...health, strain: 14 }, enc, 'Ash') }]
+    const v = tableView('Test', { ...enc, allies: { squad: foe('Deck crew', '2 of 4 standing') } }, [], null, {}, party)
+    expect(v.fight?.allies).toEqual([{ name: 'Ash', state: 'down', down: true }, { name: 'Zara', state: 'badly hurt', down: false }, { name: 'Deck crew', state: '2 of 4 standing', down: false }])
+    for (const secret of ['wounds', 'most', '12', '13']) expect(JSON.stringify(v)).not.toContain(secret)
+  })
+  it('says how a character looks', () => {
+    const looks = (wounds: number, crits: object[] = []) => pcLooks({ wounds, mostWounds: 12, strain: 0, mostStrain: 10, crits: crits as never }, enc, 'Zara').state
+    expect([looks(0), looks(6), looks(7), looks(12), looks(13)]).toEqual(['unhurt', 'hurt', 'badly hurt', 'badly hurt', 'down'])
+    expect([looks(0, [{ name: 'Winded' }]), looks(3, [{ name: 'Winded', healed: true }])]).toEqual(['unhurt, critically injured', 'hurt'])
   })
   it('sends nothing about a fight when there is none', () => expect(tableView('Test', null, []).fight).toBeNull())
   it('shows a ship fight, with our wings and how enemy ships look', () => {

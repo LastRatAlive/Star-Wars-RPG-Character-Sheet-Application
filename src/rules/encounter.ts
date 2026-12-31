@@ -3,7 +3,7 @@ import { charsNow, critRow, critTotal, type CritRow, type Injury, toInjury, untr
 import { dropMinion, hurt, maxWounds, type Npc, standing } from './npc'
 import { dicePool } from './dice'
 import type { Die, RollResult } from './roller'
-import { EFFECTS, type EffectKind, effectsNow, type On } from './effects'
+import { EFFECTS, type EffectKind, type Effects, effectsNow, type On } from './effects'
 import { qualities, type Triggered } from './qualities'
 import { defenseNow } from './stance'
 import { upgradesFrom, type Wards, wardsNow } from './defend'
@@ -71,10 +71,17 @@ export const nextEncounterRound = (e: Encounter): Pick<Encounter, 'round' | 'tur
 export function condition(n: Npc): string {
   const up = standing(n)
   if (!up) return 'down'
-  const hurtBadly = (n.crits ?? []).some((c) => !c.healed) ? ', critically injured' : ''
   if (n.kind === 'minion') return up === n.count && n.taken === 0 ? 'unhurt' : `${up} of ${n.count} standing`
-  if (n.taken <= 0) return `unhurt${hurtBadly}`
-  return `${n.taken * 2 <= n.wounds ? 'hurt' : 'badly hurt'}${hurtBadly}`
+  return looks(n.taken, n.wounds, n.crits)
+}
+const looks = (taken: number, most: number, crits: Injury[] = []) =>
+  `${taken <= 0 ? 'unhurt' : taken * 2 <= most ? 'hurt' : 'badly hurt'}${crits.some((c) => !c.healed) ? ', critically injured' : ''}`
+// The same for a player's character, in words so the others don't learn their numbers.
+export interface PcHealth { wounds: number; mostWounds: number; strain: number; mostStrain: number; crits?: Injury[]; effects?: Effects }
+export function pcLooks(h: PcHealth, e: Encounter, name: string): { state: string; down: boolean } {
+  if (h.wounds > h.mostWounds || h.strain > h.mostStrain) return { state: 'down', down: true }
+  const on = effectsNow(h.effects, e, name)
+  return { state: [looks(h.wounds, h.mostWounds, h.crits), ...EFFECTS.filter((k) => on[k])].join(', '), down: false }
 }
 // Strain they can take and stay up. For anyone but a nemesis it comes off their wounds.
 export const spareStrain = (n: Npc) => (n.kind === 'nemesis' ? n.strain - n.strainTaken : maxWounds(n) - n.taken)

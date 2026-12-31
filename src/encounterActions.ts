@@ -13,7 +13,7 @@ import { CLOCK } from './rules/medicine'
 import { resistance } from './rules/forceFight'
 import { ranksOf } from './rules/talentDice'
 import { skilledIn, stopHit, stopText, wardsNow } from './rules/defend'
-import { type Change, type Encounter, foeFrom, type Foe, type Hit, hitNpc, hitPc, type Defender, lessStrain, newEncounter, nextEncounterRound, type Score, spareStrain, takeBack } from './rules/encounter'
+import { type Change, type Encounter, foeFrom, type Foe, type Hit, hitNpc, hitPc, type Defender, type PcHealth, lessStrain, newEncounter, nextEncounterRound, type Score, spareStrain, takeBack } from './rules/encounter'
 import { hurt, type Npc, standing } from './rules/npc'
 import { addEffect, type EffectKind, effectsNow, setEffect } from './rules/effects'
 import { heldDefense } from './rules/qualities'
@@ -116,7 +116,8 @@ export async function pcStats(saved: Sheet) {
   const specs: Record<string, SpecInfo> = Object.fromEntries(await Promise.all(keys.map(async (k) => [k, await loadSpec(k)])))
   const d = derive(sheet, specs)
   return { soak: d.soak.value, melee: d.meleeDefense.value, ranged: d.rangedDefense.value, held: heldDefense(sheet.weapons).ranged, stance: sheet.stance, effects: sheet.effects, resist: resistance(nowChars(sheet).WIL, sheet.skills.DISC ?? 0), adversary: 0, durable: durable(sheet, specs), resolve: ranksOf(talentRanks(sheet, specs), 'RESOLVE'),
-    skilled: skilledIn(talentRanks(sheet, specs).map((t) => ({ name: t.cell.name, ranks: t.ranks }))), spare: d.strain.value - sheet.strain }
+    skilled: skilledIn(talentRanks(sheet, specs).map((t) => ({ name: t.cell.name, ranks: t.ranks }))), spare: d.strain.value - sheet.strain,
+    health: { wounds: sheet.wounds, mostWounds: d.wounds.value, strain: sheet.strain, mostStrain: d.strain.value, crits: sheet.crits, effects: sheet.effects } satisfies PcHealth }
 }
 export type PcStats = Awaited<ReturnType<typeof pcStats>>
 // Keeps up with their sheet, so switching on Dodge reaches an attack window that's already open.

@@ -38,7 +38,7 @@ function shipView(r: ShipRound, craft: Record<string, Craft>): TableFight {
   }
 }
 
-export function tableView(title: string, enc: Encounter | null, rolls: SharedRoll[], ships: ShipRound | null = null, craft: Record<string, Craft> = {}): TableView {
+export function tableView(title: string, enc: Encounter | null, rolls: SharedRoll[], ships: ShipRound | null = null, craft: Record<string, Craft> = {}, party: TableSide[] = []): TableView {
   const now = enc && currentSlot(enc)
   return {
     title,
@@ -48,7 +48,7 @@ export function tableView(title: string, enc: Encounter | null, rolls: SharedRol
         name: s.side === 'foe' ? s.name : s.who || 'Any player', roll: s.side === 'pc' ? s.name : '', side: s.side,
         now: !!now && now.id === s.id && now.side === s.side, done: s.done, down: s.skip,
       })),
-      allies: side(enc.allies), foes: side(enc.foes),
+      allies: [...party].sort((a, b) => a.name.localeCompare(b.name)).concat(side(enc.allies)), foes: side(enc.foes),
     },
     ships: ships && shipView(ships, craft),
     rolls: rolls.map((r) => {

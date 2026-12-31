@@ -4,10 +4,12 @@ import { at } from './campaign'
 import { useDoc } from './data'
 import { db } from './firebase'
 import type { Craft } from './model'
-import type { Encounter } from './rules/encounter'
+import { pcStats } from './encounterActions'
+import { type Encounter, fromKey, type PcHealth, pcLooks } from './rules/encounter'
+import type { Sheet } from './rules/character'
 import type { ShipRound } from './rules/shipRound'
 import { newFeedId } from './rules/sounds'
-import { type SharedRoll, tableView } from './rules/table'
+import { type SharedRoll, type TableSide, tableView } from './rules/table'
 
 // Feeds a panel in Owlbear Rodeo (src/owlbear). Its feed's ID is kept with the GM's records.
 const setting = () => doc(db, at('gm/table'))
@@ -29,6 +31,26 @@ export async function stopTable(id: string) {
   await batch.commit()
 }
 
+// How the characters in the fight look. It follows only their sheets, and is undefined until
+// every one has loaded, so the panel isn't sent half a party.
+function useParty(on: boolean, enc: Encounter | null | undefined): TableSide[] | undefined {
+  const ids = Object.keys(enc?.init ?? {}).flatMap((k) => { const p = fromKey(k); return p?.kind === 'character' ? [p.id] : [] }).sort()
+  const key = on ? ids.join('/') : ''
+  const [got, setGot] = useState<Record<string, PcHealth | null>>({})
+  useEffect(() => {
+    if (!key) return
+    let live = true
+    const stops = key.split('/').map((id) => {
+      const put = (h: PcHealth | null) => { if (live) setGot((g) => ({ ...g, [id]: h })) }
+      return onSnapshot(doc(db, at(`sheets/${id}`)), (d) => { if (d.exists()) pcStats(d.data() as Sheet).then((s) => put(s.health), () => put(null)); else put(null) }, () => put(null))
+    })
+    return () => { live = false; stops.forEach((stop) => stop()); setGot({}) }
+  }, [key])
+  if (!enc || !ids.length) return []
+  if (!ids.every((id) => id in got)) return undefined
+  return ids.flatMap((id) => { const h = got[id], name = enc.init[`character:${id}`].who; return h ? [{ name, ...pcLooks(h, enc, name) }] : [] })
+}
+
 // Runs in the GM's open app. It writes only when the view differs from what's there, so two
 // open tabs don't answer each other. The update fails, harmlessly, once the feed is gone.
 export function useSendTable(isGM: boolean, title: string | undefined, enc: Encounter | null | undefined, ships: ShipRound | null | undefined, craft: Record<string, Craft> | undefined) {
@@ -43,7 +65,8 @@ export function useSendTable(isGM: boolean, title: string | undefined, enc: Enco
     ]
     return () => { stops.forEach((stop) => stop()); setRolls(undefined); setSent(undefined) }
   }, [feed])
-  const next = title !== undefined && enc !== undefined && ships !== undefined && rolls ? JSON.stringify(tableView(title, enc, rolls, ships, craft)) : undefined
+  const party = useParty(!!feed, enc)
+  const next = title !== undefined && enc !== undefined && ships !== undefined && rolls && party ? JSON.stringify(tableView(title, enc, rolls, ships, craft, party)) : undefined
   useEffect(() => {
     if (!feed || !next || sent === undefined || next === sent) return
     const t = setTimeout(() => { updateDoc(feedDoc(feed), { data: next, at: serverTimestamp() }).catch((e) => console.warn('Tabletop panel not updated:', e)) }, 400)
