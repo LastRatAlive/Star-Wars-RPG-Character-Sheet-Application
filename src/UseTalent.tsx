@@ -5,6 +5,7 @@ import { markTalent } from './careActions'
 import { takeTurn } from './encounterActions'
 import { type Run, useEncounter } from './Encounter'
 import { DicePool, useRoll } from './Rolls'
+import { Joining } from './Pass'
 import { type GameData, nowChars, type Sheet, skillDice, talentRanks } from './rules/character'
 import { DEFENSIVE_KEYS } from './rules/defend'
 import { effectsNow, hinder } from './rules/effects'
@@ -90,7 +91,7 @@ function UseWindow({ use, name, sheet, data, fighting, hindered, onClose, onPay 
         {check && <p><span className="stepper"><i className="die die-p" />Difficulty <button aria-label="Less difficulty" disabled={!difficulty} onClick={() => setDifficulty(difficulty - 1)}>−</button><b>{difficulty}</b><button aria-label="More difficulty" disabled={difficulty > 4} onClick={() => setDifficulty(difficulty + 1)}>+</button></span></p>}
         {strain && strain.most > strain.least && <label className="row">Strain to suffer <select value={suffer} onChange={(e) => setSuffer(+e.target.value)}>{Array.from({ length: strain.most - strain.least + 1 }, (_, i) => strain.least + i).map((n) => <option key={n} value={n}>{n}</option>)}</select></label>}
         {offered.length > 0 && <><h3>Talents</h3><Situations list={offered} ticked={ticked} onChange={(t) => setTicks({ ...ticks, [skill]: t })} /></>}
-        {check && <p><DicePool dice={dice} /></p>}
+        {check && <><p><DicePool dice={dice} /></p><Joining who={name} /></>}
         {check?.force && <p className="muted small">This one also adds Force dice. Add them in the dice tray first.</p>}
         {check && <p className="muted small">The difficulty is from the talent. Dice you set in the tray join too.</p>}
         <p className="small">{cost ? `Uses ${cost}.` : 'Costs nothing.'}{use.often ? ` It works ${use.limit}, so this checks it off.` : use.limit && ` It works ${use.limit}, so keep track of that yourself.`}</p>

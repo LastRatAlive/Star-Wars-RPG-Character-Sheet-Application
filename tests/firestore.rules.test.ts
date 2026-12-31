@@ -442,6 +442,31 @@ describe('dice rolls', () => {
   })
 })
 
+describe('passed dice', () => {
+  const gift = () => ({ at: serverTimestamp(), player: 'H4-M3R', from: 'H4-M3R', to: 'Lucien', die: 'b' })
+  const put = (who: string, id: string, data: object) => setDoc(doc(as(who), C, 'passed', id), data)
+  it('are given by players under their own name, and only as boost or setback', async () => {
+    await assertSucceeds(put(MATT, 'one', gift()))
+    await assertSucceeds(put(GM, 'two', { ...gift(), player: 'GM', from: 'Someone', die: 's' }))
+    await assertFails(put(MATT, 'x', { ...gift(), player: 'Lucien' }))
+    await assertFails(put(MATT, 'x', { ...gift(), die: 'y' }))
+    await assertFails(put(MATT, 'x', { ...gift(), to: '' }))
+    await assertFails(put(MATT, 'x', { ...gift(), by: MATT }))
+    await assertFails(put(MATT, 'x', { ...gift(), at: new Date(2030, 1, 1) }))
+    await assertFails(put(GUEST, 'x', { ...gift(), player: 'Visitor' }))
+    await assertFails(put(STRANGER, 'x', gift()))
+  })
+  it('are used up by whoever rolls, but never changed', async () => {
+    await assertSucceeds(put(MATT, 'one', gift()))
+    await assertSucceeds(getDocs(collection(as(GUEST), C, 'passed')))
+    await assertFails(getDocs(collection(as(STRANGER), C, 'passed')))
+    await assertFails(updateDoc(doc(as(ENGINEER), C, 'passed', 'one'), { die: 's' }))
+    await assertFails(deleteDoc(doc(as(GUEST), C, 'passed', 'one')))
+    await assertSucceeds(deleteDoc(doc(as(ENGINEER), C, 'passed', 'one')))
+    await assertSucceeds(deleteDoc(doc(as(ENGINEER), C, 'passed', 'one'))) // already gone: a roll at the same moment still saves
+  })
+})
+
 describe('sounds', () => {
   const event = () => ({ sound: 'blaster', at: serverTimestamp() })
   const anyone = () => env.unauthenticatedContext().firestore()

@@ -1,6 +1,7 @@
 import { Portrait } from './Portrait'
 import { isDisguised } from './rules/shipFire'
 import { Hints, Net } from './Symbols'
+import { Joining, PassDice } from './Pass'
 import { type ReactNode, useState } from 'react'
 import { BottomSheet } from './BottomSheet'
 import { Casualties } from './Casualties'
@@ -68,7 +69,7 @@ export function FireDialog({ who, dice, guns, targets, sil, against = [], zones,
     rollIt(who, `${gun.name} at ${target!.name}`, pool, base, 'ship-guns', undefined, (r) => {
       setResult(r); setPurse({ advantage: r.advantage, triumph: r.triumph }); setDamage(base + Math.max(0, r.success))
       onRoll(gun, target!, r).catch((e) => setError(e.message))
-    })
+    }, true)
   }
   const land = (crit: boolean) => {
     setBusy(true); setError('')
@@ -88,6 +89,7 @@ export function FireDialog({ who, dice, guns, targets, sil, against = [], zones,
         {zones && target?.ship && <label className="row">Zone hit <select value={zone} onChange={(e) => setZone(e.target.value as ZoneId)}>{ZONES.map((z) => <option key={z} value={z}>{zones[z].name}</option>)}</select></label>}
         <div className="row wrap">{step('Boost', 'b', boost, setBoost)}{step('Setback', 's', setback, setSetback)}</div>
         <p><DicePool dice={pool} /></p>
+        <Joining who={who} />
         <p className="muted small">{gun.qualities && `${gun.qualities}. `}Size, shields and what's in effect are already in. Check that the target is within {gun.range.toLowerCase()} range and in the weapon's arc.</p>
         <button className="primary roll-now" disabled={!target || (!!gun.why && !zones)} onClick={go}>{target ? `Fire at ${target.name}` : 'Pick a target'}</button>
       </div> : <div className="attack" role="status">
@@ -101,6 +103,7 @@ export function FireDialog({ who, dice, guns, targets, sil, against = [], zones,
             {triggers > 0 && <button className="primary roll-now" disabled={busy} onClick={() => land(true)}>Hit {target!.name} and roll crit</button>}
             <button className={triggers ? '' : 'primary roll-now'} disabled={busy} onClick={() => land(false)}>Hit {target!.name}{triggers > 0 && ', no crit'}</button></div></>}
         <Hints r={{ ...result, ...purse }} where={['ship']} noCrit />
+        <PassDice from={who} purse={purse} onPay={setPurse} />
         {hits.length > 0 && after?.(zone, target!)}
       </div>}
     </BottomSheet>

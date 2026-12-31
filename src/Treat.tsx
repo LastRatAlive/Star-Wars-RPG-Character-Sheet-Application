@@ -11,6 +11,7 @@ import { db } from './firebase'
 import { useGuest } from './guest'
 import { usePatients } from './patients'
 import { DicePool, useRoll } from './Rolls'
+import { Joining } from './Pass'
 import { SAMPLE } from './sample'
 import { type Care, canRecover, CLOCK, type Clock, dosesToday, type Kit, type Method, METHODS, type Option } from './rules/medicine'
 import { dulled } from './rules/drugs'
@@ -81,7 +82,7 @@ function TreatDialog({ as, onClose }: { as: TreatAs; onClose: () => void }) {
   const check = (o: Option) => {
     setRolled(true)
     spendTurn({ actions: 1 })
-    rollIt(as.name, label, pool(o), undefined, undefined, !!as.hidden || !!patient?.hidden, (r) => run(care.sendRoll(id!, o.id, r).catch((e) => { setRolled(false); throw e })))
+    rollIt(as.name, label, pool(o), undefined, undefined, !!as.hidden || !!patient?.hidden, (r) => run(care.sendRoll(id!, o.id, r).catch((e) => { setRolled(false); throw e })), true)
   }
   const waiting = !!id && (!t || t.state === 'asked' || t.state === 'rolled' || (rolled && t.state !== 'done'))
   return (
@@ -104,6 +105,7 @@ function TreatDialog({ as, onClose }: { as: TreatAs; onClose: () => void }) {
               {!o.no && <span className="row tight"><DicePool dice={pool(o)} /><button className="primary" onClick={() => check(o)}>Roll</button></span>}</div>))}
           <div className="row wrap">{([['Boost', boost, setBoost], ['Setback', setback, setSetback]] as const).map(([l, n, set]) => (
             <span key={l} className="stepper">{l} <button aria-label={`Fewer ${l.toLowerCase()} dice`} disabled={!n} onClick={() => set(n - 1)}>−</button><b>{n}</b><button aria-label={`More ${l.toLowerCase()} dice`} onClick={() => set(n + 1)}>+</button></span>))}</div>
+          <Joining who={as.name} />
           <p className="muted small">Add a boost for each person helping.</p><button onClick={again}>Back</button></>}
     </BottomSheet>
   )

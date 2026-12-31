@@ -13,6 +13,7 @@ import { Initiative, type Run } from './Encounter'
 import { db } from './firebase'
 import type { Bio, Craft, CrewMember, Department, Member, Ship, StationId, StationInfo, ZoneId } from './model'
 import { DicePool, useAnnounce, useRoll } from './Rolls'
+import { Joining } from './Pass'
 import { nowChars, type Sheet, type SkillInfo, talentRanks } from './rules/character'
 import { ranksOf, talentDice } from './rules/talentDice'
 import { drugged } from './rules/drugs'
@@ -267,6 +268,7 @@ function Officer({ slot, turn, ship, craft, crew, round, teams, skills, effects,
         : <>
           <div className="row wrap order-setup"><input className="grow" placeholder="Say the order (optional)" aria-label="Say the order" maxLength={90} value={said} onChange={(e) => setSaid(e.target.value)} />
             <span className="stepper"><i className="die die-p" />Difficulty <button aria-label="Lower difficulty" disabled={!difficulty} onClick={() => setDifficulty(difficulty - 1)}>−</button><b>{difficulty}</b><button aria-label="Raise difficulty" disabled={difficulty >= 5} onClick={() => setDifficulty(difficulty + 1)}>+</button></span></div>
+          <Joining who={turn.who} />
           <h3>Command a team</h3>
           {own.map(teamRow)}
           <details><summary>Another officer's team ({others.length})</summary>{others.map(teamRow)}</details>

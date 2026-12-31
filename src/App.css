@@ -400,3 +400,5 @@ canvas.art-full { touch-action: none; cursor: grab; } canvas.art-full:active { c
 .chat-last { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; white-space: normal !important; }
 .order-row .gives { font-size: 0.82rem; margin-top: 0.15rem; } .team-weapons { list-style: none; margin: 0.15rem 0 0; padding: 0; font-size: 0.82rem; } .order-row summary .gives { margin-left: 1rem; }
 .unsent { flex: 1; } .unsent p { margin: 0 0 0.6rem; }
+.pass-dice { margin: 0.4rem 0 0; } .pass-dice summary { cursor: pointer; color: var(--accent); padding: 0.25rem 0; } .pass-dice select { max-width: 100%; } .app.phone .pass-dice summary, .sheet-up .pass-dice summary { padding: 0.7rem 0; } .joining span { margin-right: 0.6rem; white-space: nowrap; } .app.phone .pass-dice select, .sheet-up .pass-dice select { min-height: 2.75rem; }
+.waiting-dice { margin: 0.8rem 0; font-size: 0.86rem; }

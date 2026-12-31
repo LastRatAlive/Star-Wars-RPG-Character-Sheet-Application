@@ -4,6 +4,7 @@ import { advanceRound, beginCombat, finishCombat, log } from './actions'
 import { at } from './campaign'
 import { encounterOver } from './careActions'
 import { db } from './firebase'
+import { clearPassed } from './passActions'
 import type { Craft, CrewMember, Ship, StationId, ZoneId } from './model'
 import { movedTo, placeOf } from './rules/hangar'
 import { asAllies, type CraftChange, hitCraft, unhitCraft, type Wing, wingKey } from './rules/wings'
@@ -43,6 +44,7 @@ export async function endShip(who: string) {
   ;(await getDocs(query(collection(db, at('craft')), where('visiting', '==', true)))).forEach((d) => batch.delete(d.ref))
   batch.delete(roundRef())
   await batch.commit()
+  await clearPassed()
   await finishCombat(who)
   if (!(await getDoc(doc(db, at('gm/drill')))).exists()) await encounterOver(true)
 }

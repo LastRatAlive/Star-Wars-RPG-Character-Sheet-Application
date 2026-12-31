@@ -22,6 +22,7 @@ import { Situations } from './Situations'
 import { isSkilled, type Skilled, upgradesFrom, type Wards, wardsNow } from './rules/defend'
 import { aimDice, aimNow, coverNow, defenseNow, guardedNow, type Stance } from './rules/stance'
 import { type Active, EFFECTS, type EffectKind, effectsNow, type Effects, turnsLeft } from './rules/effects'
+import { Joining, PassDice } from './Pass'
 import { edge, edgeText, qualities, type Trigger, triggers as triggersOf } from './rules/qualities'
 import { actionsUsed, type Cost, COSTS, overspent, type Spent, spentNow } from './rules/turn'
 import { readySound, weaponSound } from './rules/sounds'
@@ -216,7 +217,7 @@ function AttackDialog({ enc, spec, targets, near, npcs, isGM, player, email, onR
     setName(targetName); setMark(target)
     onRolled(Math.max(0, aim - held))
     if (stats?.dodge) act.payDodge({ encounter: enc.id, by: email, player, attacker: spec.hidden ? 'Someone' : spec.who, weapon: spec.hidden ? '' : w.name, kind: side, target }, stats.dodge).catch((e) => setError(`Their dodge couldn't be paid for: ${e.message}`))
-    rollIt(spec.who, `${w.name}${second ? ` and ${second.weapon.name}` : ''} at ${targetName}${edgeText(luck)}`, [...dice, ...extra], spec.damage === undefined ? undefined : spec.damage + plus.amount, weaponSound(w), spec.hidden, (raw) => { const r = { ...raw, advantage: raw.advantage + luck }; setResult(r); setPurse({ advantage: r.advantage, triumph: r.triumph }); setDamage((spec.damage ?? 0) + plus.amount + Math.max(0, r.success)) })
+    rollIt(spec.who, `${w.name}${second ? ` and ${second.weapon.name}` : ''} at ${targetName}${edgeText(luck)}`, [...dice, ...extra], spec.damage === undefined ? undefined : spec.damage + plus.amount, weaponSound(w), spec.hidden, (raw) => { const r = { ...raw, advantage: raw.advantage + luck }; setResult(r); setPurse({ advantage: r.advantage, triumph: r.triumph }); setDamage((spec.damage ?? 0) + plus.amount + Math.max(0, r.success)) }, true)
   }
   const send = (crit: boolean) => {
     setError(''); setLeaving(false)
@@ -266,6 +267,7 @@ function AttackDialog({ enc, spec, targets, near, npcs, isGM, player, email, onR
         {q.canStun && <label className="toggle"><input type="checkbox" checked={stun} onChange={(e) => setStun(e.target.checked)} /> {inHand.weapon.skill === 'BRAWL' ? 'Strain instead of wounds' : 'Set to stun'}</label>}
         {q.canStun && stun && !['Engaged', 'Short'].includes(band) && <p className="warn-text">Set to stun, a weapon only reaches short range.</p>}
         <p><DicePool dice={[...dice, ...extra]} /></p>
+        <Joining who={spec.who} />
         <p className="muted small">Difficulty and the target's defenses are already in. Dice you set in the tray join too.</p>
         <div className="row wrap"><button className="primary roll-now" disabled={!target || !stats} onClick={go}>{target ? 'Roll attack' : 'Pick a target'}</button><button onClick={() => onPlain([...aimDice(aim, spot), ...helps], Math.max(0, aim - held), plus.amount)}>Roll without a target</button></div>
       </div> : <div className="attack" role="status">
@@ -289,6 +291,7 @@ function AttackDialog({ enc, spec, targets, near, npcs, isGM, player, email, onR
         {q.blast > 0 && (!result.succeeded || sent) && <Blast key={String(switched)} rating={q.blast} hit={result.succeeded} success={result.success} purse={purse} onPay={setPurse} near={near} target={{ kind: kindOf(mark), id: mark }} isGM={isGM}
           make={(c, damage) => ({ encounter: enc.id, by: email, player, attacker: spec.hidden ? 'Someone' : spec.who, weapon: spec.hidden ? '' : `${inHand.weapon.name} (blast)`, kind: c.kind, target: c.id, damage, pierce: q.pierce, stun, crit: null })} />}
         <Hints r={{ ...result, ...purse }} where={['fight']} noCrit />
+        <PassDice from={spec.who} secret={spec.hidden} purse={purse} onPay={setPurse} />
       </div>}
     </BottomSheet>
   )

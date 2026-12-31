@@ -2,7 +2,7 @@ import { addDoc, collection, deleteDoc, doc, limit, onSnapshot, orderBy, query, 
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { BottomSheet } from './BottomSheet'
 import { spendDestiny, type Destiny } from './actions'
-import { useDoc } from './data'
+import { useCollection, useDoc } from './data'
 import { DestinyPool, mayRoll, rollForDestiny } from './Destiny'
 import { at } from './campaign'
 import { db } from './firebase'
@@ -10,7 +10,10 @@ import { playSound, QuietContext, useSoundFeed } from './sound'
 import { usePhone } from './usePhone'
 import { type Asking, RollWindow } from './RollWindow'
 import { Faces, Hints, Net } from './Symbols'
-import type { Setting } from './rules/hints'
+import { PassDice, WaitingDice } from './Pass'
+import { PassContext, type Purse } from './passContext'
+import { diceIn, joins, type Passed, type Sides, usedText, waitingFor } from './rules/passed'
+import { canSpend, type Setting } from './rules/hints'
 import { isScore, type RealDie, roll, scoreText, settle, usesDice, tally, upgrade, type Die, type RollResult } from './rules/roller'
 
 // The table's shared dice. Every roll in the app goes through here: it adds the dice set in
@@ -18,8 +21,9 @@ import { isScore, type RealDie, roll, scoreText, settle, usesDice, tally, upgrad
 // /gm, which players can't read.
 interface Roll { at: Timestamp; player: string; who: string; what: string; faces: { die: Die; face: string }[]; damage: number | null; sound?: string }
 type Shown = Roll & { id: string; secret: boolean; result: RollResult }
-type Mine = { score?: boolean; title: string; result: RollResult; damage: number | null; secret: boolean }
-export type RollIt = (who: string, what: string, dice: Die[], damage?: number, sound?: string, hidden?: boolean, onResult?: (r: RollResult) => void) => void
+type Mine = { id?: string; score?: boolean; title: string; result: RollResult; damage: number | null; secret: boolean }
+// `own`: the window that asked for the roll spends its results itself, so the dice tray doesn't offer to.
+export type RollIt = (who: string, what: string, dice: Die[], damage?: number, sound?: string, hidden?: boolean, onResult?: (r: RollResult) => void, own?: boolean) => void
 
 const SHOWN = 30
 const DOCK_WIDTH = 1200
@@ -52,7 +56,7 @@ function useFeed(path: string, enabled: boolean) {
   return list
 }
 
-export function RollTable({ player, isGM, players, guest, fights, children }: { guest: boolean; fights: Setting[]; player: string; isGM: boolean; players: number; children: ReactNode }) {
+export function RollTable({ player, isGM, players, guest, fights, sides, children }: { sides: Sides; guest: boolean; fights: Setting[]; player: string; isGM: boolean; players: number; children: ReactNode }) {
   const [extra, setExtra] = useState(NONE)
   const [secret, setSecret] = useState(false)
   // Dice set in the tray join one roll, then go, unless they're kept.
@@ -62,6 +66,8 @@ export function RollTable({ player, isGM, players, guest, fights, children }: { 
   // On a phone, your latest roll pops up for a few seconds, then shrinks to the strip above the tabs.
   const [mine, setMine] = useState<Mine | null>(null)
   const [pop, setPop] = useState(false)
+  // What your latest roll has left to pass to someone else, until you roll again.
+  const [gift, setGift] = useState<{ id: string; from: string; secret: boolean; purse: Purse } | null>(null)
   useEffect(() => { if (!pop) return; const t = setTimeout(() => setPop(false), 7000); return () => clearTimeout(t) }, [pop, mine])
   // The new result is at the top of the tray, which may be scrolled down to older rolls.
   useEffect(() => { document.querySelector('.sheet-up-body')?.scrollTo({ top: 0 }) }, [mine])
@@ -69,6 +75,11 @@ export function RollTable({ player, isGM, players, guest, fights, children }: { 
   const shared = useFeed('rolls', true)
   const hidden = useFeed('gm/rolls/list', isGM)
   // A guest's rolls are only for them: they show in their own list and are never saved.
+  const passed = useCollection<Passed>(at('passed'))
+  const waiting = useMemo(() => Object.entries(passed ?? {}).map(([id, p]) => ({ ...p, id })), [passed])
+  const passing = useMemo(() => ({ list: waiting, sides, player }), [waiting, sides, player])
+  // A guest's practice rolls don't use up anyone's dice.
+  const coming = (who: string, what: string, dice: Die[]) => (!guest && joins(what, dice) ? waitingFor(waiting, who) : [])
   const [practice, setPractice] = useState<(Roll & { id: string })[]>([])
   const keep = (who: string, what: string, faces: RollResult['faces'], damage: number | null) =>
     setPractice((l) => [{ id: `practice-${Date.now()}-${l.length}`, at: Timestamp.now(), player, who, what, faces, damage }, ...l].slice(0, SHOWN))
@@ -83,22 +94,28 @@ export function RollTable({ player, isGM, players, guest, fights, children }: { 
   const [arm, setArm] = useState(false)
   const armed = arm && !guest && !!destinyPool && destinyPool[side] > 0
   // A secret roll makes no sound, since that would give it away. It keeps the sound for "Show everyone".
-  const rollIt: RollIt = (who, what, dice, ...more) => rollThese(who, what, [...dice, ...pool], ...more)
-  // The same, for a pool that already has the tray's dice in it.
-  const rollThese: RollIt = (who, what, all, damage, sound, hidden, onResult) => {
+  const rollIt: RollIt = (who, what, dice, ...more) => rollThese(who, what, [...dice, ...pool, ...diceIn(coming(who, what, [...dice, ...pool]))], ...more)
+  // The same, for a pool that already has the tray's dice and any passed ones in it.
+  const rollThese: RollIt = (who, what, all, damage, sound, hidden, onResult, own) => {
+    const using = coming(who, what, all)
     const finish = (faces: Die[], name: string) => {
-      const { cleared, eased } = settle(faces), talents = [cleared && `${cleared} setback removed`, eased && `${eased} easier`].filter(Boolean).join(', ')
+      const { cleared, eased } = settle(faces), talents = [cleared && `${cleared} setback removed`, eased && `${eased} easier`, usedText(using)].filter(Boolean).join(', ')
       const label = talents ? `${name} (${talents})` : name
       const hide = guest || (isGM && (secret || !!hidden))
       const result = roll(faces)
-      setMine({ score: isScore(what), title: who === player ? label : `${who}: ${label}`, result, damage: damage ?? null, secret: hide })
+      const saved = doc(collection(db, at(hide ? 'gm/rolls/list' : 'rolls')))
+      setMine({ id: saved.id, score: isScore(what), title: who === player ? label : `${who}: ${label}`, result, damage: damage ?? null, secret: hide })
       setPop(true)
       if (!keepDice) setExtra(NONE)
       if (guest) { keep(who, label, result.faces, damage ?? null); onResult?.(result); return }
-      run(addDoc(collection(db, at(hide ? 'gm/rolls/list' : 'rolls')), {
+      setGift(own || isScore(what) || !canSpend(result) ? null : { id: saved.id, from: who, secret: hide, purse: { advantage: result.advantage, triumph: result.triumph } })
+      const batch = writeBatch(db)
+      batch.set(saved, {
         at: serverTimestamp(), player, who, what: label, faces: result.faces, damage: damage ?? null,
         ...(hide && sound ? { sound } : {}),
-      }))
+      })
+      for (const p of using) batch.delete(doc(db, at(`passed/${p.id}`)))
+      run(batch.commit())
       if (sound && !hide) play(sound)
       onResult?.(result)
     }
@@ -134,6 +151,8 @@ export function RollTable({ player, isGM, players, guest, fights, children }: { 
   const [asking, setAsking] = useState<Asking | null>(null)
   const secretBox = isGM && <label className={`secret-box ${secret ? 'warn-text' : ''}`}><input type="checkbox" checked={secret} onChange={(e) => setSecret(e.target.checked)} /> Roll in secret (only you see it)</label>
   const keepBox = <label className="secret-box"><input type="checkbox" checked={keepDice} onChange={(e) => setKeepDice(e.target.checked)} /> Keep these dice for every roll</label>
+  // On a phone it's under the big result, and not again in the list.
+  const pass = (id: string | undefined) => gift && gift.id === id && <PassDice key={gift.id} from={gift.from} secret={gift.secret} purse={gift.purse} onPay={(purse) => setGift({ ...gift, purse })} />
   const feed = (
     <ul className="feed">
       {rolls.length === 0 && <li className="muted">No rolls yet. {phone ? 'Tap' : 'Click'} any skill, weapon or team roll.</li>}
@@ -144,6 +163,7 @@ export function RollTable({ player, isGM, players, guest, fights, children }: { 
           <Faces faces={r.faces} />
           <div className={tone(r)}><Line r={r} /></div>
           <Hints r={r.result} where={settings(r.damage)} />
+          {!(phone && mine?.id === r.id) && pass(r.id)}
           {r.secret && !guest && <><button className="copy" onClick={() => reveal(r)}>Show everyone</button><button className="copy" onClick={() => run(deleteDoc(doc(db, at(`gm/rolls/list/${r.id}`))))}>Delete</button></>}
         </li>
       ))}
@@ -158,6 +178,7 @@ export function RollTable({ player, isGM, players, guest, fights, children }: { 
      <QuietContext.Provider value={guest || (isGM && secret)}>
      <TrayContext.Provider value={tray}>
      <AskContext.Provider value={setAsking}>
+     <PassContext.Provider value={passing}>
       <div className={`shell ${phone ? 'on-phone' : open ? 'docked' : 'with-bar'}`}>{children}</div>
       {phone && !open && (pop || error
         ? <div className="roll-pop" role="status">
@@ -175,7 +196,8 @@ export function RollTable({ player, isGM, players, guest, fights, children }: { 
           <button disabled={!pool.length} onClick={() => setExtra(NONE)}>Clear</button>
           <button className="primary roll-now" disabled={!pool.length} onClick={() => rollIt(player, 'Dice', [])}>{pool.length ? `Roll ${pool.length} ${pool.length === 1 ? 'die' : 'dice'}` : 'Tap dice to add them'}</button></>}>
           {error && <p className="bad-text">{error}</p>}
-          <div role="status">{mine && <div className="tray-result"><BigResult r={mine} guest={guest} /><Hints r={mine.result} where={settings(mine.damage)} /></div>}</div>
+          <div role="status">{mine && <div className="tray-result"><BigResult r={mine} guest={guest} /><Hints r={mine.result} where={settings(mine.damage)} />{pass(mine.id)}</div>}</div>
+          <WaitingDice run={run} />
           {destiny}
           <div className="dice-grid">
             {EXTRAS.map(([d, label]) => (
@@ -216,12 +238,14 @@ export function RollTable({ player, isGM, players, guest, fights, children }: { 
           {keepBox}
           {secretBox}
           {error && <p className="bad-text">{error}</p>}
+          <WaitingDice run={run} />
           {feed}
         </aside>
       )}
-      {asking && <RollWindow ask={asking} isGM={isGM} tray={pool} secret={asking.hidden ? <p className="warn-text small">Only you see this roll.</p> : secretBox}
+      {asking && <RollWindow ask={asking} isGM={isGM} tray={pool} passed={diceIn(coming(asking.who, asking.what, asking.dice))} secret={asking.hidden ? <p className="warn-text small">Only you see this roll.</p> : secretBox}
         destiny={destinyPool && !guest && destinyPool.light + destinyPool.dark > 0 ? { left: destinyPool[side], side, armed, onArm: setArm } : null} onClose={() => setAsking(null)}
         onRoll={(dice, what, hidden) => { setAsking(null); setOpen((o) => o && !phone); rollThese(asking.who, what, dice, asking.damage, asking.sound, asking.hidden || hidden) }} />}
+     </PassContext.Provider>
      </AskContext.Provider>
      </TrayContext.Provider>
      </QuietContext.Provider>

@@ -4,6 +4,7 @@ import {
 } from 'firebase/firestore'
 import { log } from './actions'
 import { encounterOver } from './careActions'
+import { clearPassed } from './passActions'
 import { at } from './campaign'
 import { db } from './firebase'
 import { derive, nowChars, type Sheet, type SpecInfo, talentRanks } from './rules/character'
@@ -44,7 +45,7 @@ export async function startEncounter(who: string, npcs: Record<string, Npc>, sho
   await log(who, 'Encounter started')
 }
 export async function endEncounter(who: string) {
-  await Promise.all([deleteDoc(stateRef()), deleteDoc(hiddenRef())])
+  await Promise.all([deleteDoc(stateRef()), deleteDoc(hiddenRef()), clearPassed()])
   await encounterOver(false)
   await log(who, 'Encounter ended')
 }

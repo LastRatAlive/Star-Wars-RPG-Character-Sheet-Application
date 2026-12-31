@@ -3,6 +3,7 @@
 import { addDoc, collection, deleteDoc, doc, getDoc, increment, runTransaction, serverTimestamp, setDoc, type Timestamp, type Transaction, updateDoc } from 'firebase/firestore'
 import { at } from './campaign'
 import { db } from './firebase'
+import { clearPassed } from './passActions'
 import type { Bio } from './model'
 import { derive, type Gear, type Sheet, type SpecInfo, talentRanks } from './rules/character'
 import type { Encounter } from './rules/encounter'
@@ -39,7 +40,7 @@ export const drop = (id: string) => deleteDoc(ref(id))
 
 // The GM's calendar. A new day is also a new scene.
 export const newScene = () => setDoc(clockRef(), { scene: increment(1), over: increment(1) }, { merge: true })
-export const endSession = () => setDoc(clockRef(), { scene: increment(1), over: increment(1), session: increment(1) }, { merge: true })
+export const endSession = () => Promise.all([setDoc(clockRef(), { scene: increment(1), over: increment(1), session: increment(1) }, { merge: true }), clearPassed()])
 export const passDays = (n: number, rested: string[]) => runTransaction(db, async (tx) => {
   const c: Clock = { ...CLOCK, ...(await tx.get(clockRef())).data() }
   const sheets = await Promise.all(rested.map((id) => tx.get(doc(db, at(`sheets/${id}`)))))
