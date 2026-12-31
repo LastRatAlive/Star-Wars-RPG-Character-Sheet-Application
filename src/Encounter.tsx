@@ -189,6 +189,8 @@ function AttackDialog({ enc, spec, targets, near, npcs, isGM, player, email, onR
   const [uses, setUses] = useState(1)
   const [purse, setPurse] = useState({ advantage: 0, triumph: 0 }) // left to spend
   const [sent, setSent] = useState<string | null>(null)
+  const [leaving, setLeaving] = useState(false) // tried to close with a hit not sent yet
+  const unsent = !!result?.succeeded && sent === null
   const [error, setError] = useState('')
   const [pc, setPc] = useState<{ id: string; stats: act.PcStats } | null>(null)
   const kindOf = (id: string) => targets.find((t) => t.id === id)?.kind ?? (spec.at === 'pc' && npcs[id] ? 'ally' : spec.at) // someone just taken down is no longer listed
@@ -215,7 +217,7 @@ function AttackDialog({ enc, spec, targets, near, npcs, isGM, player, email, onR
     rollIt(spec.who, `${w.name}${second ? ` and ${second.weapon.name}` : ''} at ${targetName}${edgeText(luck)}`, [...dice, ...extra], spec.damage === undefined ? undefined : spec.damage + plus.amount, weaponSound(w), spec.hidden, (raw) => { const r = { ...raw, advantage: raw.advantage + luck }; setResult(r); setPurse({ advantage: r.advantage, triumph: r.triumph }); setDamage((spec.damage ?? 0) + plus.amount + Math.max(0, r.success)) })
   }
   const send = (crit: boolean) => {
-    setError('')
+    setError(''); setLeaving(false)
     const hit: Hit = {
       encounter: enc.id, by: email, player, attacker: spec.hidden ? 'Someone' : spec.who, weapon: spec.hidden ? '' : inHand.weapon.name, kind: kindOf(mark), target: mark,
       damage: Math.max(0, Math.round(damage)), pierce: q.pierce, stun, crit: crit ? { roll: d100(), bonus } : null, close: isClose(inHand.weapon.skill),
@@ -236,7 +238,9 @@ function AttackDialog({ enc, spec, targets, near, npcs, isGM, player, email, onR
   const canPay = !!pay(purse, EXTRA_COST)
   const step = (label: string, n: number, set: (n: number) => void) => <span className="stepper"><i className={`die die-${label === 'Boost' ? 'b' : 's'}`} />{label} <button aria-label={`Less ${label}`} disabled={!n} onClick={() => set(n - 1)}>−</button><b>{n}</b><button aria-label={`More ${label}`} onClick={() => set(n + 1)}>+</button></span>
   return (
-    <BottomSheet title={`${spec.who}: ${w.name}`} onClose={onClose}>
+    <BottomSheet title={`${spec.who}: ${w.name}`} onClose={() => (unsent ? setLeaving(true) : onClose())} footer={unsent && leaving && <div className="unsent" role="alert">
+      <p className="warn-text">This hit on {name} hasn't been sent, so it won't do any damage. Press the Hit button first.</p>
+      <div className="row wrap"><button className="primary" onClick={() => setLeaving(false)}>Go back</button><button onClick={onClose}>Close without hitting</button></div></div>}>
       {error && <p className="bad-text">{error}</p>}
       {spec.rerolls?.map((n) => <p key={n} className={`${rerollGone(n) ? 'muted' : 'ok-text'} small`}>{n}</p>)}
       {!result ? <div className="attack">
