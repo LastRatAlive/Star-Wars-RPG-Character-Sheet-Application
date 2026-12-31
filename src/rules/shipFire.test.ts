@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Ship, Zone } from '../model'
 import type { CritRow } from './crits'
-import { aimDice, blankShip, canCrit, type EnemyShip, flying, gunLines, gunQualities, hitEnemy, hitUs, isDown, ourDefense, parseGuns, reloading, type Shot, shown, sizeDifficulty, spend, unhitEnemy, unhitUs } from './shipFire'
+import { aimDice, blankShip, canCrit, type EnemyShip, flying, gunLines, gunQualities, hitEnemy, hitUs, isDown, ourDefense, parseGuns, reloading, type Shot, shown, sizeDifficulty, spend, teamWeapons, unhitEnemy, unhitUs } from './shipFire'
 import type { Effect } from './shipRound'
 
 const rows: CritRow[] = [
@@ -113,5 +113,17 @@ describe('enemy ship pictures', () => {
     expect(shown({ ...e, listed: { id: 'r', name: 'Raider' } }).art).toBe(e.art)
     expect('art' in shown({ ...e, listed: { id: 'r', name: 'The Real Name' } })).toBe(false)
     expect('art' in shown(blankShip('Raider'))).toBe(false)
+  })
+})
+
+describe('a team\'s weapons', () => {
+  const gun = (name: string, team: string, over = {}) => ({ name, team, zone: 'fore', arc: 'Forward', damage: 6, crit: 3, range: 'Short', qualities: 'Slow-Firing 1', maxAmmo: null, ammo: null, online: true, ...over })
+  const ship = { zones: { fore: { integrity: 5, systems: {} } }, weapons: { t: gun('Turbolaser', 'alpha'), m: gun('Missiles', 'alpha', { maxAmmo: 10, ammo: 9 }), q: gun('Quad laser', 'beta') } } as unknown as Ship
+  const list = (s: Ship, round = 1, fired = {}) => teamWeapons(s, 'alpha', { round, fired }).map((w) => w.text)
+  it('lists only its own, with shots left', () => expect(list(ship)).toEqual(['Missiles: 9 left', 'Turbolaser']))
+  it('says what is keeping one from firing', () => {
+    expect(list(ship, 2, { m: 1 })).toEqual(['Missiles: 9 left, reloading', 'Turbolaser'])
+    expect(list(ship, 3, { m: 1 })).toEqual(['Missiles: 9 left', 'Turbolaser'])
+    expect(list({ ...ship, weapons: { m: { ...ship.weapons.m, ammo: 0 }, t: { ...ship.weapons.t, online: false } } })).toEqual(['Missiles: out of ammunition', 'Turbolaser: out of action'])
   })
 })

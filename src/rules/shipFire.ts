@@ -1,8 +1,9 @@
 import type { Arc, Crit, Ship, ZoneId } from '../model'
 import { critRow, critTotal, type CritRow, critShip, hullLimit, repairCrit, shieldsNow, strainFrom, strainLimit, toShipCrit } from './crits'
+import { weaponReady } from './combat'
 import { type Foe, type Score, upgradeDifficulty } from './encounter'
 import type { Die } from './roller'
-import type { Effect } from './shipRound'
+import type { Effect, ShipRound } from './shipRound'
 import { applyHit, netDefense } from './zones'
 
 // Ship weapons, enemy ships, and what a hit does to either side.
@@ -43,6 +44,18 @@ export const reloading = (fired: Record<string, number> | undefined, id: string,
   const at = fired?.[id], slow = gunQualities(qualities).slow
   return at === undefined || !slow ? 0 : Math.max(0, at + slow + 1 - round)
 }
+
+// Why one of our weapons can't fire this round, or nothing if it can.
+export const heldFire = (ship: Ship, id: string, round: Pick<ShipRound, 'fired' | 'round'>) => {
+  const w = ship.weapons[id]
+  return !weaponReady(ship, id) ? (w.ammo === 0 ? 'Out of ammunition' : 'Out of action') : reloading(round.fired, id, round.round, w.qualities) ? 'Reloading' : ''
+}
+// The weapons a team mans, each with its shots left or what's keeping it from firing.
+export const teamWeapons = (ship: Ship, team: string, round: Pick<ShipRound, 'fired' | 'round'>) => Object.entries(ship.weapons).filter(([, w]) => w.team === team).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, w]) => {
+  const why = heldFire(ship, id, round)
+  const notes = [w.maxAmmo !== null && w.ammo ? `${w.ammo} left` : '', why.toLowerCase()].filter(Boolean).join(', ')
+  return { id, why, text: notes ? `${w.name}: ${notes}` : w.name }
+})
 
 // What a hit has left to spend. A critical takes a triumph if there is one, or its rating in
 // advantage; each extra hit from a linked weapon takes 2 advantage.
