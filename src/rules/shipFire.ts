@@ -1,5 +1,5 @@
 import type { Arc, Crit, Ship, ZoneId } from '../model'
-import { critRow, critTotal, type CritRow, critShip, hullLimit, repairCrit, shieldsNow, strainFrom, strainLimit, toShipCrit } from './crits'
+import { critRow, critTotal, type CritRow, critShip, hullLimit, repairCrit, shieldsNow, speedNow, strainFrom, strainLimit, toShipCrit } from './crits'
 import { weaponReady } from './combat'
 import { type Foe, type Score, upgradeDifficulty } from './encounter'
 import type { Die } from './roller'
@@ -19,10 +19,11 @@ export interface EnemyShip {
   count: number // more than one for a squadron flying together; the threshold is for each
   weapons: EnemyGun[]; crits: Crit[]; notes: string
   art?: string
+  known?: boolean // the crew has looked it up, so players see its weapons and limits
   listed?: { id: string; name: string } // its entry in the GM's ship list, whatever players call it
 }
 // What players see of it: enough to aim, not how close it is to breaking.
-export interface ShownShip extends Foe { sil?: number; defense?: Record<Arc, number>; art?: string }
+export interface ShownShip extends Foe { known?: { armor: number; hull: number; strain: number; guns: string }; speed?: number; sil?: number; defense?: Record<Arc, number>; art?: string }
 
 const rank = (text: string, name: string) => { const m = new RegExp(`\\b${name}\\b\\s*(\\d+)?`, 'i').exec(text); return m ? +(m[1] ?? 1) : 0 }
 export const gunQualities = (text: string) => ({
@@ -30,13 +31,17 @@ export const gunQualities = (text: string) => ({
   linked: rank(text, 'linked'), slow: rank(text, 'slow-firing'), ion: /\bion\b/i.test(text),
 })
 
-// Average against something the same size or larger, and one harder for each size smaller.
-export const sizeDifficulty = (shooter: number, target: number) => 2 + Math.min(3, Math.max(0, shooter - target))
+// Average within one size either way, Easy against something two or more sizes larger, and from
+// two sizes smaller, one harder for each size.
+export const sizeDifficulty = (shooter: number, target: number) => {
+  const smaller = shooter - target
+  return smaller <= -2 ? 1 : smaller <= 1 ? 2 : Math.min(5, smaller + 1)
+}
 
 // Difficulty, defense and weapon dice for one shot. `against` holds effects that hinder it.
-export function aimDice(shooter: number, target: number, defense: number, qualities: string, against: Effect[] = []): Die[] {
+export function aimDice(shooter: number, target: number, defense: number, qualities: string, against: Effect[] = [], harder = 0): Die[] {
   const q = gunQualities(qualities), sum = (k: 'setback' | 'upgrade') => against.reduce((n, e) => n + e[k], 0)
-  return [...Array<Die>(q.accurate).fill('b'), ...upgradeDifficulty(sizeDifficulty(shooter, target), sum('upgrade')), ...Array<Die>(Math.max(0, defense) + q.inaccurate + sum('setback')).fill('s')]
+  return [...Array<Die>(q.accurate).fill('b'), ...upgradeDifficulty(sizeDifficulty(shooter, target), sum('upgrade') + harder), ...Array<Die>(Math.max(0, defense) + q.inaccurate + sum('setback')).fill('s')]
 }
 
 // A slow-firing weapon waits that many rounds after each shot.
@@ -94,8 +99,8 @@ export function shipState(e: EnemyShip) {
 // Under another name its picture stays with the GM, since it could give the ship away.
 export const isDisguised = (e: EnemyShip) => !!e.listed && e.listed.name !== e.name
 export const shown = (e: EnemyShip, init?: Score): ShownShip => ({
-  name: e.name, state: shipState(e), down: isDown(e), melee: 0, ranged: 0, adversary: 0, sil: e.silhouette,
-  defense: Object.fromEntries(ARCS.map((a) => [a, shieldsNow(e, e.defense[a], a)])) as Record<Arc, number>, ...(init && { init }), ...(e.art && !isDisguised(e) && { art: e.art }),
+  name: e.name, state: shipState(e), down: isDown(e), melee: 0, ranged: 0, adversary: 0, sil: e.silhouette, speed: speedNow(e),
+  defense: Object.fromEntries(ARCS.map((a) => [a, shieldsNow(e, e.defense[a], a)])) as Record<Arc, number>, ...(init && { init }), ...(e.known && { known: { armor: e.armor, hull: hullLimit(e), strain: strainLimit(e), guns: e.weapons.map((w) => `${w.name} (${w.arc}, ${w.range.toLowerCase()}, damage ${w.damage})`).join('; ') } }), ...(e.art && !isDisguised(e) && { art: e.art }),
 })
 
 export interface EnemyChange { hull: number; strain: number; crit: Crit | null }

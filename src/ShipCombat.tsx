@@ -11,7 +11,7 @@ import { useCollection, useDoc } from './data'
 import { actorsOf } from './actors'
 import { Initiative, type Run } from './Encounter'
 import { db } from './firebase'
-import type { Bio, Craft, CrewMember, Department, Member, Ship, StationId, StationInfo, ZoneId } from './model'
+import type { Arc, Bio, Craft, CrewMember, Department, Member, Ship, StationId, StationInfo, ZoneId } from './model'
 import { DicePool, useAnnounce, useRoll } from './Rolls'
 import { Joining } from './Pass'
 import { nowChars, type Sheet, type SkillInfo, talentRanks } from './rules/character'
@@ -22,8 +22,12 @@ import { drugged } from './rules/drugs'
 import { commandDice } from './rules/dice'
 import { currentSlot, slots } from './rules/encounter'
 import { describe, type Die, type RollResult } from './rules/roller'
-import { askText, bonusDamage, canOrder, type Check, type Due, type Effect, effectText, type Gives, givesText, helping, type Order, ORDERS, outcome, powerEffects, type ShipRound, type ShipTurn, usedBy, withEffects } from './rules/shipRound'
-import { type EnemyShip, heldFire, teamWeapons } from './rules/shipFire'
+import { askText, bonusDamage, canOrder, type Check, type Due, type Effect, effectText, type Gives, givesText, helping, type Order, ORDERS, outcome, type Picked, powerEffects, type ShipRound, type ShipTurn, usedBy, withEffects } from './rules/shipRound'
+import { ARCS, type EnemyShip, heldFire, ourDefense, teamWeapons } from './rules/shipFire'
+import { speedNow } from './rules/crits'
+import { US } from './rules/flight'
+import { Distances, FlyPanel } from './Flight'
+import { angledNow } from './flightNow'
 import { actionSound, teamSound } from './rules/sounds'
 import { AddShip, EnemyPanel, FireDialog, type Gun, type Target } from './ShipFire'
 import * as act from './shipRoundActions'
@@ -104,7 +108,7 @@ export function ShipPage(p: Aboard) {
   const held = Object.values(members).some((m) => m.station === 'engineering' && stationFor(inOrderNow(round, m.name)?.who ?? '', 'engineering', bios))
   const engineer = me.isGM ? turn?.station === 'engineering' || (!held && slots(round).length > 0) : me.station === 'engineering' && posted
   const shared = { ...p, teams, skills, effects, run, posted }
-  const acting = wing && now ? <WingPanel key={now.id + round.round} id={now.id.slice(5)} wing={wing} round={round} craft={craft} targets={targetsOf(round)} can={me.isGM || wing.by === me.name} />
+  const acting = wing && now ? <WingPanel key={now.id + round.round} id={now.id.slice(5)} wing={wing} round={round} craft={craft} targets={targetsOf(round)} can={me.isGM || wing.by === me.name} isGM={me.isGM} run={run} />
             : turn && now ? <Officer key={now.id + round.round} slot={now.id} turn={turn} {...shared} />
             : !(me.isGM && now && enemies?.[now.id]) && <section className="panel"><h2>{!now ? slots(round).length ? 'Round over' : 'Ship combat' : now.side === 'foe' ? now.name : "An officer's turn"}</h2>
                 <p className="muted">{!now ? slots(round).length ? 'Everyone has gone.' : 'Waiting for initiative.' : now.side === 'foe' ? 'The enemy is acting.' : 'Waiting for an officer to take it.'}</p>
@@ -113,8 +117,8 @@ export function ShipPage(p: Aboard) {
   const crit = ship.crits.some((c) => c.pick) && me.isGM && <p className="panel warn-text">A critical hit is waiting for you to pick a system, in GM control under Critical hits.</p>
   const asleep = me.isGM ? wakeable(ship) : []
   const wake = asleep.length > 0 && <section className="panel row wrap" role="note"><span className="warn-text">Repaired sections still have systems switched off: {asleep.map((s) => `${s.name} (${s.zone})`).join(', ')}.</span><button onClick={() => run(wakeSystems(me.name, asleep))}>Bring them back online</button></section>
-  const rally = me.isGM && round.due.filter((d) => d.rally).map((d) => <Rally key={d.id} due={d} crew={crew} who={me.name} run={run} />)
-  const order = <ShipOrder round={round} me={me} run={run} />, inEffect = <InEffect effects={effects} teams={departments} skills={skills} isGM={me.isGM} run={run} />
+  const rally = me.isGM && round.due.filter((d) => d.rally).map((d) => <Rally key={d.id} due={d} crew={crew} people={d.heal ? Object.entries(sheets ?? {}).filter(([k, x]) => x.wounds > 0 && bios[k]).map(([k]) => [k, bios[k].name]) : []} who={me.name} run={run} />)
+  const order = <><ShipOrder round={round} me={me} run={run} /><Distances round={round} isGM={me.isGM} run={run} /></>, inEffect = <InEffect effects={effects} teams={departments} skills={skills} isGM={me.isGM} run={run} />
   const muster = me.isGM && <Muster round={round} craft={craft} members={members} bios={bios} npcs={npcs} email={me.email} run={run} />
   const power = engineer && <PowerPanel ship={ship} canAct run={run} />, teamList = <Teams {...shared} />
   const changes = <Changes who={me.name} run={run} />, end = <section className="panel"><EndShip onEnd={() => run(act.endShip(me.name))} /></section>
@@ -191,7 +195,10 @@ function Muster({ round, craft, members, bios, npcs, email, run }: { npcs: Recor
 }
 
 // What a battery or an officer can shoot at, and with.
-const targetsOf = (round: ShipRound): Target[] => Object.entries(round.foes).filter(([, f]) => !f.down && f.defense).map(([id, f]) => ({ id, name: f.name, state: f.state, sil: f.sil ?? 5, defense: f.defense! }))
+const targetsOf = (round: ShipRound): Target[] => Object.entries(round.foes).filter(([, f]) => !f.down && f.defense).map(([id, f]) => ({ id, name: f.name, state: f.state, sil: f.sil ?? 5, defense: weakened(round, id, angledNow(round, id, f.defense!)) }))
+// Comms slicing takes a point off one side.
+const weakened = (round: ShipRound, id: string, d: Record<Arc, number>) => round.effects.reduce((x, e) => (e.foe === id && e.lower ? { ...x, [e.lower]: Math.max(0, x[e.lower] - 1) } : x), d)
+const topSpeed = (ship: Ship, effects: Effect[]) => { const v = speedNow(ship); return v && v + effects.reduce((n, e) => n + (e.speed ?? 0), 0) }
 function gunsFor(ship: Ship, round: ShipRound, effects: Effect[], check: Check, base: Die[], which: (id: string, team: string) => boolean): (Gun & { helped: string[] })[] {
   return Object.entries(ship.weapons).filter(([id, w]) => which(id, w.team)).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, w]) => {
     const help = helping(effects, { ...check, gun: w.zone })
@@ -247,7 +254,7 @@ function Officer({ slot, turn, ship, craft, crew, round, teams, skills, effects,
   const can = (me.isGM || turn.by === me.name) && !!(sheet || npc)
   const left = ORDERS - turn.orders.length
 
-  const give = (kind: 'action' | 'team', name: string, check: Check, base: Die[], gives: Gives | undefined, pick: { team?: string; zone?: ZoneId; craft?: string }, sound?: string) => {
+  const give = (kind: 'action' | 'team', name: string, check: Check, base: Die[], gives: Gives | undefined, pick: Picked, sound?: string) => {
     if (busy) return
     const help = helping(effects, check)
     setBusy(true)
@@ -256,13 +263,13 @@ function Officer({ slot, turn, ship, craft, crew, round, teams, skills, effects,
       const oid = act.newId()
       const ask = [askText(r), npc && gives?.cost && `The GM adds ${gives.cost} strain to ${turn.who}`].filter(Boolean).join('. ')
       const order: Order = { id: oid, kind, name, said: said.trim(), result: outcomeText(r), ...(ask && { ask }), ...(check.team && { team: check.team }) }
-      const place = act.placeOrder(slot, order, help.map((e) => e.id), outcome(oid, name, gives, r, { ...pick, more: sheet && data ? ranksOf(talentRanks(sheet, data.specs), 'SOLREP') : 0 }))
+      const place = act.placeOrder(slot, order, help.map((e) => e.id), outcome(oid, name, gives, r, { ...pick, jump: round.jump, ...(pick.foe && { lower: lowerable(pick.foe) }), more: sheet && data ? ranksOf(talentRanks(sheet, data.specs), 'SOLREP') : 0 }))
       run(Promise.all([place, gives?.cost && id ? bump(id, 'strain', gives.cost) : null]).then(() => setSaid('')).finally(() => setBusy(false)))
     })
   }
   // Firing is an order too, but the shot picks its own difficulty.
   const [firing, setFiring] = useState<{ kind: 'action' | 'team'; name: string; team?: string; base: Die[]; check: Check; which: (id: string, team: string) => boolean } | null>(null)
-  const targets = targetsOf(round)
+  const targets = targetsOf(round), lowerable = (foe: string) => { const d = targets.find((t) => t.id === foe)?.defense; return d && ARCS.reduce((a, b) => (d[b] > d[a] ? b : a)) }
   const baseFor = (t: Team) => [...commandDice(t.d.rank, rankOf(skillOf(t, skills)), t.setback, info?.rapport?.[t.id]), ...helps(skillOf(t, skills))]
   const fire = (t: Team) => setFiring({ kind: 'team', name: t.d.name, team: t.id, base: baseFor(t), check: { team: t.id, skill: skillOf(t, skills), officer: true }, which: (_, team) => team === t.id })
   const [oid, setOid] = useState('')
@@ -297,14 +304,16 @@ function Officer({ slot, turn, ship, craft, crew, round, teams, skills, effects,
           <h3>Command a team</h3>
           {own.map(teamRow)}
           <details open={!own.length}><summary>{own.length ? "Another officer's team" : 'Teams'} ({others.length})</summary>{others.map(teamRow)}</details>
+          <FlyPanel k={US} who={ship.name} sil={ship.silhouette} top={topSpeed(ship, effects)} handling={ship.handling} dice={withEffects([...ownDice('PILOTSP'), ...helps('PILOTSP')], helping(effects, { skill: 'PILOTSP', officer: true }))} defense={angledNow(round, US, Object.fromEntries(ARCS.map((a) => [a, ourDefense(ship, a, effects)])) as Record<Arc, number>)}
+            rivals={targets.map((t) => ({ key: t.id, name: t.name, sil: t.sil, top: round.foes[t.id]?.speed ?? 3 }))} round={round} can isGM={me.isGM} slot={slot} run={run} />
           <Move teams={teams} ship={ship} onMove={send} />
           <Launch craft={craft} waiting={round.due.flatMap((d) => d.launch ?? [])} onLaunch={(c, name) => { const o = act.newId(); run(act.placeOrder(slot, { id: o, kind: 'move', name: `Launch ${name}`, said: '', result: 'Launching' }, [], { effect: null, due: { id: `${o}l`, text: `${turn.who}: launch ${name}`, strain: 0, hull: 0, zone: '', launch: c } })) }} />
           {canOrder(turn.orders, 'action') && info && <><h3>Special actions</h3>
-            {info.actions.map((a, i) => skills[a.skill] && <Special key={a.name} name={a.name} effect={a.effect} idle={!!info.gives?.[i]?.fire && !targets.length} does={explain(info.gives?.[i], departments, skills)} skill={skills[a.skill].name} gives={info.gives?.[i]} teams={departments} ship={ship} busy={busy}
+            {info.actions.map((a, i) => skills[a.skill] && <Special key={a.name} name={a.name} effect={a.effect} idle={!!info.gives?.[i]?.fire && !targets.length} does={explain(info.gives?.[i], departments, skills)} skill={skills[a.skill].name} gives={info.gives?.[i]} teams={departments} ship={ship} targets={targets} slow={Object.entries(ship.weapons).filter(([w]) => heldFire(ship, w, round) === 'Reloading').map(([w, x]) => [w, x.name])} busy={busy}
               dice={withEffects([...ownDice(a.skill), ...helps(a.skill)], helping(effects, { skill: a.skill, officer: true }))}
               onGive={(pick) => info.gives?.[i]?.fire && targets.length ? setFiring({ kind: 'action', name: a.name, base: [...ownDice(a.skill), ...helps(a.skill)], check: { skill: a.skill, officer: true }, which: (w) => { const f = info.gives![i].fire!; return f === 'any' || f.includes(w) } }) : give('action', a.name, { skill: a.skill, officer: true }, [...ownDice(a.skill), ...helps(a.skill)], info.gives?.[i], pick, actionSound(a))} />)}</>}
         </>}
-      {firing && <FireDialog who={firing.kind === 'team' ? firing.name : turn.who} dice={firing.base} sil={ship.silhouette} targets={targets} guns={gunsFor(ship, round, effects, firing.check, firing.base, firing.which)}
+      {firing && <FireDialog who={firing.kind === 'team' ? firing.name : turn.who} dice={firing.base} sil={ship.silhouette} round={round} from={US} targets={targets} guns={gunsFor(ship, round, effects, firing.check, firing.base, firing.which)}
         onRoll={(g, t, r) => { const o = act.newId(); setOid(o)
           return act.placeOrder(slot, { id: o, kind: firing.kind, name: firing.name, said: said.trim() || `${g.name} at ${t.name}`, result: outcomeText(r), gun: g.id, ...(firing.team && { team: firing.team }) }, (g as Gun & { helped: string[] }).helped, { effect: null, due: null }).then(() => setSaid('')) }}
         onHit={(g, t, shot) => act.landHit(oid + act.newId(), `${g.name} hits ${t.name}`, t.id, shot)} onClose={() => setFiring(null)} />}
@@ -314,14 +323,16 @@ function Officer({ slot, turn, ship, craft, crew, round, teams, skills, effects,
 const skillOf = (t: Team, skills: Record<string, SkillInfo>) => t.d.commandSkill ?? Object.keys(skills).find((k) => skills[k].name === t.d.skill) ?? ''
 const officerDice = (s: Sheet, skill: string, skills: Record<string, SkillInfo>) => drugged(commandDice(nowChars(s)[skills[skill].char], s.skills[skill] ?? 0, 0), s.under, skill, skills[skill].char)
 
-function Special({ name, effect, idle, does, skill, gives, teams, ship, dice, busy, onGive }: { ship: Ship; name: string; effect: string; idle: boolean; does: string; skill: string; gives?: Gives; teams: Record<string, Department>; dice: Die[]; busy: boolean; onGive: (pick: { team?: string; zone?: ZoneId }) => void }) {
+function Special({ targets, slow, name, effect, idle, does, skill, gives, teams, ship, dice, busy, onGive }: { targets: Target[]; slow: [string, string][]; ship: Ship; name: string; effect: string; idle: boolean; does: string; skill: string; gives?: Gives; teams: Record<string, Department>; dice: Die[]; busy: boolean; onGive: (pick: Picked) => void }) {
   const [pick, setPick] = useState('')
-  const choices: [string, string][] = gives?.pick === 'team' ? Object.entries(teams).map(([k, d]): [string, string] => [k, d.name]).sort(([, a], [, b]) => a.localeCompare(b)) : gives?.pick === 'zone' ? (gives.defense ? ARC_NAMES : ZONES).map((z) => [z, gives.hull ? `${z} (${zoneState(ship.zones[z])})` : z]) : []
+  const choices: [string, string][] = gives?.pick === 'team' ? Object.entries(teams).map(([k, d]): [string, string] => [k, d.name]).sort(([, a], [, b]) => a.localeCompare(b)) : gives?.pick === 'zone' ? (gives.defense ? ARC_NAMES : ZONES).map((z) => [z, gives.hull ? `${z} (${zoneState(ship.zones[z])})` : z]) : gives?.pick === 'foe' ? targets.map((t) => [t.id, t.name]) : gives?.pick === 'gun' ? slow : []
+  const nobody = gives?.pick === 'foe' && !choices.length ? 'No enemy ship to use it on yet' : gives?.pick === 'gun' && !choices.length ? 'No weapon is reloading' : ''
+  const word = gives?.pick === 'foe' ? 'ship' : gives?.pick === 'gun' ? 'weapon' : gives?.pick
   return (
     <div className="order-row special">
-      <details><summary><b>{name}</b> <small className="muted">{skill}</small><small className={`gives ${gives ? '' : 'warn-text'}`}>{idle ? 'No enemy ship to fire at yet' : does}</small></summary><p>{effect}</p></details>
-      {choices.length > 0 && <select aria-label={`${gives!.pick} for ${name}`} value={pick} onChange={(e) => setPick(e.target.value)}><option value="">Which {gives!.pick}?</option>{choices.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}
-      <DicePool dice={dice} /><button className="primary" disabled={busy || idle || (choices.length > 0 && !pick)} onClick={() => onGive(gives?.pick === 'team' ? { team: pick } : gives?.pick === 'zone' ? { zone: pick as ZoneId } : {})}>Give</button>
+      <details><summary><b>{name}</b> <small className="muted">{skill}</small><small className={`gives ${gives ? '' : 'warn-text'}`}>{idle ? 'No enemy ship to fire at yet' : nobody || does}</small></summary><p>{effect}</p></details>
+      {choices.length > 0 && <select aria-label={`${word} for ${name}`} value={pick} onChange={(e) => setPick(e.target.value)}><option value="">Which {word}?</option>{choices.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}
+      <DicePool dice={dice} /><button className="primary" disabled={busy || idle || !!nobody || (choices.length > 0 && !pick)} onClick={() => onGive(gives?.pick === 'team' ? { team: pick } : gives?.pick === 'zone' ? { zone: pick as ZoneId } : gives?.pick === 'foe' ? { foe: pick } : gives?.pick === 'gun' ? { gun: pick } : {})}>Give</button>
     </div>
   )
 }
@@ -356,7 +367,7 @@ function Teams({ ship, craft, crew, departments, round, teams, skills, effects, 
         {mine && u.fire && <button title="The team's own dice" onClick={() => setGunTeam(t)}>Fire alone</button>}
         {mine && u.command && <button title="The team's own dice against Average difficulty" disabled={!!u.stuck || (u.options.length > 0 && !pick)} onClick={() => alone(t)}>{t.d.gives?.label ? `${t.d.gives.label} alone` : 'Act alone'}</button>}
         {me.isGM && round.alone[t.id] && <button onClick={() => run(act.freeTeam(t.id))}>Take back</button>}</div> })}</details>
-      {gunTeam && <FireDialog who={gunTeam.d.name} dice={[]} sil={ship.silhouette} targets={targets} guns={gunsFor(ship, round, effects, { team: gunTeam.id, skill: skillOf(gunTeam, skills), officer: false }, commandDice(gunTeam.d.rank, 0, gunTeam.setback), (_, team) => team === gunTeam.id)}
+      {gunTeam && <FireDialog who={gunTeam.d.name} dice={[]} sil={ship.silhouette} round={round} from={US} targets={targets} guns={gunsFor(ship, round, effects, { team: gunTeam.id, skill: skillOf(gunTeam, skills), officer: false }, commandDice(gunTeam.d.rank, 0, gunTeam.setback), (_, team) => team === gunTeam.id)}
         onRoll={(g, t, r) => act.teamAlone(gunTeam.id, `${g.name} at ${t.name}. ${outcomeText(r)}`, (g as Gun & { helped: string[] }).helped, { effect: null, due: null }, g.id)}
         onHit={(g, t, shot) => act.landHit(act.newId(), `${g.name} hits ${t.name}`, t.id, shot)} onClose={() => setGunTeam(null)} />}</section>
   )
@@ -387,11 +398,12 @@ function InEffect({ effects, teams, skills, isGM, run }: { effects: Effect[]; te
 }
 
 // The medical team succeeded: who goes back to work is the GM's choice.
-function Rally({ due, crew, who, run }: { due: Due; crew: Record<string, CrewMember>; who: string; run: Run }) {
+function Rally({ due, crew, people, who, run }: { people: [string, string][]; due: Due; crew: Record<string, CrewMember>; who: string; run: Run }) {
   const [id, setId] = useState(''), list = woundedCrew(crew)
   return <section className="panel row wrap" role="note"><span><b>{due.text}</b> can get one wounded crew member back on duty.</span>
     <select aria-label="Who goes back on duty" value={id} onChange={(e) => setId(e.target.value)}><option value="">Who?</option>{list.map(([k, c]) => <option key={k} value={k}>{c.name}, {c.role}</option>)}</select>
-    <button className="primary" disabled={!list.some(([k]) => k === id)} onClick={() => run(act.rally(who, due, id))}>Back on duty</button><button onClick={() => run(act.rally(who, due, null))}>Nobody</button></section>
+    <button className="primary" disabled={!list.some(([k]) => k === id)} onClick={() => run(act.rally(who, due, id))}>Back on duty</button>
+    {people.map(([k, name]) => <button key={k} onClick={() => run(act.heal(who, due, k, name))}>Heal {name} ({due.heal})</button>)}<button onClick={() => run(act.rally(who, due, null))}>Nobody</button></section>
 }
 
 function Changes({ who, run }: { who: string; run: Run }) {

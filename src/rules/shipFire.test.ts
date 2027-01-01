@@ -18,7 +18,7 @@ const ship = { armor: 5, hullTrauma: 0, hullThreshold: 45, systemStrain: 0, stra
 
 describe('aiming', () => {
   it('is harder against smaller ships', () => {
-    expect([sizeDifficulty(5, 5), sizeDifficulty(5, 8), sizeDifficulty(5, 4), sizeDifficulty(5, 3), sizeDifficulty(5, 1)]).toEqual([2, 2, 3, 4, 5])
+    expect([8, 7, 6, 5, 4, 3, 2, 1, 0].map((target) => sizeDifficulty(5, target))).toEqual([1, 1, 2, 2, 2, 3, 4, 5, 5])
   })
   it('adds defense, weapon qualities and hindering effects', () => {
     expect(aimDice(5, 5, 1, 'Accurate 1, Linked 3').join('')).toBe('bpps')
@@ -74,7 +74,7 @@ describe('hitting an enemy ship', () => {
     expect([flying(r.ship), unhitEnemy(r.ship, r.did).hullTrauma]).toEqual([3, 0])
   })
   it('never shows players its hull or armor', () => {
-    expect(Object.keys(shown(enemy({ hullTrauma: 20 }))).sort()).toEqual(['adversary', 'defense', 'down', 'melee', 'name', 'ranged', 'sil', 'state'])
+    expect(Object.keys(shown(enemy({ hullTrauma: 20 }))).sort()).toEqual(['adversary', 'defense', 'down', 'melee', 'name', 'ranged', 'sil', 'speed', 'state'])
     expect(shown(enemy({ hullTrauma: 20 })).state).toBe('badly damaged')
   })
 })

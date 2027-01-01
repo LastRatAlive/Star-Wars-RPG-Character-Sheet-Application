@@ -318,14 +318,19 @@ service cloud.firestore {
           && resource.data.init.keys().toSet().hasAll(request.resource.data.turns.keys());
         // In a ship fight, officers' orders also leave effects, use up teams, and ask the GM's app
         // for repairs, or to land a hit on an enemy ship. However a request is written, the app only
-        // ever repairs our ship, uses up its ammunition, or harms an enemy one.
-        allow update: if id == 'ship' && isPlayer() && changesOnly(['turns', 'effects', 'due', 'alone', 'fired'])
+        // ever repairs our ships, uses up ammunition, adds a little strain from hard flying, or harms an
+        // enemy one. Everyone can see how ships are flying, and the GM can put any of them right.
+        allow update: if id == 'ship' && isPlayer() && changesOnly(['turns', 'effects', 'due', 'alone', 'fired', 'flight', 'gaps', 'gains', 'jump'])
           && request.resource.data.turns is map
           && resource.data.init.keys().toSet().hasAll(request.resource.data.turns.keys())
           && request.resource.data.effects is list && request.resource.data.effects.size() <= 60
           && request.resource.data.due is list && request.resource.data.due.size() <= 40
           && request.resource.data.alone is map && request.resource.data.alone.size() <= 60
-          && request.resource.data.get('fired', {}) is map && request.resource.data.get('fired', {}).size() <= 200;
+          && request.resource.data.get('fired', {}) is map && request.resource.data.get('fired', {}).size() <= 200
+          && request.resource.data.get('flight', {}) is map && request.resource.data.get('flight', {}).size() <= 60
+          && request.resource.data.get('gaps', {}) is map && request.resource.data.get('gaps', {}).size() <= 200
+          && request.resource.data.get('gains', {}) is map && request.resource.data.get('gains', {}).size() <= 200
+          && request.resource.data.get('jump', 0) is int;
       }
       // Hits waiting for the GM's app, which alone knows the enemy's soak and wounds. Players may
       // only hit enemies.

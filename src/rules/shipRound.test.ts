@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Ship } from '../model'
 import { currentSlot, turnKey } from './encounter'
-import { askText, givesText, applyDue, bonusDamage, canOrder, disembark, reboard, type Effect, effectText, enemyShip, type Gives, helping, newShipRound, nextShipRound, type Order, outcome, powerEffects, type ShipRound, undoDue, usedBy, withEffects } from './shipRound'
+import { askText, givesText, applyDue, bonusDamage, canOrder, disembark, reboard, type Effect, effectText, enemyShip, type Gives, helping, newShipRound, nextShipRound, type Order, outcome, powerEffects, type ShipRound, undoDue, usedBy, withEffects, jumpAfter } from './shipRound'
 
 const order = (kind: Order['kind'], team?: string): Order => ({ id: 'o', kind, name: '', said: '', result: '', ...(team && { team }) })
 const eff = (over: Partial<Effect>): Effect => ({ id: 'e', order: 'e', name: 'E', boost: 0, setback: 0, upgrade: 0, calm: 0, next: false, note: '', ...over })
@@ -140,5 +140,26 @@ describe('what teams do', () => {
     expect(askText({ advantage: 2, triumph: 0, despair: 0 })).toBe('2 advantage: ask the GM how to spend it')
     expect(askText({ advantage: -1, triumph: 1, despair: 0 })).toBe('1 triumph: ask the GM how to spend it. 1 threat: the GM decides what it costs')
     expect(askText({ advantage: 0, triumph: 0, despair: 0 })).toBe('')
+  })
+})
+
+describe('special actions that change the battle', () => {
+  const won = (success: number) => ({ success, succeeded: true })
+  it('removes a setback for each success', () => expect(outcome('a', 'Order', { all: 'teams', calm: 'each', until: 'next' }, won(3)).effect).toMatchObject({ calm: 3, next: true }))
+  it('works on the enemy picked', () => {
+    expect(outcome('a', 'Ultimatum', { pick: 'foe', foeStrain: 'each' }, won(2), { foe: 'raider' })).toMatchObject({ effect: null, due: { foe: { id: 'raider', strain: 2 } } })
+    expect(outcome('a', 'Slice', { pick: 'foe', slice: true, until: 'round' }, won(1), { foe: 'raider', lower: 'aft' }).effect).toMatchObject({ foe: 'raider', lower: 'aft' })
+    expect(outcome('a', 'Look up', { pick: 'foe', reveal: true }, won(1), { foe: 'raider' }).due).toMatchObject({ foe: { id: 'raider', reveal: true } })
+  })
+  it('heals, speeds up and readies a weapon', () => {
+    expect(outcome('a', 'Triage', { rally: true, heal: 'each' }, won(2)).due).toMatchObject({ rally: true, heal: 2 })
+    expect(outcome('a', 'Redline', { speed: 1, until: 'round' }, won(1)).effect).toMatchObject({ speed: 1 })
+    expect(outcome('a', 'Clear', { pick: 'gun', ready: true }, won(1), { gun: 'missiles' })).toMatchObject({ ready: 'missiles', effect: null, due: null })
+  })
+  it('counts down to a jump', () => {
+    expect([jumpAfter(undefined, 1), jumpAfter(undefined, 5), jumpAfter(3, 2), jumpAfter(1, 4)]).toEqual([3, 1, 1, 0])
+    expect(nextShipRound({ ...newShipRound('r'), jump: 2 }).jump).toBe(1)
+    expect(nextShipRound({ ...newShipRound('r'), jump: 0 })).not.toHaveProperty('jump')
+    expect(outcome('a', 'Plot', { jump: true }, { success: 0, succeeded: false }, { jump: 2 })).toEqual({ effect: null, due: null })
   })
 })

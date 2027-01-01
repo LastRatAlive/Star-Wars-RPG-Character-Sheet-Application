@@ -1,17 +1,18 @@
 // Every change a ship fight makes to the database.
 import { collection, deleteDoc, deleteField, doc, FieldPath, getDoc, getDocs, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch, type Timestamp } from 'firebase/firestore'
-import { advanceRound, beginCombat, finishCombat, log } from './actions'
+import { advanceRound, beginCombat, bump, finishCombat, log } from './actions'
 import { at } from './campaign'
 import { lastFightOver } from './careActions'
 import { db } from './firebase'
 import { clearPassed } from './passActions'
-import type { Craft, CrewMember, Ship, StationId, ZoneId } from './model'
+import type { Arc, Craft, CrewMember, Ship, StationId, ZoneId } from './model'
 import { movedTo, placeOf } from './rules/hangar'
 import { asAllies, type CraftChange, hitCraft, unhitCraft, type Wing, wingKey } from './rules/wings'
 import type { Score } from './rules/encounter'
 import { loadCrits } from './useCharacters'
 import { type EnemyChange, type EnemyShip, hitEnemy, hitUs, type OurChange, type Shot, shown, unhitEnemy, unhitUs } from './rules/shipFire'
-import { applyDue, canOrder, type Done, doneText, type Due, type Effect, newShipRound, nextShipRound, type Order, type ShipRound, undoDue, usedBy } from './rules/shipRound'
+import { afterMove, angle, type Band, type Course, flyTo, gained, gapTo, type Move, movesLeft, speedIn, withGap } from './rules/flight'
+import { applyDue, canOrder, type Done, doneText, type Due, type Effect, type Made, newShipRound, nextShipRound, type Order, type ShipRound, undoDue, usedBy } from './rules/shipRound'
 
 export const newId = () => Math.random().toString(36).slice(2, 10)
 const roundRef = () => doc(db, at('combat/ship'))
@@ -103,7 +104,7 @@ export const changeListed = (id: string, fn: (e: EnemyShip) => EnemyShip) => run
   tx.set(listedRef(id), fn(e.data() as EnemyShip))
 })
 // Kept for later fights, with the damage it has now.
-export const saveToShipyard = ({ listed, ...e }: EnemyShip) => listed ? setDoc(doc(db, at(`gm/shipyard/list/${listed.id}`)), { ...e, name: listed.name }) : setDoc(doc(db, at(`gm/shipyard/list/${e.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || newId()}`)), e)
+export const saveToShipyard = ({ listed, ...e }: EnemyShip) => listed ? setDoc(doc(db, at(`gm/shipyard/list/${listed.id}`)), { ...e, name: listed.name, known: false }) : setDoc(doc(db, at(`gm/shipyard/list/${e.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || newId()}`)), e)
 export const enemyShipDone = (id: string, done: boolean) => updateDoc(roundRef(), new FieldPath('foeTurns', id), done)
 
 // Two officers may tap at once; the first one gets the turn.
@@ -117,27 +118,62 @@ export const giveBackTurn = (slot: string) => change((r) => { const turns = { ..
 
 // Records an order and everything that follows from it in one step, so two officers can't use the
 // same team or the same one-off bonus.
-export const placeOrder = (slot: string, order: Order, used: string[], made: { effect: Effect | null; due: Due | null }) => change((r) => {
+export const placeOrder = (slot: string, order: Order, used: string[], made: Made, also?: (r: ShipRound) => Partial<ShipRound>) => change((r) => {
   const turn = r.turns[slot]
   if (!turn || turn.done) throw new Error('That turn is over')
   if (!canOrder(turn.orders, order.kind)) throw new Error('No order left for that this turn')
   if (order.kind === 'team' && order.team && usedBy(r, order.team)) throw new Error('That team has already acted this round')
+  const more = also?.(r)
   return {
+    ...more,
     turns: { ...r.turns, [slot]: { ...turn, orders: [...turn.orders, order] } },
     effects: [...r.effects.filter((e) => !(e.next && used.includes(e.id))), ...(made.effect ? [made.effect] : [])],
-    due: [...r.due, ...(made.due ? [made.due] : []), ...ammoFor(order)],
+    due: [...(more?.due ?? r.due), ...(made.due ? [made.due] : []), ...ammoFor(order)],
+    ...(made.jump !== undefined && { jump: made.jump }), ...(made.ready && { fired: Object.fromEntries(Object.entries(r.fired ?? {}).filter(([k]) => k !== made.ready)) }),
     ...(order.gun && { fired: { ...r.fired, [order.gun]: r.round } }),
   }
 })
 const ammoFor = (o: Pick<Order, 'id' | 'gun'>): Due[] => (o.gun ? [{ id: `${o.id}a`, text: 'Ammunition', strain: 0, hull: 0, zone: '', ammo: o.gun }] : [])
 export const landHit = (id: string, text: string, foe: string, shot: Shot) => change((r) => ({ due: [...r.due, { id, text, strain: 0, hull: 0, zone: '', hit: { foe, shot } }] }))
+// Flying. Our ship's moves are orders, a wing's are noted on its turn, and an enemy's are the GM's.
+export interface Flown { key: string; who: string; sil: number; top: number; craft: string[]; move: Move; other?: string; course?: Course; lost?: boolean }
+const sides = (r: ShipRound, key: string, other: string) => (key in r.foes ? [other, key] : [key, other]) as [string, string]
+const flownBy = (f: Flown) => (r: ShipRound): Partial<ShipRound> => {
+  if (!movesLeft(r.flight?.[f.key], r.round, f.sil)) throw new Error(`${f.who} has no maneuver left this round`)
+  const { flight, strain } = afterMove(r.flight?.[f.key], f.move, r.round, f.top)
+  const pair = f.other && f.course && !f.lost ? sides(r, f.key, f.other) : null
+  return {
+    flight: { ...r.flight, [f.key]: f.lost ? { ...flight, speed: Math.max(0, speedIn(flight, f.top) - 1) } : flight },
+    ...(pair && { gaps: withGap(r, ...pair, flyTo(gapTo(r, ...pair), f.course!)) }),
+    ...(strain > 0 && !(f.key in r.foes) && { due: [...r.due, { id: newId(), text: `${f.who}, hard flying`, strain: 0, hull: 0, zone: '' as const, push: { craft: f.craft, strain } }] }),
+  }
+}
+const none: Made = { effect: null, due: null }
+const noted = (r: ShipRound, key: string, who: string, name: string, kind: Order['kind'], result = '') => key.startsWith('wing:') && { turns: { ...r.turns, [key]: { who, by: r.turns[key]?.by ?? '', station: '' as const, done: r.turns[key]?.done ?? false, orders: [...(r.turns[key]?.orders ?? []), { id: newId(), kind, name, said: '', result }] } } }
+export async function fly(f: Flown, text: string, slot?: string) {
+  if (slot) return placeOrder(slot, { id: newId(), kind: 'move', name: text, said: '', result: f.lost ? 'Failed: lost a point of speed' : 'Done' }, [], none, flownBy(f))
+  let strain = 0
+  await change((r) => { strain = f.key in r.foes ? afterMove(r.flight?.[f.key], f.move, r.round, f.top).strain : 0; return { ...flownBy(f)(r), ...noted(r, f.key, f.who, text, 'move', f.lost ? 'Failed' : '') } })
+  if (strain) await changeEnemy(f.key, (e) => ({ ...e, systemStrain: e.systemStrain + strain }))
+}
+export const shiftShields = (key: string, who: string, from: Arc, to: Arc, slot?: string) => {
+  const text = `Shields from ${from} to ${to}`, turn = (r: ShipRound) => ({ flight: { ...r.flight, [key]: angle(r.flight?.[key], from, to) } })
+  return slot ? placeOrder(slot, { id: newId(), kind: 'move', name: text, said: '', result: 'Done' }, [], none, turn) : change((r) => ({ ...turn(r), ...noted(r, key, who, text, 'move') }))
+}
+export const GAIN = 'Gain the Advantage'
+export const gainEdge = (key: string, who: string, over: string, won: boolean) => change((r) => ({ ...(won && gained(r, key, over, r.round)), ...noted(r, key, who, GAIN, 'action', won ? 'Success' : 'Failure') }))
+// The GM can put any ship where it belongs.
+export const placeShip = (key: string, speed: number) => change((r) => ({ flight: { ...r.flight, [key]: { ...r.flight?.[key], speed } } }))
+export const placeGap = (key: string, other: string, band: Band) => change((r) => ({ gaps: withGap(r, ...sides(r, key, other), { band }) }))
+export const setHazard = (hazard: number) => updateDoc(roundRef(), { hazard })
+export const setJump = (jump: number | null) => updateDoc(roundRef(), { jump: jump ?? deleteField() })
 // Frees the order and removes any effect it left. Repairs already made are undone from the GM's list.
 export const takeBackOrder = (slot: string, id: string) => change((r) => { const gun = r.turns[slot].orders.find((o) => o.id === id)?.gun; return {
   ...(gun && { fired: Object.fromEntries(Object.entries(r.fired ?? {}).filter(([k]) => k !== gun)) }),
   turns: { ...r.turns, [slot]: { ...r.turns[slot], orders: r.turns[slot].orders.filter((o) => o.id !== id) } },
   effects: r.effects.filter((e) => e.order !== id), due: r.due.filter((d) => !d.id.startsWith(id)),
 } })
-export const teamAlone = (team: string, result: string, used: string[], made: { effect: Effect | null; due: Due | null }, gun?: string) => change((r) => {
+export const teamAlone = (team: string, result: string, used: string[], made: Made, gun?: string) => change((r) => {
   if (usedBy(r, team)) throw new Error('That team has already acted this round')
   return { alone: { ...r.alone, [team]: result }, effects: [...r.effects.filter((e) => !(e.next && used.includes(e.id))), ...(made.effect ? [made.effect] : [])], due: [...r.due, ...(made.due ? [made.due] : []), ...ammoFor({ id: newId(), gun })], ...(gun && { fired: { ...r.fired, [gun]: r.round } }) }
 })
@@ -151,12 +187,13 @@ export const dropEffect = (id: string) => change((r) => ({ effects: r.effects.fi
 const landed = (r: ShipRound, id: string, text: string) => ({ turns: onOrder(r.turns, id, text), alone: Object.fromEntries(Object.entries(r.alone).map(([k, v]) => [k, id.startsWith(aloneId(k)) ? `${v.split(' → ')[0]} → ${text}` : v])) })
 const onOrder = (turns: ShipRound['turns'], id: string, text: string) => Object.fromEntries(Object.entries(turns).map(([k, t]) => [k, t.orders.some((o) => o.id === id) ? { ...t, orders: t.orders.map((o) => (o.id === id ? { ...o, landed: text } : o)) } : t]))
 // The GM's app makes waiting changes. Another open tab may have got there first.
-export type Did = { repair: Done } | { ammo: string } | { foe: string; enemy: EnemyChange } | { us: OurChange } | { craft: string; hit: CraftChange } | { launch: string } | { mended: string; by: number } | { crew: string }
+export type Did = { repair: Done } | { ammo: string } | { foe: string; enemy: EnemyChange } | { us: OurChange } | { craft: string; hit: CraftChange } | { launch: string } | { mended: string; by: number } | { crew: string } | { pushed: string[]; by: number }
 export interface ShipChange { at: Timestamp; text: string; did: Did }
 export async function makeDue(due: Due) {
   const rows = due.hit?.shot.crit ? (await loadCrits())?.hits ?? null : null
   return runTransaction(db, async (tx) => {
-    const r = await tx.get(roundRef()), s = await tx.get(shipRef()), e = due.hit ? await tx.get(enemyRef(due.hit.foe)) : null
+    const r = await tx.get(roundRef()), s = await tx.get(shipRef()), e = due.hit || due.foe ? await tx.get(enemyRef(due.hit?.foe ?? due.foe!.id)) : null
+    const pushed = due.push ? await Promise.all(due.push.craft.slice(0, 12).map((id) => tx.get(craftRef(id)))) : []
     const c = due.launch || due.mend ? await tx.get(craftRef(due.launch ?? due.mend!.craft)) : null
     const round = r.data() as ShipRound | undefined
     if (!round?.due.some((d) => d.id === due.id)) return ''
@@ -170,6 +207,25 @@ export async function makeDue(due: Due) {
       tx.set(e.ref, ship)
       tx.update(roundRef(), { ...rest, [`foes.${foe}`]: shown(ship, round.foes[foe]?.init) })
       note(`${due.text}: ${text}`, { foe, enemy: did })
+      return text
+    }
+    if (due.foe) {
+      if (!e?.exists()) { tx.update(roundRef(), rest); return 'That ship has left the fight.' }
+      const was = e.data() as EnemyShip, strain = Math.min(20, Math.max(0, +(due.foe.strain ?? 0) || 0))
+      const ship: EnemyShip = { ...was, systemStrain: was.systemStrain + strain, ...(due.foe.reveal && { known: true }) }
+      const text = [strain && `${was.name} suffers ${strain} system strain`, due.foe.reveal && `${was.name}'s weapons and limits are known`].filter(Boolean).join('. ')
+      tx.set(e.ref, ship)
+      tx.update(roundRef(), { ...rest, ...landed(round, due.id, text), [`foes.${due.foe.id}`]: shown(ship, round.foes[due.foe.id]?.init) })
+      if (strain) note(`${due.text}: ${text}`, { foe: due.foe.id, enemy: { hull: 0, strain, crit: null } })
+      return text
+    }
+    if (due.push) {
+      const by = Math.min(10, Math.max(0, +due.push.strain || 0)), there = pushed.filter((x) => x.exists())
+      for (const x of there) tx.update(x.ref, { systemStrain: (x.data() as Craft).systemStrain + by })
+      if (!due.push.craft.length) tx.update(shipRef(), { systemStrain: (s.data() as Ship).systemStrain + by })
+      tx.update(roundRef(), rest)
+      const text = `${by} system strain`
+      note(`${due.text}: ${text}`, { pushed: there.map((x) => x.id), by })
       return text
     }
     if (due.launch) {
@@ -204,6 +260,15 @@ export async function makeDue(due: Due) {
   })
 }
 // The GM picks who the medical team gets back on their feet, or nobody.
+export async function heal(who: string, due: Due, sheet: string, name: string) {
+  const text = `${name} gets back ${due.heal} wounds`
+  await change((r) => {
+    if (!r.due.some((d) => d.id === due.id)) throw new Error('That has already been settled')
+    return { due: r.due.filter((d) => d.id !== due.id), ...landed(r, due.id, text) }
+  })
+  await bump(sheet, 'wounds', -(due.heal ?? 0))
+  await log(who, `${due.text}: ${text}`)
+}
 export async function rally(who: string, due: Due, crewId: string | null) {
   const text = await runTransaction(db, async (tx) => {
     const r = await tx.get(roundRef()), ref = crewId ? doc(db, at(`crew/${crewId}`)) : null, c = ref ? await tx.get(ref) : null
@@ -258,6 +323,10 @@ export async function undoShipChange(who: string, id: string) {
     if ('mended' in did) {
       const x = await tx.get(craftRef(did.mended))
       if (x.exists()) tx.update(x.ref, { hullTrauma: (x.data() as Craft).hullTrauma + did.by })
+    } else if ('pushed' in did) {
+      const all = await Promise.all(did.pushed.map((k) => tx.get(craftRef(k))))
+      for (const x of all) if (x.exists()) tx.update(x.ref, { systemStrain: Math.max(0, (x.data() as Craft).systemStrain - did.by) })
+      if (!did.pushed.length) tx.update(shipRef(), { systemStrain: Math.max(0, ship.systemStrain - did.by) })
     } else if ('crew' in did) {
       const x = await tx.get(doc(db, at(`crew/${did.crew}`)))
       if (x.exists()) tx.update(x.ref, { dutyStatus: 'WOUNDED' })
