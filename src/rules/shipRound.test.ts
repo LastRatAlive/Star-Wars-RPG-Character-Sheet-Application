@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Ship } from '../model'
 import { currentSlot, turnKey } from './encounter'
-import { askText, givesText, applyDue, bonusDamage, canOrder, disembark, reboard, type Effect, effectText, enemyShip, type Gives, helping, newShipRound, nextShipRound, type Order, outcome, powerEffects, type ShipRound, undoDue, usedBy, withEffects, jumpAfter } from './shipRound'
+import { askText, critRating, givesText, applyDue, bonusDamage, canOrder, disembark, reboard, type Effect, effectText, enemyShip, type Gives, helping, newShipRound, nextShipRound, type Order, outcome, powerEffects, type ShipRound, undoDue, usedBy, withEffects, jumpAfter } from './shipRound'
 
 const order = (kind: Order['kind'], team?: string): Order => ({ id: 'o', kind, name: '', said: '', result: '', ...(team && { team }) })
 const eff = (over: Partial<Effect>): Effect => ({ id: 'e', order: 'e', name: 'E', boost: 0, setback: 0, upgrade: 0, calm: 0, next: false, note: '', ...over })
@@ -162,4 +162,20 @@ describe('special actions that change the battle', () => {
     expect(nextShipRound({ ...newShipRound('r'), jump: 0 })).not.toHaveProperty('jump')
     expect(outcome('a', 'Plot', { jump: true }, { success: 0, succeeded: false }, { jump: 2 })).toEqual({ effect: null, due: null })
   })
+})
+
+describe('spending advantage on an order', () => {
+  const one = { success: 1, succeeded: true }
+  it('aims at one enemy, and lowers critical ratings', () => {
+    expect(outcome('a', 'Jam', { pick: 'foe', enemy: true, upgrade: 1, until: 'round' }, one, { foe: 'raider' }).effect).toMatchObject({ enemy: true, foe: 'raider', upgrade: 1 })
+    const e = outcome('a', 'Scan', { skills: ['GUNN'], crit: 1, until: 'round' }, one).effect!
+    expect([critRating(3, [e]), critRating(1, [e]), critRating(null, [e])]).toEqual([2, 1, null])
+  })
+  it('leaves patients to the GM, and wakes only the system picked', () => {
+    expect(outcome('a', 'Triage', { rest: 2 }, one).due).toMatchObject({ rest: 2 })
+    expect(outcome('a', 'Triage', { treat: true }, one).due).toMatchObject({ treat: true })
+    expect(outcome('a', 'Patch', { pick: 'system', wake: true }, one, { system: 'aft.engines' }).due).toMatchObject({ wake: 'aft.engines' })
+    expect(outcome('a', 'Patch', { pick: 'system', wake: true }, one).due).toBeNull()
+  })
+  it('only asks the GM about threat once the rest is spent on the order', () => expect(askText({ advantage: 3, triumph: 1, despair: 1 }, true)).toBe('1 despair: the GM decides what it costs'))
 })

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Run } from './Encounter'
 import type { Arc } from './model'
 import { DicePool, useRoll } from './Rolls'
-import { type Band, BANDS, canMove, type Course, courses, gainDifficulty, handlingDice, hasEdge, hazardDice, isSmall, type Move, movesLeft, movesMade, SECOND, sidesOf, speedIn, US } from './rules/flight'
+import { canFree, type Band, BANDS, canMove, type Course, courses, gainDifficulty, handlingDice, hasEdge, hazardDice, isSmall, type Move, movesLeft, movesMade, SECOND, sidesOf, speedIn, US } from './rules/flight'
 import type { Die, RollResult } from './rules/roller'
 import type { ShipRound } from './rules/shipRound'
 import { flyingNow, gapBetween } from './flightNow'
@@ -14,7 +14,8 @@ const LABEL: Record<Move, string> = { faster: 'Speed up', slower: 'Slow down', f
 const HELP: Partial<Record<Move, string>> = { evasive: 'Shots at it and from it are harder until the end of its next turn', onTarget: 'Its shots are better, and so are shots at it, until the end of its next turn', punch: 'Straight to top speed, for 1 system strain a point' }
 
 // One ship's speed, distances and maneuvers.
-export function FlyPanel({ k, who, sil, top, handling, dice, defense, rivals, round, can, isGM, craft = [], slot, pilot, run }: {
+export function FlyPanel({ k, who, sil, top, handling, dice, defense, rivals, round, can, isGM, craft = [], slot, spent, pilot, run }: {
+  spent?: boolean // no orders left, so only a free maneuver can be made
   pilot?: string // the player at the controls, if they're rolling for themselves
   k: string; who: string; sil: number; top: number; handling: number
   dice: Die[] // the pilot's own, for piloting checks
@@ -26,15 +27,15 @@ export function FlyPanel({ k, who, sil, top, handling, dice, defense, rivals, ro
 }) {
   const rollIt = useRoll()
   const [busy, setBusy] = useState(false), [picked, setPicked] = useState(''), [from, setFrom] = useState<Arc | ''>(''), [to, setTo] = useState<Arc | ''>('')
-  const f = round.flight?.[k], speed = speedIn(f, top), left = movesLeft(f, round.round, sil), second = movesMade(f, round.round) > 0
+  const f = round.flight?.[k], speed = speedIn(f, top), free = canFree(f, round.round), left = movesLeft(f, round.round, sil) + +free, second = movesMade(f, round.round) > 0
   const rival = rivals.find((r) => r.key === picked) ?? rivals[0], gap = rival && gapBetween(round, k, rival.key), now = flyingNow(round, k)
   const mine = round.turns[k]?.orders ?? [], acted = mine.some((o) => o.kind === 'action' && (!pilot || o.said === pilot))
   const hold = (p: Promise<unknown>) => { setBusy(true); run(p.finally(() => setBusy(false))) }
   const go = (move: Move, text: string, course?: Course) => {
-    const flown = { key: k, who, sil, top, craft, move, ...(course && { course, other: rival!.key }) }
-    if (move !== 'fly' || !round.hazard) return hold(act.fly(flown, text, slot))
+    const flown = { key: k, who, sil, top, craft, move, ...(free && { free }), ...(course && { course, other: rival!.key }) }
+    if (move !== 'fly' || !round.hazard) return hold(act.fly(flown, text, free ? undefined : slot))
     setBusy(true)
-    rollIt(who, `${text} through danger`, [...dice, ...handlingDice(handling), ...hazardDice(speed, sil, round.hazard)], undefined, undefined, undefined, (r: RollResult) => hold(act.fly({ ...flown, lost: !r.succeeded }, text, slot)))
+    rollIt(who, `${text} through danger`, [...dice, ...handlingDice(handling), ...hazardDice(speed, sil, round.hazard)], undefined, undefined, undefined, (r: RollResult) => hold(act.fly({ ...flown, lost: !r.succeeded }, text, free ? undefined : slot)))
   }
   const gain = () => {
     const d = gainDifficulty(round, k, rival!.key, speed, speedIn(round.flight?.[rival!.key], rival!.top))
@@ -54,10 +55,10 @@ export function FlyPanel({ k, who, sil, top, handling, dice, defense, rivals, ro
             return <button key={c.to} disabled={busy || !left} onClick={() => go('fly', `${closer ? 'Move in to' : 'Pull back to'} ${c.to} range, ${rival.name}`, c)}>{closer ? 'Move in to' : 'Pull back to'} {c.to}{!whole && ' (1 of 2)'}</button> })}
           {button('evasive')}{button('onTarget')}{button('punch')}
           {rival && isSmall(sil) && isSmall(rival.sil) && speed >= 4 && <button disabled={busy || acted} title="A piloting check, instead of firing. Ignores evasive flying, and picks which side to hit" onClick={gain}>{act.GAIN}</button>}</div>
-        <p className="muted small">{!left ? 'No maneuver left this round.' : slot ? 'One maneuver a round, and it uses one order.' : isSmall(sil) ? second ? `A second maneuver costs ${SECOND} system strain.` : `One maneuver a round, or two for ${SECOND} system strain.` : 'One maneuver a round.'}
+        <p className="muted small">{free ? 'One free maneuver, bought with advantage.' : !left ? 'No maneuver left this round.' : slot ? 'One maneuver a round, and it uses one order.' : isSmall(sil) ? second ? `A second maneuver costs ${SECOND} system strain.` : `One maneuver a round, or two for ${SECOND} system strain.` : 'One maneuver a round.'}
           {!!round.hazard && ' Flying here takes a check:'}</p>
         {!!round.hazard && <DicePool dice={[...dice, ...handlingDice(handling), ...hazardDice(speed, sil, round.hazard)]} />}
-        {sides.some((a) => defense[a] > 0) && <div className="row wrap"><span>Move 1 shield</span>
+        {!spent && sides.some((a) => defense[a] > 0) && <div className="row wrap"><span>Move 1 shield</span>
           <select aria-label="Take a shield from" value={from} onChange={(e) => setFrom(e.target.value as Arc)}><option value="">from</option>{sides.filter((a) => defense[a] > 0).map((a) => <option key={a} value={a}>{a} ({defense[a]})</option>)}</select>
           <select aria-label="Add a shield to" value={to} onChange={(e) => setTo(e.target.value as Arc)}><option value="">to</option>{sides.filter((a) => a !== from && defense[a] < 4).map((a) => <option key={a} value={a}>{a} ({defense[a]})</option>)}</select>
           <button disabled={busy || !from || !to || from === to || defense[from] < 1 || defense[to] > 3} onClick={() => { hold(act.shiftShields(k, who, from as Arc, to as Arc, slot)); setFrom(''); setTo('') }}>Shift{slot && ' (one order)'}</button></div>}

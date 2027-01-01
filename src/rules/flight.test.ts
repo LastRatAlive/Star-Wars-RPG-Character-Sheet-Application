@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { afterMove, angle, angledBy, canMove, courses, flying, flyTo, gainDifficulty, gained, gapTo, handlingDice, hasEdge, hazardDice, movesLeft, reaches, shotChanges, speedIn, strongest, US, withGap } from './flight'
+import { afterFree, canFree, afterMove, angle, angledBy, canMove, courses, flying, flyTo, gainDifficulty, gained, gapTo, handlingDice, hasEdge, hazardDice, movesLeft, reaches, shotChanges, speedIn, strongest, US, withGap } from './flight'
 
 const to = (speed: number, from: Parameters<typeof courses>[1]) => courses(speed, from).map((c) => c.to + (c.whole ? '' : '/2')).join(' ')
 describe('distance', () => {
@@ -65,4 +65,9 @@ it('moves shields between sides', () => {
   const f = angle(angle(undefined, 'aft', 'fore'), 'port', 'fore')
   expect([angledBy(f, 'fore', 2), angledBy(f, 'aft', 1), angledBy(f, 'starboard', 2), angledBy(f, 'fore', 3)]).toEqual([4, 0, 2, 4])
   expect(strongest({ fore: 1, port: 0, starboard: 0, aft: 2 })).toBe('aft')
+})
+it('makes a free maneuver outside the limit', () => {
+  const f = { speed: 3, moved: { round: 1, n: 1 }, free: 1 }
+  expect([canFree(f, 1), canFree(f, 2)]).toEqual([true, false])
+  expect(afterFree(f, 'slower', 1, 3)).toEqual({ strain: 0, flight: { speed: 2, moved: { round: 1, n: 1 } } })
 })

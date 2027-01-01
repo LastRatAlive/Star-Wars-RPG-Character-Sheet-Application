@@ -1,6 +1,6 @@
 // Every change a ship fight makes to the database.
 import { collection, deleteDoc, deleteField, doc, FieldPath, getDoc, getDocs, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch, type Timestamp } from 'firebase/firestore'
-import { advanceRound, beginCombat, bump, finishCombat, log } from './actions'
+import { advanceRound, beginCombat, bump, treatInjury, finishCombat, log } from './actions'
 import { at } from './campaign'
 import { lastFightOver } from './careActions'
 import { db } from './firebase'
@@ -8,10 +8,11 @@ import { clearPassed } from './passActions'
 import type { Arc, Craft, CrewMember, Ship, StationId, ZoneId } from './model'
 import { movedTo, placeOf } from './rules/hangar'
 import { asAllies, type CraftChange, hitCraft, unhitCraft, type Wing, wingKey } from './rules/wings'
-import type { Score } from './rules/encounter'
+import { pay, type Score } from './rules/encounter'
+import { wakeable } from './rules/zones'
 import { loadCrits } from './useCharacters'
 import { type EnemyChange, type EnemyShip, hitEnemy, hitUs, type OurChange, type Shot, shown, unhitEnemy, unhitUs } from './rules/shipFire'
-import { afterMove, angle, type Band, type Course, flyTo, gained, gapTo, type Move, movesLeft, speedIn, withGap } from './rules/flight'
+import { afterFree, afterMove, angle, canFree, type Band, type Course, flyTo, gained, gapTo, type Move, movesLeft, speedIn, US, withGap } from './rules/flight'
 import { applyDue, canOrder, type Done, doneText, type Due, type Effect, type Made, newShipRound, nextShipRound, type Order, type ShipRound, undoDue, usedBy } from './rules/shipRound'
 
 export const newId = () => Math.random().toString(36).slice(2, 10)
@@ -144,11 +145,12 @@ export const placeOrder = (slot: string, order: Order, used: string[], made: Mad
 const ammoFor = (o: Pick<Order, 'id' | 'gun'>): Due[] => (o.gun ? [{ id: `${o.id}a`, text: 'Ammunition', strain: 0, hull: 0, zone: '', ammo: o.gun }] : [])
 export const landHit = (id: string, text: string, foe: string, shot: Shot) => change((r) => ({ due: [...r.due, { id, text, strain: 0, hull: 0, zone: '', hit: { foe, shot } }] }))
 // Flying. Our ship's moves are orders, a wing's are noted on its turn, and an enemy's are the GM's.
-export interface Flown { key: string; who: string; sil: number; top: number; craft: string[]; move: Move; other?: string; course?: Course; lost?: boolean }
+export interface Flown { key: string; who: string; sil: number; top: number; craft: string[]; move: Move; other?: string; course?: Course; lost?: boolean; free?: boolean }
 const sides = (r: ShipRound, key: string, other: string) => (key in r.foes ? [other, key] : [key, other]) as [string, string]
 const flownBy = (f: Flown) => (r: ShipRound): Partial<ShipRound> => {
-  if (!movesLeft(r.flight?.[f.key], r.round, f.sil)) throw new Error(`${f.who} has no maneuver left this round`)
-  const { flight, strain } = afterMove(r.flight?.[f.key], f.move, r.round, f.top)
+  const was = r.flight?.[f.key], free = f.free && canFree(was, r.round)
+  if (!free && (f.free || !movesLeft(was, r.round, f.sil))) throw new Error(`${f.who} has no maneuver left this round`)
+  const { flight, strain } = free ? afterFree(was!, f.move, r.round, f.top) : afterMove(was, f.move, r.round, f.top)
   const pair = f.other && f.course && !f.lost ? sides(r, f.key, f.other) : null
   return {
     flight: { ...r.flight, [f.key]: f.lost ? { ...flight, speed: Math.max(0, speedIn(flight, f.top) - 1) } : flight },
@@ -156,6 +158,17 @@ const flownBy = (f: Flown) => (r: ShipRound): Partial<ShipRound> => {
     ...(strain > 0 && !(f.key in r.foes) && { due: [...r.due, { id: newId(), text: `${f.who}, hard flying`, strain: 0, hull: 0, zone: '' as const, push: { craft: f.craft, strain } }] }),
   }
 }
+// Spends what an order's roll had left over. Checked as it's saved, so nothing is spent twice.
+export const spendSpare = (slot: string, id: string, cost: number, label: string, made: Made = none) => change((r) => {
+  const order = r.turns[slot]?.orders.find((o) => o.id === id), left = order?.spare && pay(order.spare, cost)
+  if (!left) throw new Error('Not enough advantage left')
+  const us = r.flight?.[US]
+  return {
+    turns: { ...r.turns, [slot]: { ...r.turns[slot], orders: r.turns[slot].orders.map((o) => (o.id === id ? { ...o, spare: left, bought: [...(o.bought ?? []), label] } : o)) } },
+    ...(made.effect && { effects: [...r.effects, { ...made.effect, order: id }] }), ...(made.due && { due: [...r.due, made.due] }),
+    ...(made.jump !== undefined && { jump: made.jump }), ...(made.move && { flight: { ...r.flight, [US]: { ...us, free: r.round } } }),
+  }
+})
 const none: Made = { effect: null, due: null }
 const noted = (r: ShipRound, key: string, who: string, name: string, kind: Order['kind'], result = '', said = '') => key.startsWith('wing:') && { turns: { ...r.turns, [key]: { who, by: r.turns[key]?.by ?? '', station: '' as const, done: r.turns[key]?.done ?? false, orders: [...(r.turns[key]?.orders ?? []), { id: newId(), kind, name, said, result }] } } }
 export async function fly(f: Flown, text: string, slot?: string) {
@@ -195,7 +208,7 @@ export const dropEffect = (id: string) => change((r) => ({ effects: r.effects.fi
 const landed = (r: ShipRound, id: string, text: string) => ({ turns: onOrder(r.turns, id, text), alone: Object.fromEntries(Object.entries(r.alone).map(([k, v]) => [k, id.startsWith(aloneId(k)) ? `${v.split(' → ')[0]} → ${text}` : v])) })
 const onOrder = (turns: ShipRound['turns'], id: string, text: string) => Object.fromEntries(Object.entries(turns).map(([k, t]) => [k, t.orders.some((o) => o.id === id) ? { ...t, orders: t.orders.map((o) => (o.id === id ? { ...o, landed: text } : o)) } : t]))
 // The GM's app makes waiting changes. Another open tab may have got there first.
-export type Did = { repair: Done } | { ammo: string } | { foe: string; enemy: EnemyChange } | { us: OurChange } | { craft: string; hit: CraftChange } | { launch: string } | { mended: string; by: number } | { crew: string } | { pushed: string[]; by: number }
+export type Did = { repair: Done } | { ammo: string } | { foe: string; enemy: EnemyChange } | { us: OurChange } | { craft: string; hit: CraftChange } | { launch: string } | { mended: string; by: number } | { crew: string } | { pushed: string[]; by: number } | { woke: string }
 export interface ShipChange { at: Timestamp; text: string; did: Did }
 export async function makeDue(due: Due) {
   const rows = due.hit?.shot.crit ? (await loadCrits())?.hits ?? null : null
@@ -260,6 +273,13 @@ export async function makeDue(due: Due) {
       note(`${w.name}: 1 shot used, ${w.ammo - 1} left`, { ammo: due.ammo })
       return ''
     }
+    if (due.wake) {
+      const [zone, id] = due.wake.split('.') as [ZoneId, string], can = wakeable(ship).find((x) => x.zone === zone && x.id === id)
+      if (!can) return ''
+      tx.update(shipRef(), new FieldPath('zones', zone, 'systems', id, 'online'), true)
+      note(`${due.text}: ${can.name} back online`, { woke: due.wake })
+      return `${can.name} is back online`
+    }
     const { ship: after, did } = applyDue(ship, due)
     tx.set(shipRef(), after)
     tx.update(roundRef(), landed(round, due.id, doneText(did)))
@@ -268,13 +288,15 @@ export async function makeDue(due: Due) {
   })
 }
 // The GM picks who the medical team gets back on their feet, or nobody.
-export async function heal(who: string, due: Due, sheet: string, name: string) {
-  const text = `${name} gets back ${due.heal} wounds`
+// Somebody the GM picked gets what the medical bay did for them.
+export async function heal(who: string, due: Due, sheet: string, name: string, injury?: string) {
+  const text = injury ? `${name}'s ${injury} is treated` : due.rest ? `${name} gets back ${due.rest} strain` : `${name} gets back ${due.heal} wounds`
   await change((r) => {
     if (!r.due.some((d) => d.id === due.id)) throw new Error('That has already been settled')
     return { due: r.due.filter((d) => d.id !== due.id), ...landed(r, due.id, text) }
   })
-  await bump(sheet, 'wounds', -(due.heal ?? 0))
+  if (injury) await treatInjury(sheet, injury)
+  else await bump(sheet, due.rest ? 'strain' : 'wounds', -(due.rest ?? due.heal ?? 0))
   await log(who, `${due.text}: ${text}`)
 }
 export async function rally(who: string, due: Due, crewId: string | null) {
@@ -284,7 +306,7 @@ export async function rally(who: string, due: Due, crewId: string | null) {
     if (!round?.due.some((d) => d.id === due.id)) return ''
     const person = c?.data() as CrewMember | undefined
     if (ref && person?.dutyStatus !== 'WOUNDED') throw new Error('They are not wounded any more')
-    const text = person ? `${person.name} is back on duty` : 'nobody could go back on duty'
+    const text = person ? `${person.name} is back on duty` : 'nobody was treated'
     tx.update(roundRef(), { due: round.due.filter((d) => d.id !== due.id), ...landed(round, due.id, text) })
     if (ref) { tx.update(ref, { dutyStatus: 'ACTIVE / ON DUTY' }); tx.set(changeRef(due.id), { at: serverTimestamp(), text: `${due.text}: ${text}`, did: { crew: crewId } }) }
     return text
@@ -331,6 +353,9 @@ export async function undoShipChange(who: string, id: string) {
     if ('mended' in did) {
       const x = await tx.get(craftRef(did.mended))
       if (x.exists()) tx.update(x.ref, { hullTrauma: (x.data() as Craft).hullTrauma + did.by })
+    } else if ('woke' in did) {
+      const [zone, id] = did.woke.split('.')
+      tx.update(shipRef(), new FieldPath('zones', zone, 'systems', id, 'online'), false)
     } else if ('pushed' in did) {
       const all = await Promise.all(did.pushed.map((k) => tx.get(craftRef(k))))
       for (const x of all) if (x.exists()) tx.update(x.ref, { systemStrain: Math.max(0, (x.data() as Craft).systemStrain - did.by) })

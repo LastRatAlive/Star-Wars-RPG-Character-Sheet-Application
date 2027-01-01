@@ -1,7 +1,7 @@
 // Shapes of the records the console stores (design plan, section 6).
 
 import type { Place } from './rules/hangar'
-import type { Gives } from './rules/shipRound'
+import type { Gives, Perk } from './rules/shipRound'
 
 export type ZoneId = 'bridge' | 'fore' | 'aft' | 'port' | 'starboard' | 'core'
 export type Arc = 'fore' | 'aft' | 'port' | 'starboard'
@@ -98,6 +98,7 @@ export interface StationInfo {
   actions: { name: string; skill: string; effect: string }[]
   rapport: Record<string, Rapport>
   gives?: Record<string, Gives> // what an action's success does, by its place in the list
+  perks?: Record<string, Perk[]> // what its leftover advantage can buy
 }
 
 export interface CrewMember {

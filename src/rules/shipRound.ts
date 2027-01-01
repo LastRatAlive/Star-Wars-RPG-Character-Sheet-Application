@@ -16,7 +16,7 @@ export interface Gives {
   skills?: string[] // any check with these skills,
   all?: 'teams' | 'officers' // every team, or every check on the bridge,
   enemy?: boolean // or attacks against the ship
-  pick?: 'team' | 'zone' | 'craft' | 'foe' | 'gun' // chosen when the order is given
+  pick?: 'team' | 'zone' | 'craft' | 'foe' | 'gun' | 'system' // chosen when the order is given
   boost?: Amount; setback?: Amount; upgrade?: number
   calm?: Amount // setback dice removed
   until?: 'next' | 'round' // used up by the next check it helps, or lasts the round
@@ -32,11 +32,21 @@ export interface Gives {
   slice?: boolean // takes a point off the strongest shields of the enemy picked
   reveal?: boolean // shows everyone the enemy's weapons and limits
   jump?: boolean // starts the countdown to hyperspace, or shortens it
+  rest?: number // strain for one character the GM picks; treat: one of their injuries
+  treat?: boolean
+  calmSelf?: number // strain the officer gets back
+  wake?: boolean // the system picked comes back online
+  move?: boolean // our ship can make one more maneuver, without using an order
+  crit?: number // taken off our weapons' critical rating
+  near?: boolean // the enemy picked must be at close range
   ready?: boolean // the weapon picked needs no more reloading
   label?: string // what the button says, for a team that can also fire
   cost?: number // strain the officer suffers, whatever the result
   note?: string // anything else; {n} is the number of successes
 }
+// Something leftover advantage, or a triumph, can buy after the roll, whether or not it succeeded.
+export interface Perk { cost: number; label: string; gives: Gives; again?: boolean } // again: as often as they can pay
+export interface Spare { advantage: number; triumph: number }
 export interface Effect {
   id: string; order: string; name: string
   teams?: string[]; skills?: string[]; all?: 'teams' | 'officers'; enemy?: boolean
@@ -44,13 +54,14 @@ export interface Effect {
   next: boolean; note: string
   damage?: number; defense?: number; zone?: ZoneId
   guns?: ZoneId // helps weapons mounted in this zone
-  speed?: number; foe?: string; lower?: Arc // lower: the side of that enemy whose shields lose a point
+  crit?: number
+  speed?: number; foe?: string; lower?: Arc // foe: only that enemy's shots, if it hinders the enemy. lower: the side of that enemy whose shields lose a point
 }
 export type OrderKind = 'action' | 'team' | 'move'
-export interface Order { id: string; kind: OrderKind; name: string; team?: string; said: string; result: string; gun?: string; landed?: string; ask?: string } // landed: what it did to the ship, once the GM's app has made the change
+export interface Order { id: string; kind: OrderKind; name: string; team?: string; said: string; result: string; gun?: string; landed?: string; ask?: string; spare?: Spare; bought?: string[] } // landed: what it did to the ship, once the GM's app has made the change
 export interface ShipTurn { who: string; by: string; station: StationId | ''; done: boolean; orders: Order[] }
 // Changes to the ship itself wait for the GM's app, which makes them and can take them back.
-export interface Due { id: string; text: string; strain: number; hull: number; more?: number; zone: ZoneId | ''; ammo?: string; launch?: string; mend?: { craft: string; hull: number }; rally?: boolean; heal?: number; foe?: { id: string; strain?: number; reveal?: boolean }; hit?: { foe: string; shot: Shot }; push?: { craft: string[]; strain: number } } // push: strain from hard flying, on these small craft or on our ship if there are none
+export interface Due { id: string; text: string; strain: number; hull: number; more?: number; zone: ZoneId | ''; ammo?: string; launch?: string; mend?: { craft: string; hull: number }; rally?: boolean; heal?: number; rest?: number; treat?: boolean; wake?: string; foe?: { id: string; strain?: number; reveal?: boolean }; hit?: { foe: string; shot: Shot }; push?: { craft: string[]; strain: number } } // push: strain from hard flying, on these small craft or on our ship if there are none
 export interface ShipRound extends Omit<Encounter, 'turns' | 'foes'>, Sky {
   hazard?: number // setback from flying through something dangerous; the GM sets it
   foes: Record<string, ShownShip>
@@ -103,6 +114,7 @@ export function usedBy(r: ShipRound, team: string): string {
 export interface Check { team?: string; skill: string; officer: boolean; gun?: ZoneId }
 export const helping = (effects: Effect[], c: Check) => effects.filter((e) => !e.enemy && (
   (e.all === 'officers' && c.officer) || (e.all === 'teams' && !!c.team) || (!!c.team && !!e.teams?.includes(c.team)) || !!e.skills?.includes(c.skill) || (!!e.guns && e.guns === c.gun)))
+export const critRating = (crit: number | null, effects: Effect[]) => crit && Math.max(1, crit - effects.reduce((n, e) => n + (e.crit ?? 0), 0))
 export const bonusDamage = (effects: Effect[]) => effects.reduce((n, e) => n + (e.damage ?? 0), 0)
 
 export function withEffects(dice: Die[], effects: Pick<Effect, 'boost' | 'setback' | 'upgrade' | 'calm'>[]): Die[] {
@@ -122,8 +134,8 @@ const amount = (a: Amount | undefined, successes: number) => (a === 'each' ? suc
 export const jumpAfter = (left: number | undefined, successes: number) => (left === undefined ? Math.max(1, 4 - successes) : Math.max(0, left - successes))
 
 // What an order leaves behind: a lasting effect, a change to the ship, or nothing.
-export interface Picked { team?: string; zone?: ZoneId; craft?: string; foe?: string; gun?: string }
-export interface Made { effect: Effect | null; due: Due | null; jump?: number; ready?: string }
+export interface Picked { team?: string; zone?: ZoneId; craft?: string; foe?: string; gun?: string; system?: string }
+export interface Made { effect: Effect | null; due: Due | null; jump?: number; ready?: string; move?: boolean }
 export function outcome(id: string, name: string, gives: Gives | undefined, r: Pick<RollResult, 'success' | 'succeeded'>, pick: Picked & { more?: number; lower?: Arc; jump?: number } = {}): Made {
   if (!gives || !r.succeeded) return { effect: null, due: null }
   const n = r.success
@@ -133,14 +145,15 @@ export function outcome(id: string, name: string, gives: Gives | undefined, r: P
     next: gives.until === 'next', note: (gives.note ?? '').replace('{n}', String(n)).replace('{zone}', pick.zone ?? ''),
     ...(teams && { teams }), ...(gives.skills && { skills: gives.skills }), ...(gives.all && { all: gives.all }), ...(gives.enemy && { enemy: true }),
     ...(gives.damage && { damage: amount(gives.damage, n) }), ...(gives.defense && pick.zone && { defense: gives.defense, zone: pick.zone }),
-    ...(gives.speed && { speed: gives.speed }), ...(gives.slice && pick.foe && pick.lower && { foe: pick.foe, lower: pick.lower }),
+    ...(gives.speed && { speed: gives.speed }), ...(gives.crit && { crit: gives.crit }), ...(gives.enemy && pick.foe && { foe: pick.foe }), ...(gives.slice && pick.foe && pick.lower && { foe: pick.foe, lower: pick.lower }),
   }
   const strain = amount(gives.strain, n), hull = amount(gives.hull, n), mend = pick.craft ? amount(gives.mend, n) : 0
+  const wake = gives.wake && pick.system
   const heal = amount(gives.heal, n), hurt = amount(gives.foeStrain, n), foe = pick.foe && (hurt || gives.reveal) ? { id: pick.foe, ...(hurt && { strain: hurt }), ...(gives.reveal && { reveal: true }) } : null
   return {
-    ...(gives.jump && { jump: jumpAfter(pick.jump, n) }), ...(gives.ready && pick.gun && { ready: pick.gun }),
-    effect: e.boost || e.setback || e.upgrade || e.calm || e.damage || e.defense || e.speed || e.lower || e.note ? e : null,
-    due: strain || hull || mend || gives.rally || foe ? { id, text: name, strain, hull, zone: hull ? pick.zone ?? '' : '', ...(hull > 0 && pick.more && { more: pick.more }), ...(mend > 0 && { mend: { craft: pick.craft!, hull: mend } }), ...(gives.rally && { rally: true }), ...(heal && { heal }), ...(foe && { foe }) } : null,
+    ...(gives.jump && { jump: jumpAfter(pick.jump, n) }), ...(gives.ready && pick.gun && { ready: pick.gun }), ...(gives.move && { move: true }),
+    effect: e.boost || e.setback || e.upgrade || e.calm || e.damage || e.defense || e.speed || e.lower || e.crit || e.note ? e : null,
+    due: strain || hull || mend || gives.rally || foe || gives.rest || gives.treat || wake ? { id, text: name, strain, hull, zone: hull ? pick.zone ?? '' : '', ...(hull > 0 && pick.more && { more: pick.more }), ...(mend > 0 && { mend: { craft: pick.craft!, hull: mend } }), ...(gives.rally && { rally: true }), ...(heal && { heal }), ...(gives.rest && { rest: gives.rest }), ...(gives.treat && { treat: true }), ...(wake && { wake }), ...(foe && { foe }) } : null,
   }
 }
 
@@ -154,21 +167,21 @@ export function givesText(g: Gives | undefined, team: (ids: string[]) => string,
   return [dice && `${who}: ${dice}${lasts}`, g.defense && `+${g.defense} defense in the zone you pick${lasts}`, g.fire && 'You fire the weapon yourself',
     g.hull && `${each(g.hull, 'hull repaired')}`, g.strain && `${each(g.strain, 'system strain recovered')}`, g.mend && `${each(g.mend, 'hull repaired')} on one small craft in the hangar`,
     g.rally && (g.heal ? `${each(g.heal, 'wound healed')} for one character, or a wounded crew member goes back on duty. The GM picks who` : 'One wounded crew member goes back on duty. The GM picks who'),
-    g.speed && `Top speed +${g.speed}${lasts}`, g.foeStrain && `${each(g.foeStrain, 'system strain')} on the enemy you pick`, g.slice && `The enemy you pick loses 1 defense on its strongest side${lasts}`,
+    g.speed && `Top speed +${g.speed}${lasts}`, g.foeStrain && `${each(g.foeStrain, 'system strain')} on the enemy you pick${g.near ? ', at close range' : ''}`, g.slice && `The enemy you pick loses 1 defense on its strongest side${lasts}`,
     g.reveal && 'Shows everyone the weapons and limits of the enemy you pick', g.jump && 'Starts a 3-round countdown to hyperspace. Each extra success takes off a round', g.ready && 'The weapon you pick is ready to fire again', g.note && !/[{]/.test(g.note) && `${g.note}${lasts}`, g.cost && `Costs you ${g.cost} strain`].filter(Boolean).join('. ')
 }
 // The app never spends these, so it says who does.
-export function askText(r: Pick<RollResult, 'advantage' | 'triumph' | 'despair'>): string {
+export function askText(r: Pick<RollResult, 'advantage' | 'triumph' | 'despair'>, bought = false): string { // bought: what's good is spent on the order itself
   const good = [r.triumph && `${r.triumph} triumph`, r.advantage > 0 && `${r.advantage} advantage`].filter(Boolean).join(' and ')
   const bad = [r.despair && `${r.despair} despair`, r.advantage < 0 && `${-r.advantage} threat`].filter(Boolean).join(' and ')
-  return [good && `${good}: ask the GM how to spend it`, bad && `${bad}: the GM decides what it costs`].filter(Boolean).join('. ')
+  return [!bought && good && `${good}: ask the GM how to spend it`, bad && `${bad}: the GM decides what it costs`].filter(Boolean).join('. ')
 }
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 export function effectText(e: Effect, teams: Record<string, Pick<Department, 'name'>>, skills: Record<string, { name: string }>): string {
   const what = [e.boost && `+${e.boost} boost`, e.setback && `+${e.setback} setback`, e.upgrade && (e.enemy ? `difficulty upgraded ${e.upgrade === 1 ? 'once' : `${e.upgrade} times`}` : `${count(e.upgrade, 'upgrade')}`), e.calm && `up to ${count(e.calm, 'setback')} removed`, e.damage && `+${e.damage} damage on a hit`].filter(Boolean).join(', ')
   const who = e.enemy ? 'Attacks on the ship' : e.all === 'teams' ? 'All teams' : e.all === 'officers' ? 'Every bridge check' : [...(e.guns ? [`${e.guns} weapons`] : []), ...(e.teams ?? []).map((t) => teams[t]?.name ?? t), ...(e.skills ?? []).map((s) => `${skills[s]?.name ?? s} checks`)].join(', ')
-  const shields = [e.defense && `+${e.defense} defense, ${e.zone}`, e.speed && `Top speed +${e.speed}`, e.lower && `${e.lower} shields down by 1`].filter(Boolean).join('. ')
+  const shields = [e.defense && `+${e.defense} defense, ${e.zone}`, e.speed && `Top speed +${e.speed}`, e.crit && `critical rating ${e.crit} lower`, e.lower && `${e.lower} shields down by 1`].filter(Boolean).join('. ')
   return [what && `${who}: ${what}${e.next ? ', next check only' : ''}`, shields, e.note].filter(Boolean).join('. ')
 }
 

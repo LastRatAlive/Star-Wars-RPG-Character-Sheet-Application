@@ -11,6 +11,7 @@ export const US = 'us' // our main ship; wings go by their slot, and enemies by 
 
 export interface Flight {
   speed?: number // now; its top speed until someone changes it
+  free?: number // the round an extra maneuver can be made in, outside the usual limit
   moved?: { round: number; n: number } // pilot maneuvers made this round
   evasive?: number; onTarget?: number // the round each was begun
   angled?: Partial<Record<Arc, number>> // shields moved between sides
@@ -62,6 +63,14 @@ export function afterMove(f: Flight | undefined, move: Move, round: number, top:
     strain: (n ? SECOND : 0) + (move === 'punch' ? top - speed : 0),
     flight: { ...f, speed: to, moved: { round, n: n + 1 }, ...(move === 'evasive' && { evasive: round }), ...(move === 'onTarget' && { onTarget: round }) },
   }
+}
+
+// An extra maneuver doesn't count against the round's own.
+export const canFree = (f: Flight | undefined, round: number) => f?.free === round
+export function afterFree(f: Flight, move: Move, round: number, top: number) {
+  const { free: _, ...rest } = f, { moved, ...still } = rest, { flight, strain } = afterMove(still, move, round, top)
+  const { moved: __, ...out } = flight
+  return { strain, flight: { ...out, ...(moved && { moved }) } }
 }
 
 // Evasive Maneuvers and Stay on Target last until the end of the pilot's next turn.

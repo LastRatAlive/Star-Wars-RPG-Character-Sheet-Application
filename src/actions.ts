@@ -335,6 +335,9 @@ export const saveShared = (id: string, n: Words, base: number, who: string) =>
 export const bump = (id: string, field: 'wounds' | 'strain', delta: number) =>
   changeSheet(id, (s) => ({ [field]: Math.max(0, s[field] + delta) }))
 
+// An injury that leaves a mark stays on the sheet as healed.
+export const treatInjury = (id: string, name: string) => changeSheet(id, (s) => { const at = s.crits.findIndex((c) => c.name === name && !c.healed); return { crits: s.crits.flatMap((c, i) => (i !== at ? [c] : c.lasting ? [{ ...c, healed: true }] : [])) } })
+
 const changeRequests = (id: string, fn: (r: RequestT[]) => RequestT[]) => changeSheet(id, (s) => ({ requests: fn(s.requests) }))
 // A second tap on the same talent or ability shouldn't ask twice. Skills can be raised more than once.
 const sameThing = (a: RequestT, b: RequestT) => a.kind === b.kind && (['spec', 'cell', 'ability', 'power'] as const).every((k) => (a as unknown as Record<string, unknown>)[k] === (b as unknown as Record<string, unknown>)[k])

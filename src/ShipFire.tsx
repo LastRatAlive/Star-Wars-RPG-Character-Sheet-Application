@@ -130,7 +130,7 @@ export function EnemyPanel({ id, e, acting, round, ship, craft, departments, cre
   const [firing, setFiring] = useState<number | null>(null)
   const [editing, setEditing] = useState(false)
   const [saved, setSaved] = useState(false)
-  const against = effects.filter((x) => x.enemy)
+  const against = effects.filter((x) => x.enemy && (!x.foe || x.foe === id))
   const guns: Gun[] = e.weapons.map((w, i) => ({ ...w, id: String(i), why: w.ammo === 0 ? 'Out of ammunition' : reloading(round.fired, `${id}:${i}`, round.round, w.qualities) ? 'Reloading' : '' }))
   const us: Target | null = ship && { id: US, ship: true, name: ship.name, state: '', sil: ship.silhouette, defense: angledNow(round, US, Object.fromEntries(ARCS.map((a) => [a, ourDefense(ship, a, effects)])) as Record<Arc, number>) }
   const wingOfCraft = (c: string) => { const w = Object.entries(round.wings ?? {}).find(([, x]) => x.craft.includes(c)); return w ? wingKey(w[0]) : undefined }
