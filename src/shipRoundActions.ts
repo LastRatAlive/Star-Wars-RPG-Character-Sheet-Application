@@ -27,10 +27,13 @@ const change = (fn: (r: ShipRound) => Partial<ShipRound>) => runTransaction(db, 
 })
 
 // The ship's own round number, power tokens and team flags move along with the fight.
-export async function startShip(who: string) {
+export async function startShip(who: string, scene: string, foes: { ship: EnemyShip; init: Score }[] = []) {
+  if ((await getDoc(roundRef())).exists()) throw new Error('A ship battle is already on')
   const batch = writeBatch(db)
   for (const old of [await getDocs(collection(db, at('gm/shipChanges/list'))), await enemies()]) old.forEach((d) => batch.delete(d.ref))
-  batch.set(roundRef(), newShipRound(newId()))
+  const ready = foes.map((f) => ({ ...f, id: newId() }))
+  for (const f of ready) batch.set(enemyRef(f.id), f.ship)
+  batch.set(roundRef(), { ...newShipRound(newId(), scene), foes: Object.fromEntries(ready.map((f) => [f.id, shown(f.ship, f.init)])) })
   await batch.commit()
   await beginCombat(who)
 }

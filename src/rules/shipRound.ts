@@ -51,12 +51,31 @@ export interface ShipRound extends Omit<Encounter, 'turns' | 'foes'> {
   alone: Record<string, string> // teams that acted without an officer, and what came of it
   effects: Effect[]
   due: Due[]
+  scene?: string // the scene it's in, whose people take part
+  gone?: string[] // officers who left after acting, whose slots go when the round ends
 }
-export const newShipRound = (id: string): ShipRound => ({ id, round: 1, init: {}, turns: {}, foes: {}, foeTurns: {}, alone: {}, effects: [], due: [] })
+export const newShipRound = (id: string, scene = ''): ShipRound => ({ ...(scene && { scene }), id, round: 1, init: {}, turns: {}, foes: {}, foeTurns: {}, alone: {}, effects: [], due: [] })
 export const enemyShip = (name: string, init: Score): ShownShip => ({ name, state: '', down: false, melee: 0, ranged: 0, adversary: 0, init })
 
 // Effects for "this round" go; one waiting for the next check it helps stays until it's used.
-export const nextShipRound = (r: ShipRound) => ({ ...nextEncounterRound(r), turns: {}, alone: {}, effects: r.effects.filter((e) => e.next) })
+export const nextShipRound = (r: ShipRound) => ({ ...(r.gone?.length && { init: omit(r.init, r.gone), gone: [] }), ...nextEncounterRound(r), turns: {}, alone: {}, effects: r.effects.filter((e) => e.next) })
+
+// An officer who leaves the ship's scene gives up their slot, at the end of the round if they or
+// someone else has used it. Orders already given stand. Null when nobody here was taking part.
+const omit = <T>(from: Record<string, T>, keys: string[]) => Object.fromEntries(Object.entries(from).filter(([k]) => !keys.includes(k)))
+const slotsOf = (r: ShipRound, names: string[]) => Object.keys(r.init).filter((k) => !k.startsWith('wing:') && names.includes(r.init[k].who))
+export function disembark(r: ShipRound, names: string[]): Pick<ShipRound, 'init' | 'turns' | 'gone'> | null {
+  const left = slotsOf(r, names)
+  if (!left.length) return null
+  const turns = Object.fromEntries(Object.entries(r.turns).flatMap(([slot, t]) => (t.done || !left.includes(t.by) ? [[slot, t]] : t.orders.length ? [[slot, { ...t, done: true }]] : [])))
+  const used = left.filter((k) => turns[k] || Object.values(turns).some((t) => t.by === k))
+  return { turns, init: omit(r.init, left.filter((k) => !used.includes(k))), gone: [...new Set([...(r.gone ?? []), ...used])] }
+}
+// Back before the round ended, so their slot stays.
+export function reboard(r: ShipRound, names: string[]): Pick<ShipRound, 'gone'> | null {
+  const back = slotsOf(r, names).filter((k) => r.gone?.includes(k))
+  return back.length ? { gone: r.gone!.filter((k) => !back.includes(k)) } : null
+}
 
 // Two orders a turn, and only one of them a special action.
 export const ORDERS = 2

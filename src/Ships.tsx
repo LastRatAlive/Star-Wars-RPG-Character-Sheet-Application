@@ -87,7 +87,7 @@ function ShipCard({ id, e, round, members, run, onFight, onEdit, onCopy, onDelet
       {round ? <><SendShip ship={e} listed={{ id, name: e.name }} round={round} members={members} run={run} onSent={setSent} />
           {sent && <p className="row wrap" role="status"><span className="ok-text">{sent} is in the turn order.</span><button onClick={onFight}>Go to the fight</button></p>}
           <p className="muted small">The fight uses its own copy, so changes here don't reach a ship that's already in it.</p></>
-        : <p className="row wrap"><span className="muted">There's no ship fight on.</span><button onClick={onFight}>Go to ship combat</button></p>}
+        : <p className="row wrap"><span className="muted">There's no ship battle on. Start one from a scene, where you can also line this ship up beforehand.</span><button onClick={onFight}>Go to Scenes</button></p>}
     </section>
   </>
 }

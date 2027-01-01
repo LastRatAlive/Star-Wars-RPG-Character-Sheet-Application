@@ -1,12 +1,32 @@
 import { describe, expect, it } from 'vitest'
 import type { Ship } from '../model'
 import { currentSlot, turnKey } from './encounter'
-import { askText, givesText, applyDue, bonusDamage, canOrder, type Effect, effectText, enemyShip, type Gives, helping, newShipRound, nextShipRound, type Order, outcome, powerEffects, type ShipRound, undoDue, usedBy, withEffects } from './shipRound'
+import { askText, givesText, applyDue, bonusDamage, canOrder, disembark, reboard, type Effect, effectText, enemyShip, type Gives, helping, newShipRound, nextShipRound, type Order, outcome, powerEffects, type ShipRound, undoDue, usedBy, withEffects } from './shipRound'
 
 const order = (kind: Order['kind'], team?: string): Order => ({ id: 'o', kind, name: '', said: '', result: '', ...(team && { team }) })
 const eff = (over: Partial<Effect>): Effect => ({ id: 'e', order: 'e', name: 'E', boost: 0, setback: 0, upgrade: 0, calm: 0, next: false, note: '', ...over })
 const hit = (success: number) => ({ success, succeeded: success > 0 })
 const round = (over: Partial<ShipRound> = {}): ShipRound => ({ ...newShipRound('r'), ...over })
+
+describe('leaving the ship', () => {
+  const score = { s: 1, a: 0 }, init = { A: { who: 'Ada', ...score }, B: { who: 'Bo', ...score }, 'wing:w': { who: 'Ada', ...score } }
+  const turn = (by: string, done: boolean, orders: Order[] = []) => ({ who: by, by, station: '' as const, done, orders })
+  it('gives up a slot nobody has used', () => {
+    expect(disembark(round({ init }), ['Ada'])).toEqual({ turns: {}, init: { B: init.B, 'wing:w': init['wing:w'] }, gone: [] })
+    expect(disembark(round({ init }), ['Cy'])).toBeNull()
+  })
+  it('keeps orders already given, and drops the slot next round', () => {
+    const r = round({ init, turns: { A: turn('B', true), B: turn('A', false, [order('team', 'guns')]) } }), after = { ...r, ...disembark(r, ['Ada']) }
+    expect([after.turns.B.done, usedBy(after, 'guns'), Object.keys(after.init), after.gone]).toEqual([true, 'for A', ['A', 'B', 'wing:w'], ['A']])
+    expect([Object.keys({ ...after, ...nextShipRound(after) }.init), { ...after, ...nextShipRound(after) }.gone]).toEqual([['B', 'wing:w'], []])
+    expect(reboard(after, ['Ada'])).toEqual({ gone: [] })
+    expect(reboard(after, ['Bo'])).toBeNull()
+  })
+  it('hands back a turn taken but not used', () => {
+    const r = round({ init, turns: { B: turn('A', false) } })
+    expect(disembark(r, ['Ada'])).toEqual({ turns: {}, init: { B: init.B, 'wing:w': init['wing:w'] }, gone: [] })
+  })
+})
 
 describe('orders in a turn', () => {
   it('allows one special action and one command, or two commands', () => {

@@ -30,12 +30,11 @@ export function momentOf(enc: Encounter | null, round: ShipRound | null): Moment
   return { turn: turnKey(e), side: !s ? null : s.side === 'pc' ? 'party' : 'foes', who: enc && s ? s.who : '' }
 }
 
-// Which scene a roll belongs to, or 'ship'. Someone in a scene without a fight, such as an
-// interrogation, isn't part of a ship battle going on meanwhile, except on their turn to give orders.
-export function rollsIn(who: string, scene: string, fighting: boolean, round: ShipRound | null): string {
+// Which scene a roll belongs to, or 'ship' for the ship battle. Only the battle's own scene is part
+// of it. The ship's teams aren't in any scene, so a roll from nowhere counts as the ship's.
+export function rollsIn(scene: string, fighting: boolean, round: ShipRound | null): string {
   if (scene && fighting) return scene
-  const s = round && currentSlot(round as unknown as Encounter), acting = s ? round.turns[s.id]?.who ?? s.who : ''
-  return round && (!scene || acting === who) ? 'ship' : scene
+  return round && (!scene || scene === round.scene) ? 'ship' : scene
 }
 
 // Initiative and catching your breath aren't helped, and neither is a roll of only Force dice.

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { byName } from './rules/order'
 import * as act from './actions'
-import { endShip, nextShip, startShip } from './shipRoundActions'
+import { endShip, nextShip } from './shipRoundActions'
 import { useDoc } from './data'
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore'
 import { useEffect } from 'react'
@@ -34,8 +34,8 @@ function useRun() {
 export type ShipData = { ship: Ship; departments: Record<string, Department>; crew: Record<string, CrewMember>; craft: Record<string, Craft> }
 
 // The ship's controls show only in a campaign that has one.
-export function GMPanel({ shipData, hasShip, campaignName, members, who }: {
-  shipData: ShipData | null; hasShip: boolean; campaignName: string; members: Record<string, Member> | undefined; who: string
+export function GMPanel({ shipData, hasShip, campaignName, members, who, onScenes }: {
+  onScenes: () => void; shipData: ShipData | null; hasShip: boolean; campaignName: string; members: Record<string, Member> | undefined; who: string
 }) {
   const { run, error } = useRun()
   const drill = useDoc<{ active: boolean }>(at('gm/drill'))
@@ -46,12 +46,12 @@ export function GMPanel({ shipData, hasShip, campaignName, members, who }: {
     <div className="board gm">
       {error && <div className="panel error-bar">{error}</div>}
       <Parts label="GM control" parts={[
-        ['Damage', shipData && <ShipControls {...shipData} drill={!!drill} run={run} who={who} part="damage" />],
-        ['Ship', shipData && <ShipControls {...shipData} drill={!!drill} run={run} who={who} part="ship" />],
+        ['Damage', shipData && <ShipControls onScenes={onScenes} {...shipData} drill={!!drill} run={run} who={who} part="damage" />],
+        ['Ship', shipData && <ShipControls onScenes={onScenes} {...shipData} drill={!!drill} run={run} who={who} part="ship" />],
         ['Players', players],
         ['Setup', <>{setup}{log}</>],
       ]}>
-        {shipData && <ShipControls {...shipData} drill={!!drill} run={run} who={who} />}
+        {shipData && <ShipControls onScenes={onScenes} {...shipData} drill={!!drill} run={run} who={who} />}
         {setup}{players}{log}
       </Parts>
     </div>
@@ -61,11 +61,11 @@ export function GMPanel({ shipData, hasShip, campaignName, members, who }: {
 type Run = (p: Promise<unknown>) => void
 
 // `part` is the half a phone is showing. A wide screen shows both.
-function ShipControls({ ship, departments, crew, craft, drill, run, who, part }: ShipData & { drill: boolean; run: Run; who: string; part?: 'damage' | 'ship' }) {
+function ShipControls({ ship, departments, crew, craft, drill, run, who, part, onScenes }: ShipData & { onScenes: () => void; drill: boolean; run: Run; who: string; part?: 'damage' | 'ship' }) {
   const damage = part !== 'ship', rest = part !== 'damage'
   return (
     <>
-      {damage && <CombatControls ship={ship} drill={drill} run={run} who={who} />}
+      {damage && <CombatControls ship={ship} drill={drill} run={run} who={who} onScenes={onScenes} />}
       {damage && <DamageEntry ship={ship} departments={departments} crew={crew} run={run} who={who} />}
       {rest && <SystemsControl ship={ship} run={run} who={who} />}
       {rest && <WeaponsControl ship={ship} run={run} who={who} />}
@@ -76,7 +76,7 @@ function ShipControls({ ship, departments, crew, craft, drill, run, who, part }:
   )
 }
 
-function CombatControls({ ship, drill, run, who }: { ship: Ship; drill: boolean; run: Run; who: string }) {
+function CombatControls({ ship, drill, run, who, onScenes }: { onScenes: () => void; ship: Ship; drill: boolean; run: Run; who: string }) {
   const [confirming, setConfirming] = useState(false)
   return (
     <section className="panel gm-combat">
@@ -86,7 +86,7 @@ function CombatControls({ ship, drill, run, who }: { ship: Ship; drill: boolean;
           ? <><b className="round">Round {ship.combat.round}</b>
               <button className="primary" onClick={() => run(nextShip(who))}>Next round</button>
               <button onClick={() => run(endShip(who))}>End combat</button></>
-          : <button className="primary" onClick={() => run(startShip(who))}>Start ship combat</button>}
+          : <><span className="muted">A ship battle starts from a scene.</span><button onClick={onScenes}>Go to Scenes</button></>}
       </div>
       <RedAlertSwitch on={!!ship.redAlert} />
       <div className="row">

@@ -1,7 +1,9 @@
 // A scene is a name and who's in it. The GM's record holds every scene, including those still to
 // come and anyone hiding. Players get a second record made from it, with only what they may see.
 export interface Place { name: string; hidden?: true } // `name` is what players call an NPC, and empty for a character
-export interface Scene { name: string; order: number; live: boolean; cast: Record<string, Place> } // by `character:<id>` or `npc:<id>`
+export interface Scene { name: string; order: number; live: boolean; cast: Record<string, Place>; ships?: Record<string, Ready> } // by `character:<id>` or `npc:<id>`
+// An enemy ship waiting for a battle here: its entry in the GM's list, and what players will call it.
+export interface Ready { ship: string; name: string }
 export interface Scenes { on: string; list: Record<string, Scene> } // `on` has the table's attention
 export const NO_SCENES: Scenes = { on: '', list: {} }
 
@@ -53,6 +55,7 @@ export const add = (s: Scenes, id: string, name: string, characters: string[]): 
   name, live: false, order: Math.max(0, ...Object.values(s.list).map((x) => x.order)) + 1, cast: Object.fromEntries(characters.map((c) => [`character:${c}`, { name: '' }])),
 } } })
 export const drop = (s: Scenes, id: string): Scenes => ({ on: s.on === id ? '' : s.on, list: without(s.list, id) })
+export const readyShip = (s: Scenes, id: string, key: string, r: Ready | null): Scenes => change(s, id, { ships: r ? { ...s.list[id].ships, [key]: r } : without(s.list[id].ships ?? {}, key) })
 // Swaps a scene with the one before it.
 export function earlier(s: Scenes, id: string): Scenes {
   const ids = inOrder(s.list).map(([x]) => x), i = ids.indexOf(id)

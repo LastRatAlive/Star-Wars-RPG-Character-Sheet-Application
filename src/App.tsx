@@ -10,7 +10,6 @@ import { ScenesContext, useSceneInfo } from './scenesContext'
 import { inOrder } from './rules/scenes'
 import { CombatStrip, EncounterProvider } from './Encounter'
 import { RepairEngine, ShipPage, ShipStrip } from './ShipCombat'
-import { startShip } from './shipRoundActions'
 import type { ShipRound } from './rules/shipRound'
 import { withWings } from './rules/wings'
 import { keyOf, type Person, turnKey } from './rules/encounter'
@@ -97,22 +96,21 @@ function Console({ user }: { user: User }) {
   // Undefined until it's known, so the panel isn't told a fight has ended while the page loads.
   const shipNow = !campaign ? undefined : !shipOn ? null : loadedRound && !craft ? undefined : loadedRound && round
   // A room's panel follows the scene on the table.
-  useSendTable(isGM, campaign?.name, scenes.ready ? fights[live.on] ?? null : undefined, shipNow, craft, live.list[live.on]?.name, Object.entries(live.list[live.on]?.cast ?? {}).flatMap(([k, name]) => name || bios?.[k.replace('character:', '')]?.name || []))
+  useSendTable(isGM, campaign?.name, scenes.ready ? fights[live.on] ?? null : undefined, shipNow?.scene && shipNow.scene !== live.on ? null : shipNow, craft, live.list[live.on]?.name, Object.entries(live.list[live.on]?.cast ?? {}).flatMap(([k, name]) => name || bios?.[k.replace('character:', '')]?.name || []))
   // Who can be given dice, and whose turn it is, depend on the scene the person rolling is in.
-  const placeOf = useCallback((who: string) => { const id = named(who) ?? ''; return rollsIn(who, id, !!fights[id], round) }, [named, fights, round])
+  const placeOf = useCallback((who: string) => { const id = named(who) ?? ''; return rollsIn(id, !!fights[id], round) }, [named, fights, round])
   const sidesOf = useCallback((who: string) => {
-    const at = placeOf(who), ship = at === 'ship', cast = ship ? null : live.list[at]?.cast
+    const at = placeOf(who), ship = at === 'ship', cast = live.list[ship ? round?.scene ?? '' : at]?.cast
     return sidesFrom(Object.values(bios ?? {}).map((b) => b.name), Object.values(npcCards ?? {}).map((c) => c.name),
       cast ? { characters: Object.entries(bios ?? {}).filter(([x]) => `character:${x}` in cast).map(([, b]) => b.name), npcs: Object.entries(cast).filter(([k]) => k.startsWith('npc:')).map(([, n]) => n) } : null,
       fights[at] ?? null, ship ? round : null, Object.values(departments ?? {}).map((d) => d.name))
   }, [placeOf, live, fights, bios, npcCards, round, departments])
   const momentFor = useCallback((who: string) => { const at = placeOf(who); return momentOf(fights[at] ?? null, at === 'ship' ? round : null) }, [fights, placeOf, round])
   const [view, setView] = useHashView()
-  // What the Scenes page shows, when there's a choice.
-  const [scale, setScale] = useState<'people' | 'ship' | null>(null)
-  const shipFight = scale ? scale === 'ship' && (isGM || !!round) : !!round && !Object.keys(live.list).length
+  // A ship battle is in one of the scenes. One from before that, or whose scene is gone, gets its own tab.
+  const battle = !round ? '' : round.scene && round.scene in live.list ? round.scene : 'ship'
   const [sceneOpen, setSceneOpen] = useState<string | null>(null)
-  const openFight = (s: 'people' | 'ship', scene?: string) => { setScale(s); if (scene) setSceneOpen(scene); setView('scenes') }
+  const openFight = (scene: string) => { if (scene) setSceneOpen(scene); setView('scenes') }
   useRedAlert(!!ship?.redAlert)
   const [gmStation, setGmStation] = useState<StationId>('gunnery')
 
@@ -126,7 +124,7 @@ function Console({ user }: { user: User }) {
 
   // In a fight, a name shows that person on the Scenes page; "Full" opens their own page.
   const [focus, setFocus] = useState<Focus | null>(null)
-  const show = (person: Person) => { const at = sceneOf(keyOf(person)), e = at && fights[at]; if (e) { setFocus({ person, turn: turnKey(e) }); openFight('people', at) } else full(person) }
+  const show = (person: Person) => { const at = sceneOf(keyOf(person)), e = at && fights[at]; if (e) { setFocus({ person, turn: turnKey(e) }); openFight(at) } else full(person) }
   const full = (p: Person) => {
     setVisit((n) => n + 1)
     if (p.kind === 'character') { setSheetStart(p.id); setView('characters') } else if (isGM) { setNpcOpen(p.id); setView('npcs') } else setView('squad')
@@ -138,7 +136,7 @@ function Console({ user }: { user: User }) {
   // The scene picked, or else one they're in, or the one on the table.
   const sceneList = scenes.all?.list ?? live.list, runs = [...Object.keys(mySheets ?? {}).map((x) => `character:${x}`), ...(isGM ? [] : Object.keys(npcs ?? {})).map((x) => `npc:${x}`)]
   const mineIn = inOrder(live.list).filter(([, x]) => runs.some((k) => k in x.cast)).map(([x]) => x)
-  const sceneShown = sceneOpen && sceneOpen in sceneList ? sceneOpen : mineIn.includes(live.on) || !mineIn.length ? live.on || inOrder<{ name: string; order: number }>(sceneList)[0]?.[0] || '' : mineIn[0]
+  const sceneShown = sceneOpen && (sceneOpen in sceneList || sceneOpen === battle) ? sceneOpen : mineIn.includes(live.on) || !mineIn.length ? live.on || inOrder<{ name: string; order: number }>(sceneList)[0]?.[0] || battle : mineIn[0]
   const phone = usePhone()
   // The pages each person uses most get a tab on phones; the rest go under More.
   const main = (isGM ? GM_TABS : guest ? GUEST_TABS : fighting || round ? FIGHT_TABS : PLAYER_TABS).filter((v) => views.includes(v)).slice(0, 4)
@@ -182,36 +180,34 @@ function Console({ user }: { user: User }) {
       {isGM && <ConnectObsidian />}
       <DestinyCall />
       {shipOn && <Notices />}
-      {inOrder(live.list).filter(([id]) => fights[id]).map(([id, s]) => <CombatStrip key={id} enc={fights[id]} scene={s.name} isGM={isGM} email={email} bios={bios ?? {}} lent={isGM ? {} : npcs ?? {}} onOpen={current === 'scenes' && !shipFight && id === sceneShown ? null : () => openFight('people', id)} />)}
-      {round && <ShipStrip round={round} me={me} bios={bios ?? {}} onOpen={current === 'scenes' && shipFight ? null : () => openFight('ship')} />}
+      {inOrder(live.list).filter(([id]) => fights[id]).map(([id, s]) => <CombatStrip key={id} enc={fights[id]} scene={s.name} isGM={isGM} email={email} bios={bios ?? {}} lent={isGM ? {} : npcs ?? {}} onOpen={current === 'scenes' && id === sceneShown ? null : () => openFight(id)} />)}
+      {round && <ShipStrip round={round} me={me} bios={bios ?? {}} npcs={npcs ?? {}} onOpen={current === 'scenes' && battle === sceneShown ? null : () => openFight(battle)} />}
       {isGM && <><CareEngine /><PoisonEngine /><OpposedEngine /></>}
       {!isGM && !guest && <ToxinStrips email={email} names={bios ?? {}} />}
       {!isGM && !guest && !round && <RecoverStrips email={email} names={bios ?? {}} />}
       {round && isGM && <RepairEngine round={round} />}
-      {current === 'scenes' && shipOn && (isGM || (round && Object.keys(live.list).length > 0)) && <nav className="tabs scale" aria-label="Scenes or ships"><button className={shipFight ? '' : 'active'} onClick={() => setScale('people')}>Scenes</button><button className={shipFight ? 'active' : ''} onClick={() => setScale('ship')}>Ships</button></nav>}
       {obligationOn && obligation?.session && <div className="gm-message" role="status"><b>Obligation:</b> {obligation.session}</div>}
       {lent.length > 0 && current !== 'squad' && !(fighting && current === 'scenes') && <div className="gm-message lent"><span>The GM has put you in charge of <b>{lent.map((n) => n.name).join(', ')}</b>.</span> <button onClick={() => setView('squad')}>Open</button></div>}
       {campaign === undefined ? <p className="loading">Loading campaign…</p>
         : current === 'threads' ? <Threads threads={threads ?? {}} picks={picks ?? {}} members={members} email={email} isGM={isGM} who={member.name} />
         : current === 'characters' ? <Characters guest={guest} sample={sample} key={visit} start={sheetStart} onStarted={sheetStarted} bios={bios} npcCards={npcCards ?? {}} members={members} email={email} isGM={isGM} who={member.name} morality={!!campaign?.modules?.morality} obligation={{ on: obligationOn, locked: obligationOn && !!obligation?.locked }} />
-        : current === 'scenes' && shipFight ? (!round ? <div className="sheet"><section className="panel"><h2>Ship combat</h2><p className="muted">Officers take turns giving two orders each, and the teams carry them out. This starts the ship's round counter and clears the power tokens spent.</p><button className="primary" onClick={() => { startShip(member.name).catch((e) => alert(e.message)) }}>Start ship combat</button></section></div>
-          : ship && departments && crew ? <ShipPage round={round} ship={ship} craft={craft ?? {}} departments={departments} crew={crew} bios={bios ?? {}} members={members ?? {}} me={me} /> : <p className="loading">Loading ship status…</p>)
-        : current === 'scenes' ? <ScenesPage open={sceneShown} setOpen={setSceneOpen} isGM={isGM} who={member.name} email={email} npcs={npcs ?? {}} bios={bios ?? {}} members={members ?? {}} focus={focus} onShow={show} onFull={full} />
+        : current === 'scenes' ? <ScenesPage open={sceneShown} setOpen={setSceneOpen} isGM={isGM} who={member.name} email={email} npcs={npcs ?? {}} bios={bios ?? {}} members={members ?? {}} focus={focus} onShow={show} onFull={full}
+            battle={shipOn ? { at: battle, round, page: (people) => round && ship && departments && crew ? <ShipPage round={round} ship={ship} craft={craft ?? {}} departments={departments} crew={crew} bios={bios ?? {}} npcs={npcs ?? {}} members={members ?? {}} me={me} people={people} /> : <p className="loading">Loading ship status…</p> } : null} />
         : current === 'messages' ? <MessagesPage chats={chats ?? {}} me={chatName} people={people} open={chatOpen ?? (isGM || phone ? null : chatId(chatName, GM))} setOpen={setChatOpen} />
         : current === 'notes' ? <NotesPage email={email} isGM={isGM} who={member.name} members={members} />
         : current === 'obligation' && isGM ? (bios ? <ObligationPage bios={bios} on={obligationOn} morality={!!campaign?.modules?.morality} email={email} who={member.name} /> : <p className="loading">Loading characters…</p>)
         : current === 'npcs' && isGM ? (npcs ? <Npcs key={`${npcOpen} ${visit}`} first={npcOpen} npcs={npcs} members={members ?? {}} start={npcStart} onStarted={npcStarted} /> : <p className="loading">Loading NPCs…</p>)
-        : current === 'ships' && isGM ? <Ships round={round} members={members ?? {}} onFight={() => openFight('ship')} />
+        : current === 'ships' && isGM ? <Ships round={round} members={members ?? {}} onFight={() => openFight(battle)} />
         : current === 'squad' ? <Squad npcs={npcs ?? {}} />
         : current === 'gm' && isGM && (!shipOn || ship === null || (ship && departments && crew && craft))
-          ? <GMPanel shipData={ship && departments && crew && craft ? { ship, departments, crew, craft } : null} hasShip={shipOn} campaignName={campaign?.name ?? 'Campaign'} members={members} who={member.name} />
+          ? <GMPanel shipData={ship && departments && crew && craft ? { ship, departments, crew, craft } : null} hasShip={shipOn} campaignName={campaign?.name ?? 'Campaign'} members={members} who={member.name} onScenes={() => openFight(battle)} />
         : !shipOn ? <p className="loading">This campaign has no ship module switched on.</p>
         : current === 'logistics' ? <Logistics logistics={logistics} cargo={cargo ?? {}} captives={captives ?? {}} isGM={isGM} who={member.name} />
         : !(ship && departments && crew && craft) ? <p className="loading">{ship === null ? 'No ship data yet.' : 'Loading ship status…'}</p>
         : current === 'roster' ? <RosterPage email={email} crew={crew} departments={departments} isGM={isGM} who={member.name}
             npcs={npcs ?? {}} bios={bios ?? {}} cards={npcCards ?? {}} onSheet={(id) => { setSheetStart(id); setView('characters') }} onStatblock={(c) => { setNpcStart(c); setView('npcs') }} />
         : current === 'station' ? (member.role === 'gm' || member.station
-            ? <Station station={member.role === 'gm' ? gmStation : member.station!} ship={ship} departments={departments} crew={crew} canAct onOrders={round ? () => openFight('ship') : undefined}
+            ? <Station station={member.role === 'gm' ? gmStation : member.station!} ship={ship} departments={departments} crew={crew} canAct onOrders={round ? () => openFight(battle) : undefined}
                 isGM={isGM} email={email} members={members ?? {}} bios={bios ?? {}} />
             : <p className="loading">You don't have a station yet. Ask the GM to assign one.</p>)
         : <BridgeBoard isGM={isGM} who={member.name} ship={ship} departments={departments} crew={crew} craft={craft} round={round} />}

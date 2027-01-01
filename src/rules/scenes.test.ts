@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { add, drop, earlier, fightId, finish, goLive, inOrder, lurking, NO_SCENES, prune, publicView, put, rename, sceneIn, sceneOf, type Scenes } from './scenes'
+import { add, drop, earlier, fightId, finish, goLive, inOrder, lurking, NO_SCENES, prune, publicView, put, readyShip, rename, sceneIn, sceneOf, type Scenes } from './scenes'
 
 const two = (): Scenes => add(add(NO_SCENES, 'a', 'Dinner', ['ann', 'bo']), 'b', 'Dock', ['ann', 'bo'])
 const where = (s: Scenes, key: string) => sceneOf(s.list, key)
@@ -20,6 +20,12 @@ describe('scenes', () => {
     for (const secret of ['spy', 'Secret', 'Ambush', 'boss', 'hidden']) expect(JSON.stringify(v)).not.toContain(secret)
     expect(lurking(s)).toEqual(['spy'])
     expect([where(s, 'npc:spy'), sceneOf(v.list, 'npc:spy')]).toEqual(['a', undefined])
+  })
+  it('keep enemy ships being prepared from players', () => {
+    const s = readyShip(goLive(two(), 'a'), 'a', 'k', { ship: 'raider', name: 'Unknown raider' })
+    expect(s.list.a.ships).toEqual({ k: { ship: 'raider', name: 'Unknown raider' } })
+    expect(JSON.stringify(publicView(s))).not.toContain('raider')
+    expect(readyShip(s, 'a', 'k', null).list.a.ships).toEqual({})
   })
   it('have each person in one scene in play at a time', () => {
     let s = goLive(goLive(two(), 'a'), 'b')

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { type Encounter, foeFrom, newEncounter } from './encounter'
 import { newNpc } from './npc'
-import { newShipRound, type ShipRound } from './shipRound'
+import { newShipRound } from './shipRound'
 import { diceIn, forWhom, GIFTS, joins, momentOf, sideOf, sidesFrom, rollsIn, usedText, type Waiting, waitingFor } from './passed'
 
 const die = (to: string, d: 'b' | 's'): Waiting => ({ id: to + d, player: 'P', from: 'A', to, die: d })
@@ -19,10 +19,10 @@ describe('dice passed on', () => {
     expect([gets('cell'), gets('dinner'), gets('ship'), gets('')]).toEqual([1, 0, 0, 0])
   })
   it('belong to a ship battle only for those taking part', () => {
-    const round = { ...newShipRound('s'), init: { Pat: { who: 'Ann', s: 2, a: 0 } }, turns: { Pat: { who: 'Ann', by: 'Pat', station: '', done: false, orders: [] } } } as unknown as ShipRound
-    // Ann is giving orders, Bo is questioning a prisoner, Cy isn't in a scene and Di is in a fight.
-    expect([rollsIn('Ann', 'bridge', false, round), rollsIn('Bo', 'cell', false, round), rollsIn('Cy', '', false, round), rollsIn('Di', 'dock', true, round)]).toEqual(['ship', 'cell', 'ship', 'dock'])
-    expect([rollsIn('Ann', 'bridge', false, null), rollsIn('Cy', '', false, null)]).toEqual(['bridge', ''])
+    const round = newShipRound('s', 'bridge')
+    // On the bridge, questioning a prisoner, one of the ship's teams, and in a fight on the ground.
+    expect([rollsIn('bridge', false, round), rollsIn('cell', false, round), rollsIn('', false, round), rollsIn('dock', true, round)]).toEqual(['ship', 'cell', 'ship', 'dock'])
+    expect([rollsIn('bridge', false, null), rollsIn('', false, null)]).toEqual(['bridge', ''])
   })
   it('join checks, but not scores or Force dice alone', () => {
     expect([joins('Cool', ['g', 'p']), joins('Initiative (Cool)', ['g']), joins('Catches their breath (Cool)', ['y']), joins('Move', ['w', 'w']), joins('Move with Discipline', ['w', 'y'])]).toEqual([true, false, false, false, true])

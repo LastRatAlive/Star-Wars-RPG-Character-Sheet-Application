@@ -1,5 +1,5 @@
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { at } from './campaign'
 import { CharacterTurn } from './CharacterSheet'
 import { BottomSheet } from './BottomSheet'
@@ -10,6 +10,9 @@ import { actorsOf, npcId } from './actors'
 import * as scenes from './sceneActions'
 import { useScenes } from './scenesContext'
 import { inOrder, type Scene, sceneIn } from './rules/scenes'
+import type { ShipRound } from './rules/shipRound'
+import { startShip } from './shipRoundActions'
+import { PrepareShips, StartBattle } from './ShipScene'
 import { Face, type Go, Initiative, InScene, PersonLink, type Run } from './Encounter'
 import { db } from './firebase'
 import type { Bio, Member } from './model'
@@ -25,31 +28,33 @@ import { useSheets, useSkills } from './useCharacters'
 export interface Focus { person: Person; turn: string }
 
 interface People { isGM: boolean; who: string; email: string; npcs: Record<string, Npc>; bios: Record<string, Bio>; members: Record<string, Member>; focus: Focus | null; onShow: Go; onFull: Go }
+// A ship battle takes place in one scene, and there's only ever one at a time. `at` is 'ship' when it isn't in any scene.
+interface Battle { at: string; round: ShipRound | null; page: (people: ReactNode) => ReactNode }
 
 // Every scene, one at a time. The GM sets up who's where; players watch any scene in play and act in
 // the ones they're in. A fight takes over its own scene's page.
-export function ScenesPage({ open, setOpen, ...p }: People & { open: string; setOpen: (id: string) => void }) {
+export function ScenesPage({ open, setOpen, battle, ...p }: People & { battle: Battle | null; open: string; setOpen: (id: string) => void }) {
   const { live, all, fights } = useScenes()
   const [error, setError] = useState(''), [naming, setNaming] = useState(false)
   const run: Run = (x) => { setError(''); x.catch((e) => setError(e.message ?? String(e))) }
-  const list = inOrder<{ name: string; order: number }>(all?.list ?? live.list), scene = (all?.list ?? live.list)[open], enc = fights[open]
+  const list = inOrder<{ name: string; order: number }>({ ...(all?.list ?? live.list), ...(battle?.at === 'ship' && { ship: { name: 'Ship battle', order: 1e9 } }) }), scene = (all?.list ?? live.list)[open], enc = fights[open]
   const add = (name: string) => run(scenes.newScene(name, Object.keys(p.bios)).then((id) => { setNaming(false); setOpen(id) }))
   return (
     <div className="sheet npcs combat">
       {error && <div className="panel error-bar">{error}</div>}
       <nav className="scene-tabs" aria-label="Scenes">
-        {list.map(([id, x]) => { const on = id === live.on, ready = id in live.list, waiting = p.isGM && fights[id] && waitsForGm(fights[id]); return (
+        {list.map(([id, x]) => { const on = id === live.on, ship = id === battle?.at ? battle.round : null, ready = id in live.list || !!ship, fight = fights[id] ?? ship, waiting = p.isGM && fight && waitsForGm(fight); return (
           <button key={id} className={`${id === open ? 'active' : ''} ${ready ? '' : 'later'}`} aria-current={id === open ? 'true' : undefined} onClick={() => setOpen(id)}>{x.name}
-            <small>{[on && 'On the table', fights[id] ? `Round ${fights[id].round}` : ready ? !on && 'In play' : 'Not in play', waiting && 'waiting for you'].filter(Boolean).join(' · ')}</small></button>) })}
+            <small>{[on && 'On the table', fight ? `${ship ? 'Ship round' : 'Round'} ${fight.round}` : ready ? !on && 'In play' : 'Not in play', waiting && 'waiting for you'].filter(Boolean).join(' · ')}</small></button>) })}
         {p.isGM && <button onClick={() => setNaming(!naming)} aria-expanded={naming}>+ New scene</button>}
       </nav>
       {naming && <section className="panel"><h2>New scene</h2><NameForm button="Add" onSave={add} onCancel={() => setNaming(false)} /><p className="muted small">The whole party starts in it.</p></section>}
-      {!scene ? !naming && <section className="panel"><p className="muted">{p.isGM ? 'No scenes yet. A scene is a name and who is in it. Set them up before a session, then put each on the table when you get to it.' : 'No scene right now.'}</p></section>
-        : p.isGM ? <GmScene key={open} id={open} enc={enc} run={run} {...p} /> : <PlayerScene key={open} id={open} enc={enc} run={run} {...p} />}
+      {open === 'ship' && battle?.at === 'ship' ? battle.page(null) : !scene ? !naming && <section className="panel"><p className="muted">{p.isGM ? 'No scenes yet. A scene is a name and who is in it. Set them up before a session, then put each on the table when you get to it.' : 'No scene right now.'}</p></section>
+        : p.isGM ? <GmScene key={open} id={open} enc={enc} battle={battle} run={run} {...p} /> : <PlayerScene key={open} id={open} enc={enc} battle={battle} run={run} {...p} />}
     </div>
   )
 }
-const waitsForGm = (e: Encounter) => { const now = currentSlot(e); return now ? now.side === 'foe' : true }
+const waitsForGm = (e: Encounter | ShipRound) => { const now = currentSlot(e); return now ? now.side === 'foe' : true }
 
 const WARNING = 'Players will see this name once the scene is in play.'
 function NameForm({ name = '', button, onSave, onCancel }: { name?: string; button: string; onSave: (name: string) => void; onCancel: () => void }) {
@@ -60,26 +65,30 @@ function NameForm({ name = '', button, onSave, onCancel }: { name?: string; butt
     <p className="warn-text small">{WARNING}</p></form>
 }
 
-function GmScene({ id, enc, run, ...p }: People & { id: string; enc: Encounter | undefined; run: Run }) {
+function GmScene({ id, enc, battle, run, ...p }: People & { id: string; battle: Battle | null; enc: Encounter | undefined; run: Run }) {
   const { all, live } = useScenes(), scene = all!.list[id], on = live.on === id, phone = usePhone()
   const [naming, setNaming] = useState(false), [starting, setStarting] = useState(false), [sure, setSure] = useState(false)
   const cast = Object.keys(scene.cast), foes = cast.flatMap((k) => { const n = k.startsWith('npc:') && p.npcs[k.slice(4)]; return n && !n.player ? [k.slice(4)] : [] })
   const start = (fighting: string[], heal: string[]) => run(act.startEncounter(p.who, id, p.npcs, Object.fromEntries(fighting.map((x) => [x, scene.cast[`npc:${x}`].name])), heal))
+  const ship = !!battle?.round && battle.at === id, [sailing, setSailing] = useState(false), calm = scene.live && !enc && !ship
   const first = inOrder(all!.list)[0]?.[0] === id
   const head = <section className="panel">
     <h2>{scene.name}{on ? <span className="ok-text on-table">On the table</span> : <button className="primary" onClick={() => run(scenes.putOnTable(id))}>Put on the table</button>}</h2>
     {naming ? <NameForm name={scene.name} button="Save" onSave={(n) => { setNaming(false); run(scenes.renameScene(id, n)) }} onCancel={() => setNaming(false)} />
       : <div className="row wrap">
-          {scene.live && !enc && <button className="primary" onClick={() => (foes.length ? setStarting(true) : start([], []))}>Start fight</button>}
+          {calm && <button className="primary" onClick={() => (foes.length ? setStarting(true) : start([], []))}>Start fight</button>}
+          {calm && battle && !battle.round && <button onClick={() => (Object.keys(scene.ships ?? {}).length ? setSailing(true) : run(startShip(p.who, id)))}>Start ship battle</button>}
           <button onClick={() => setNaming(true)}>Rename</button>
           {!first && <button onClick={() => run(scenes.moveUp(id))}>Move earlier</button>}
-          {scene.live && !enc && <button title="Players stop seeing it. You can use it again." onClick={() => run(scenes.finishScene(id))}>Finish scene</button>}
+          {calm && <button title="Players stop seeing it. You can use it again." onClick={() => run(scenes.finishScene(id))}>Finish scene</button>}
           {!scene.live && (sure ? <><button className="danger" onClick={() => run(scenes.deleteScene(id))}>Delete for good</button><button onClick={() => setSure(false)}>Keep</button></> : <button onClick={() => setSure(true)}>Delete</button>)}</div>}
     <p className="muted small">{!scene.live ? "Players can't see this scene until you put it on the table." : on ? 'Players see this scene first, and so does a connected Owlbear room.' : 'Players can see this scene, but the table is on another one.'}</p>
+    {sailing && <StartBattle ships={scene.ships ?? {}} onGo={(f) => run(startShip(p.who, id, f))} onClose={() => setSailing(false)} />}
     {starting && <StartFight cast={scene.cast} ids={foes} npcs={p.npcs} onGo={start} onClose={() => setStarting(false)} />}
   </section>
   const people = <Cast id={id} enc={enc} npcs={p.npcs} bios={p.bios} run={run} onShow={p.onShow} onFull={p.onFull} />
-  if (!enc) return <>{head}{people}</>
+  if (ship) return phone ? <>{battle.page(<>{people}{head}</>)}</> : <>{head}{battle.page(people)}</>
+  if (!enc) return <>{head}{people}{battle && !battle.round && <PrepareShips id={id} ships={scene.ships ?? {}} run={run} />}</>
   const panel = <Acting enc={enc} run={run} {...p} />, waiting = <Waiting enc={enc} members={p.members} email={p.email} bios={p.bios} npcs={p.npcs} run={run} />
   const end = <section className="panel"><EndButton onEnd={() => run(act.endEncounter(p.who, enc.id))} /></section>
   return phone ? <Parts label="Fight" home={p.focus} parts={[
@@ -88,12 +97,13 @@ function GmScene({ id, enc, run, ...p }: People & { id: string; enc: Encounter |
         <div className="sheet-right">{panel}{people}<Hits fight={enc.id} run={run} />{head}<CarePanel /><PoisonPanel />{end}</div></div></>
 }
 
-function PlayerScene({ id, enc, run, ...p }: People & { id: string; enc: Encounter | undefined; run: Run }) {
+function PlayerScene({ id, enc, battle, run, ...p }: People & { id: string; battle: Battle | null; enc: Encounter | undefined; run: Run }) {
   const { live } = useScenes(), sheets = useSheets(false, p.email), cast = live.list[id].cast
   const mine = actorsOf(sheets ?? {}, p.bios, p.npcs).filter((a) => a.key in cast)
   const note = sheets && mine.length === 0 && <p className="muted small">Nobody you play is in this scene, so you can only watch.</p>
   const here = Object.entries(cast).flatMap(([k, name]): { k: string; name: string; npc?: string }[] => { const x = fromKey(k); return !x ? [] : x.kind === 'npc' ? [{ k, name, npc: x.id }] : p.bios[x.id] ? [{ k, name: p.bios[x.id].name, npc: undefined }] : [] }).sort((a, b) => a.name.localeCompare(b.name))
   const list = (some: typeof here) => some.map((x) => <div key={x.k} className="row item"><span className="row tight"><Face who={x.name} foe={x.npc} /><b><PersonLink who={x.name} foe={x.npc} /></b></span></div>)
+  if (battle?.round && battle.at === id) return <>{battle.page(<section className="panel"><h2>Who's here</h2>{note}{here.length ? list(here) : <p className="muted">Nobody here.</p>}</section>)}</>
   if (!enc) return <section className="panel"><h2>{live.list[id].name}</h2>{note}{here.length ? list(here) : <p className="muted">Nobody here.</p>}</section>
   const others = here.filter((x) => x.npc && !enc.foes[x.npc] && !enc.allies?.[x.npc])
   return <div className="sheet-cols"><div className="combat-side"><Order enc={enc} isGM={false} run={run} /><Sighted enc={enc} />{others.length > 0 && <section className="panel"><h2>Also here</h2>{list(others)}</section>}</div>
