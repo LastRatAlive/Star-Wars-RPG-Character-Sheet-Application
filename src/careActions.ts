@@ -4,15 +4,15 @@ import { addDoc, collection, deleteDoc, doc, getDoc, increment, runTransaction, 
 import { at } from './campaign'
 import { db } from './firebase'
 import { clearPassed } from './passActions'
+import { lookAround } from './sceneActions'
 import type { Bio } from './model'
 import { derive, type Gear, type Sheet, type SpecInfo, talentRanks } from './rules/character'
-import type { Encounter } from './rules/encounter'
 import { type Often, setUsed } from './rules/usedTalents'
 import {
   type Body, type CareChange, type CheckRoll, CLOCK, type Clock, type ForceHeal, giveCheck, giveDose, giveForce, type Healer, isDroid, type Kit, type Method, METHODS, npcIsDroid, options, type Option, canRecover, slept,
   type Patient, putBack, ranksIn, takeBackCare, TALENTS, useOne, wrongMethod,
 } from './rules/medicine'
-import { hurt, isHidden, maxWounds, type Npc } from './rules/npc'
+import { hurt, maxWounds, type Npc } from './rules/npc'
 import { loadSpec } from './useCharacters'
 
 export interface Who { kind: 'pc' | 'npc'; id: string }
@@ -53,7 +53,7 @@ export const markTalent = (id: string, key: string, often: Often, on: boolean) =
   tx.update(sheet, { usedTalents: setUsed(((await tx.get(sheet)).data() as Sheet).usedTalents, c, key, often, on) })
 })
 // Everyone can catch their breath. `fresh` starts a new scene first, for an encounter that the
-// Combat page didn't run.
+// Scenes page didn't run.
 export const encounterOver = (fresh: boolean) => runTransaction(db, async (tx) => {
   const c: Clock = { ...CLOCK, ...(await tx.get(clockRef())).data() }, scene = c.scene + (fresh ? 1 : 0)
   tx.set(clockRef(), { ...c, scene, rest: scene, over: (c.over ?? 0) + 1 })
@@ -76,14 +76,13 @@ async function specsFor(...people: Who[]): Promise<Specs> {
 // Everyone a treatment involves, as they are right now.
 async function look(tx: Transaction, t: Ask, specs: Specs) {
   const self = same(t.healer, t.patient)
-  const [clock, fight, patientDoc, healerDoc, patientBio, healerBio] = await Promise.all([
-    tx.get(clockRef()), tx.get(doc(db, at('combat/state'))), tx.get(recordOf(t.patient)), tx.get(recordOf(t.healer)),
+  const [clock, around, patientDoc, healerDoc, patientBio, healerBio] = await Promise.all([
+    tx.get(clockRef()), lookAround(tx), tx.get(recordOf(t.patient)), tx.get(recordOf(t.healer)),
     t.patient.kind === 'pc' ? tx.get(doc(db, at(`characters/${t.patient.id}`))) : null, t.healer.kind === 'pc' ? tx.get(doc(db, at(`characters/${t.healer.id}`))) : null,
   ])
   if (!patientDoc.exists() || !healerDoc.exists()) return null
-  const foes = (fight.data() as Encounter | undefined)?.foes ?? {}
-  const name = (w: Who, data: unknown, bio: Bio | undefined) => (w.kind === 'pc' ? bio?.name ?? 'Someone' : foes[w.id]?.name ?? (data as Npc).name)
-  const unseen = (w: Who, data: unknown) => w.kind === 'npc' && isHidden(data as Npc) && !foes[w.id]
+  const name = (w: Who, data: unknown, bio: Bio | undefined) => (w.kind === 'pc' ? bio?.name ?? 'Someone' : around.seen[w.id] ?? (data as Npc).name)
+  const unseen = (w: Who, data: unknown) => w.kind === 'npc' && around.unseen(w.id, data as Npc)
 
   let patient: Patient, alert = '', disguised = false
   if (t.patient.kind === 'pc') {

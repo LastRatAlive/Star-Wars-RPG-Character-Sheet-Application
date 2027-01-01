@@ -56,7 +56,7 @@ function useFeed(path: string, enabled: boolean) {
   return list
 }
 
-export function RollTable({ player, isGM, players, guest, fights, sides, moment, children }: { sides: Sides; moment: Moment | null; guest: boolean; fights: Setting[]; player: string; isGM: boolean; players: number; children: ReactNode }) {
+export function RollTable({ player, isGM, players, guest, fights, sidesOf, momentFor, sceneFor, children }: { sidesOf: (who: string) => Sides; momentFor: (who: string) => Moment | null; sceneFor: (who: string) => string; guest: boolean; fights: Setting[]; player: string; isGM: boolean; players: number; children: ReactNode }) {
   const [extra, setExtra] = useState(NONE)
   const [secret, setSecret] = useState(false)
   // Dice set in the tray join one roll, then go, unless they're kept.
@@ -78,9 +78,9 @@ export function RollTable({ player, isGM, players, guest, fights, sides, moment,
   const passed = useCollection<Passed>(at('passed'))
   const waiting = useMemo(() => Object.entries(passed ?? {}).map(([id, p]) => ({ ...p, id })), [passed])
   const passing = useMemo(() => {
-    const side = (who: string) => sideOf(sides, who, isGM)
-    return { list: waiting, sides, player, turn: moment?.turn ?? '', sideOf: side, comingTo: (who: string) => waitingFor(waiting, who, side(who), moment) }
-  }, [waiting, sides, player, isGM, moment])
+    const side = (who: string) => sideOf(sidesOf(who), who, isGM)
+    return { list: waiting, sidesOf, player, turnOf: (who: string) => momentFor(who)?.turn ?? '', sceneFor, sideOf: side, comingTo: (who: string) => waitingFor(waiting, who, side(who), momentFor(who)) }
+  }, [waiting, sidesOf, player, isGM, momentFor, sceneFor])
   // A guest's practice rolls don't use up anyone's dice.
   const coming = (who: string, what: string, dice: Die[]) => (!guest && joins(what, dice) ? passing.comingTo(who) : [])
   const [practice, setPractice] = useState<(Roll & { id: string })[]>([])

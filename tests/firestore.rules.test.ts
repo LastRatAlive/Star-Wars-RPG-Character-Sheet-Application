@@ -450,6 +450,8 @@ describe('passed dice', () => {
     await assertSucceeds(put(GM, 'two', { ...gift(), player: 'GM', from: 'Someone', die: 's' }))
     await assertFails(put(MATT, 'x', { ...gift(), player: 'Lucien' }))
     await assertFails(put(MATT, 'x', { ...gift(), die: 'y' }))
+    await assertSucceeds(put(MATT, 'four', { ...gift(), scene: 'dock' }))
+    await assertFails(put(MATT, 'x', { ...gift(), scene: 5 }))
     await assertSucceeds(put(MATT, 'three', { ...gift(), to: '', side: 'party', turn: 'f 1 pc a' }))
     await assertFails(put(MATT, 'x', { ...gift(), to: '' }))
     await assertFails(put(MATT, 'x', { ...gift(), to: '', side: 'party', turn: '', die: 's' }))
@@ -602,6 +604,14 @@ describe('a ship fight', () => {
       await assertSucceeds(getDocs(collection(as(GM), C, 'gm', part, 'list')))
     }
   })
+  it('lets each player add their own initiative, once', async () => {
+    await start()
+    const mine = { who: 'H4-M3R', s: 2, a: 1 }
+    await assertFails(updateDoc(state(as(MATT)), { 'init.Other': mine }))
+    await assertFails(updateDoc(state(as(MATT)), { 'init.H4-M3R': { ...mine, s: 'lots' } }))
+    await assertSucceeds(updateDoc(state(as(MATT)), { 'init.H4-M3R': mine }))
+    await assertFails(updateDoc(state(as(MATT)), { 'init.H4-M3R': { ...mine, s: 9 } }))
+  })
   it('allows orders only on the ship fight, not a fight between people', async () => {
     await setDoc(doc(as(GM), C, 'combat', 'state'), { id: 'e', round: 1, init: {}, turns: {}, foes: {}, foeTurns: {} })
     await assertFails(updateDoc(doc(as(MATT), C, 'combat', 'state'), { effects: [], due: [], alone: {} }))
@@ -619,10 +629,12 @@ describe('a ship fight', () => {
 })
 
 describe('a fight', () => {
-  const state = (db: ReturnType<typeof as>) => doc(db, C, 'combat', 'state')
+  const state = (db: ReturnType<typeof as>) => doc(db, C, 'combat', 'dock')
   const enemy = { name: 'Bosun', state: 'unhurt', down: false, melee: 0, ranged: 0, adversary: 0 }
   const hit = (over = {}) => ({ at: serverTimestamp(), encounter: 'e', by: MATT, player: 'H4-M3R', attacker: 'H4-M3R', weapon: 'Pistol', kind: 'foe', target: 'officer', damage: 8, pierce: 0, stun: false, crit: { roll: 50, bonus: 10 }, ...over })
   const send = (who: string, h: object) => setDoc(doc(collection(as(who), C, 'combatHits')), h)
+  const live = (cast: object, seen: object = {}) => setDoc(doc(as(GM), C, 'scenes', 'live'), { on: 'dock', list: { dock: { name: 'Dock', order: 1, cast } }, seen })
+  beforeEach(() => live({ 'character:gunner': '', 'npc:squad': 'Squad', 'npc:officer': 'Bosun' }, { officer: 'Bosun', squad: 'Squad' }))
   beforeEach(() => setDoc(state(as(GM)), { id: 'e', round: 1, init: { Other: { who: 'Other', s: 1, a: 0 } }, turns: {}, foes: { officer: enemy }, foeTurns: {} }))
   it('lets a player make an enemy pay for a dodge, and say whether a hit was up close', async () => {
     const h = { at: serverTimestamp(), encounter: 'e', by: MATT, player: 'H4-M3R', attacker: 'H4-M3R', weapon: 'Rifle', kind: 'foe', target: 'officer', damage: 0, pierce: 0, stun: false, crit: null }
@@ -631,12 +643,23 @@ describe('a fight', () => {
     await assertFails(send(MATT, { ...h, close: 'yes' }))
     await assertFails(send(MATT, { ...h, kind: 'pc', target: 'gunner', effect: { kind: 'dodge', n: 2 } }))
   })
-  it('lets each player add their own initiative, once', async () => {
-    const mine = { who: 'H4-M3R', s: 2, a: 1 }
-    await assertFails(updateDoc(state(as(MATT)), { 'init.Other': mine }))
-    await assertFails(updateDoc(state(as(MATT)), { 'init.H4-M3R': { ...mine, s: 'lots' } }))
-    await assertSucceeds(updateDoc(state(as(MATT)), { 'init.H4-M3R': mine }))
-    await assertFails(updateDoc(state(as(MATT)), { 'init.H4-M3R': { ...mine, s: 9 } }))
+  it('only lets people in the scene join its fight', async () => {
+    const add = () => updateDoc(state(as(MATT)), new FieldPath('init', 'character:gunner'), { who: 'X', s: 2, a: 1 }, 'added', 'character:gunner')
+    await live({ 'npc:officer': 'Bosun' })
+    await assertFails(add())
+    await live({ 'character:gunner': '' })
+    await assertSucceeds(add())
+  })
+  it('shows members the scenes in play, and keeps the rest to the GM', async () => {
+    const one = (who: string) => doc(as(who), C, 'scenes', 'live'), mine = (who: string) => doc(as(who), C, 'gm', 'scenes')
+    await assertSucceeds(setDoc(mine(GM), { on: '', list: {} }))
+    for (const who of [MATT, GUEST]) {
+      await assertSucceeds(getDoc(one(who)))
+      await assertFails(getDoc(mine(who)))
+      await assertFails(updateDoc(one(who), { on: 'x' }))
+    }
+    await assertFails(getDoc(one(STRANGER)))
+    await assertFails(setDoc(mine(MATT), { on: '', list: {} }))
   })
   it('gives a player a slot for each character and NPC they run, and no others', async () => {
     const add = (key: string, over = {}) => updateDoc(state(as(MATT)), new FieldPath('init', key), { who: 'X', s: 2, a: 1, ...over }, 'added', key)
@@ -681,7 +704,6 @@ describe('a fight', () => {
   })
   it('keeps waiting hits, hidden enemies and the undo list to the GM', async () => {
     await assertFails(getDocs(collection(as(MATT), C, 'combatHits')))
-    await assertFails(getDoc(doc(as(MATT), C, 'gm', 'encounter')))
     await assertFails(getDocs(collection(as(MATT), C, 'gm', 'hits', 'list')))
     await assertSucceeds(getDocs(collection(as(GM), C, 'combatHits')))
   })
@@ -743,10 +765,8 @@ describe('treatments', () => {
     await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), C, 'npcs', 'secret'), { name: 'Secret', player: '' }) })
     await assertFails(setDoc(one(MATT), t({ patient: { kind: 'npc', id: 'secret' } })))
     await assertSucceeds(setDoc(one(GM), t({ by: GM, player: 'GM', patient: { kind: 'npc', id: 'secret' } })))
-    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), C, 'combat', 'state'), { foes: { secret: {} } }) })
+    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), C, 'scenes', 'live'), { on: '', list: {}, seen: { secret: 'X' } }) })
     await assertSucceeds(setDoc(one(MATT, 'two'), t({ patient: { kind: 'npc', id: 'secret' } })))
-    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), C, 'combat', 'state'), { foes: {}, allies: { secret: {} } }) })
-    await assertSucceeds(setDoc(one(MATT, 'three'), t({ patient: { kind: 'npc', id: 'secret' } })))
   })
   it('take one roll from the player, only once the GM has answered', async () => {
     await put('one', t({ at: new Date() }))

@@ -4,14 +4,15 @@ import { addDoc, collection, deleteDoc, doc, runTransaction, serverTimestamp, ty
 import { at } from './campaign'
 import type { Who } from './careActions'
 import { db } from './firebase'
+import { lookAround } from './sceneActions'
 import { pcStatsById } from './encounterActions'
 import type { Bio } from './model'
 import type { Gear, Sheet } from './rules/character'
 import type { CritRow } from './rules/crits'
-import { type Change, type Encounter, takeBack } from './rules/encounter'
+import { type Change, takeBack } from './rules/encounter'
 import { addEffect, type EffectKind, effectsNow, type On, setEffect } from './rules/effects'
 import { CLOCK, type CheckRoll, type Clock, isDroid, npcIsDroid, putBack } from './rules/medicine'
-import { isHidden, type Npc } from './rules/npc'
+import { type Npc } from './rules/npc'
 import { type Poison, poisonNpc, poisonPc, suffer, type Toxin } from './rules/poison'
 
 // A player asking to use one they carry.
@@ -35,7 +36,7 @@ export async function expose(x: Exposure): Promise<string> {
   const id = newId()
   await runTransaction(db, async (tx) => {
     const target = await tx.get(recordOf(x.target)), bio = x.target.kind === 'pc' ? (await tx.get(doc(db, at(`characters/${x.target.id}`)))).data() as Bio | undefined : undefined
-    const foes = ((await tx.get(doc(db, at('combat/state')))).data() as Encounter | undefined)?.foes ?? {}
+    const around = await lookAround(tx)
     const giver = x.from ? await tx.get(doc(db, at(`sheets/${x.from.source}`))) : null
     if (x.from && !(await tx.get(requestRef(x.from.id))).exists()) throw new Error('That has already been dealt with')
     if (!target.exists()) throw new Error('They could not be found')
@@ -43,7 +44,7 @@ export async function expose(x: Exposure): Promise<string> {
     const droid = pc ? isDroid(s.trueSpecies || bio?.species || '') : npcIsDroid(n)
     if (droid) throw new Error('Droids are immune to poison')
     // Someone passing for a droid would be given away by it.
-    const quiet = pc ? isDroid(bio?.species ?? '') : isHidden(n) && !foes[x.target.id]
+    const quiet = pc ? isDroid(bio?.species ?? '') : around.unseen(x.target.id, n)
     let gear = giver?.exists() ? (giver.data() as Sheet).gear : [], used: Gear | undefined
     if (x.from) {
       const i = gear.findIndex((g) => g.name === x.from!.item && g.quantity >= x.doses)
@@ -56,7 +57,7 @@ export async function expose(x: Exposure): Promise<string> {
     const self = pc && x.from?.source === x.target.id
     if (pc) tx.update(target.ref, { toxins, ...(self && { gear }) })
     if (x.from && !self) tx.update(giver!.ref, { gear })
-    const p: Poisoning = { at: null, state: 'waiting', target: x.target, name: pc ? bio?.name ?? 'Someone' : foes[x.target.id]?.name ?? n.name, key: x.key, poison: x.poison.name, dice: x.dice, doses: x.doses, quiet, ...(used && { source: x.from!.source, used }) }
+    const p: Poisoning = { at: null, state: 'waiting', target: x.target, name: pc ? bio?.name ?? 'Someone' : around.seen[x.target.id] ?? n.name, key: x.key, poison: x.poison.name, dice: x.dice, doses: x.doses, quiet, ...(used && { source: x.from!.source, used }) }
     tx.set(ref(id), { ...p, at: serverTimestamp() })
   })
   return id
@@ -88,7 +89,7 @@ export async function finish(id: string, all: Record<string, Poison>, roll: Chec
     const p = (await tx.get(ref(id))).data() as Poisoning | undefined
     if (!p || p.state === 'done') return
     const poison = all[p.key], target = await tx.get(recordOf(p.target))
-    const e = (await tx.get(doc(db, at('combat/state')))).data() as Encounter | undefined, clock: Clock = { ...CLOCK, ...(await tx.get(doc(db, at('settings/medical')))).data() }
+    const e = await (await lookAround(tx)).fightOf(`${p.target.kind === 'pc' ? 'character' : 'npc'}:${p.target.id}`), clock: Clock = { ...CLOCK, ...(await tx.get(doc(db, at('settings/medical')))).data() }
     if (!poison || !target.exists()) { tx.delete(ref(id)); return }
     const s = suffer(poison, roll), pc = p.target.kind === 'pc', data = target.data() as Sheet & Npc
     const who = pc ? p.name : data.name, foe = pc ? undefined : p.target.id

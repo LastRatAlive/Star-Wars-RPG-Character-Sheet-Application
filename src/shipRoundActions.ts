@@ -44,7 +44,7 @@ export async function endShip(who: string) {
   ;(await getDocs(query(collection(db, at('craft')), where('visiting', '==', true)))).forEach((d) => batch.delete(d.ref))
   batch.delete(roundRef())
   await batch.commit()
-  await clearPassed()
+  await clearPassed('ship')
   await finishCombat(who)
   if (!(await getDoc(doc(db, at('gm/drill')))).exists()) await encounterOver(true)
 }

@@ -40,6 +40,7 @@ export function Panel() {
   return (
     <main>
       <header><h1>{view.title}</h1><a href={`${import.meta.env.BASE_URL}?campaign=${encodeURIComponent(readCode(code)!.campaign)}`} target="_blank" rel="noreferrer">Open the app</a></header>
+      {view.scene && <p className="scene-name">{view.scene}</p>}
       {view.fight && <Fight f={view.fight} />}{view.ships && <Fight f={view.ships} ships />}{!view.fight && !view.ships && <p className="muted">No fight right now.</p>}
       <h2>Dice</h2>
       {view.rolls.length === 0 && <p className="muted">No rolls yet.</p>}

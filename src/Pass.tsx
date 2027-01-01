@@ -11,7 +11,7 @@ const NAME = { b: 'Boost', s: 'Setback' }
 // Spends what a roll has left on a die for someone's next check. `secret` keeps the name of an NPC
 // the players haven't met out of a record they can read.
 export function PassDice({ from, secret, purse, onPay }: { from: string; secret?: boolean; purse: Purse; onPay: (left: Purse) => void }) {
-  const { sides, player, turn, sideOf } = useContext(PassContext), guest = useGuest()
+  const { sidesOf, player, turnOf, sceneFor, sideOf } = useContext(PassContext), sides = sidesOf(from), guest = useGuest()
   const [to, setTo] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -23,7 +23,7 @@ export function PassDice({ from, secret, purse, onPay }: { from: string; secret?
     const left = pay(purse, g.cost)
     if (!left) return
     setBusy(true); setError('')
-    const p: Passed = { player, from: secret ? 'Someone' : from, to: g.kind === 'next' ? '' : to, die: g.die, ...(g.kind === 'next' && { side: side!, turn }) }
+    const p: Passed = { player, from: secret ? 'Someone' : from, to: g.kind === 'next' ? '' : to, die: g.die, ...(g.kind === 'next' && { side: side!, turn: turnOf(from) }), scene: sceneFor(from) }
     passDie(p).then(() => { onPay(left); setGiven((l) => [...l, `${NAME[g.die]}: ${forWhom(p)}`]) }, (e) => setError(e.message)).finally(() => setBusy(false))
   }
   const group = (label: string, names: string[]) => names.length > 0 && <optgroup label={label}>{names.map((n) => <option key={n} value={n}>{n}{n === from && ' (this roll)'}</option>)}</optgroup>
@@ -33,7 +33,7 @@ export function PassDice({ from, secret, purse, onPay }: { from: string; secret?
       {given.map((g, i) => <p key={i} className="ok-text small" role="status">✓ {g}</p>)}
       <div className="targets">{GIFTS.filter((g) => g.kind === 'next').map(button)}</div>
       <label className="row">Or choose who <select value={to} onChange={(e) => setTo(e.target.value)}><option value="">Pick someone</option>
-        {group('Party', sides.party)}{group('Enemies', sides.foes)}{group('Others', sides.others)}</select></label>
+        {group('Party', sides.party)}{group('Enemies', sides.foes)}{group('Also in the scene', sides.here)}{group('Others', sides.others)}</select></label>
       <div className="targets">{GIFTS.filter((g) => g.kind !== 'next').map(button)}</div>
       <p className="muted small">Left to spend: {Math.max(0, purse.advantage)} advantage{purse.triumph > 0 && `, ${purse.triumph} triumph`}.</p>
     </details>

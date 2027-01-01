@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import * as act from './actions'
 import { DicePool, useAsk } from './Rolls'
 import type { Die } from './rules/roller'
-import { Turn, useEncounter } from './Encounter'
+import { InScene, Turn, useEncounter } from './Encounter'
+import { useScenes } from './scenesContext'
 import { isClose, pairDice } from './rules/encounter'
 import { effectsNow, hinder } from './rules/effects'
 import { skilledIn } from './rules/defend'
@@ -129,12 +130,12 @@ export function Npcs({ first, npcs, members, start, onStarted }: { first?: strin
                   run(act.saveNpc(editing.id, live ? { ...n, taken: live.taken, strainTaken: live.strainTaken, crits: live.crits ?? [], player: live.player, shared: live.shared, blurb: live.blurb } : n, text).then(() => (editing.build ? act.copyNpcBuild(editing.id, editing.build) : undefined)).then(() => { setOpen(editing.id); setEditing(null) }))
                 }} />
             : shown && open ? <>
-                <Statblock key={open} id={open} n={shown} skills={skills} run={run}
+                <InScene key={open} of={`npc:${open}`}><Statblock id={open} n={shown} skills={skills} run={run}
                   gm={{ players, notes: notes[open]?.text ?? '',
                   onEdit: () => setEditing({ id: open, npc: structuredClone(shown), notes: notes[open]?.text ?? '', isNew: false }),
                   onCopy: () => setEditing({ id: newId(), npc: { ...structuredClone(shown), name: `${shown.name} (copy)`, crewId: '', taken: 0, strainTaken: 0, shared: false, player: '', temp: false }, notes: notes[open]?.text ?? '', isNew: true, build: builds?.[open] }),
                   onBuild: builds?.[open] ? () => setBuilding(open) : undefined,
-                  onDelete: () => run(act.removeNpc(open).then(() => setOpen(null))) }} />
+                  onDelete: () => run(act.removeNpc(open).then(() => setOpen(null))) }} /></InScene>
               </>
             : <section className="panel"><p className="muted">Choose an NPC, or add one from the bestiary.</p></section>}
         </div>}
@@ -180,7 +181,7 @@ export function Squad({ npcs }: { npcs: Record<string, Npc> }) {
   return (
     <div className="sheet npcs squad">
       {error && <div className="panel error-bar">{error}</div>}
-      {Object.entries(npcs).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, n]) => <Statblock key={id} id={id} n={n} skills={skills} run={run} />)}
+      {Object.entries(npcs).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, n]) => <InScene key={id} of={`npc:${id}`}><Statblock id={id} n={n} skills={skills} run={run} /></InScene>)}
     </div>
   )
 }
@@ -236,10 +237,11 @@ export function Statblock({ id, n, skills, run, gm, brief }: {
   const up = standing(n), max = maxWounds(n)
   // Only the GM can open a hidden NPC. Rolling for one mustn't give its name away.
   const { enc, attack } = useEncounter()
-  // Once revealed in a fight, it goes by the name the players see.
-  const seen = isGM ? enc?.foes[id] : undefined
-  const secret = isGM && isHidden(n) && !seen
-  const name = seen?.name ?? n.name
+  // Once in view in a scene, it goes by the name the players see.
+  const { live, lurking } = useScenes()
+  const seen = isGM ? live.seen[id] : undefined, lurks = lurking.includes(id)
+  const secret = isGM && (lurks || (isHidden(n) && seen === undefined))
+  const name = seen ?? n.name
   const base = { melee: n.meleeDefense, ranged: n.rangedDefense }, defense = defenseNow(base, n.stance, enc, n.name, id)
   const on = effectsNow(n.effects, enc, n.name, id), off = hinder(on)
   const guard = (...used: string[]): Die[] => [...(guardedNow(n.stance, enc, n.name, id) ? ['s' as const] : []), ...hinder(on, used.some(isClose))]
@@ -266,7 +268,7 @@ export function Statblock({ id, n, skills, run, gm, brief }: {
         {gm && <span className="row tight">{gm.onBuild && <button className="primary" onClick={gm.onBuild}>Open character build</button>}<button onClick={gm.onEdit}>Edit</button><button onClick={gm.onCopy}>Copy</button>
           {sure ? <><button className="bad-text" onClick={gm.onDelete}>Delete for good</button><button onClick={() => setSure(false)}>Keep</button></> : <button onClick={() => setSure(true)}>Delete</button>}</span>}
         {brief && <button onClick={brief.onFull}>Full statblock</button>}</h2></div>
-      <p className="muted">{[KINDS[n.kind], n.role, n.group].filter(Boolean).join(' · ')}{!isGM ? '' : seen ? ` · players see ${seen.name === n.name ? 'them' : `"${seen.name}"`} in this fight` : ''}{secret && ' · rolls are secret until you press Show everyone'}</p>
+      <p className="muted">{[KINDS[n.kind], n.role, n.group].filter(Boolean).join(' · ')}{!isGM ? '' : seen !== undefined ? ` · players see ${seen === n.name ? 'them' : `"${seen}"`} in this scene` : lurks ? " · hiding in this scene, and players don't know" : ''}{secret && ' · rolls are secret until you press Show everyone'}</p>
       {gm && !n.temp && <PlayerCard id={id} n={n} run={run} />}
       {gm && <Lend id={id} n={n} players={gm.players} run={run} />}
       {!brief && <div className="chars">{(Object.keys(CHARACTERISTICS) as CharKey[]).map((k) => <div key={k} className="char"><b className={now[k] < n.chars[k] ? 'bad-text' : ''}>{now[k]}</b><span>{CHARACTERISTICS[k]}</span></div>)}</div>}

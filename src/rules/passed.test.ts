@@ -37,19 +37,25 @@ describe('dice passed on', () => {
       expect([gets(open, 'B'), gets(open, 'C'), gets(open, 'A')]).toEqual([true, true, false]) // nobody has claimed the turn yet
     })
     it('go to the next ally to roll when nobody is taking turns', () => {
-      expect([gets(null, 'B'), gets(null, 'A'), gets(null, 'X', 'foes'), gets(null, 'Y', null)]).toEqual([true, false, false, false])
+      const free = { ...next, turn: '' }, now = (who: string, side: 'party' | 'foes' | null = 'party') => waitingFor([free], who, side, null).length === 1
+      expect([now('B'), now('A'), now('X', 'foes'), now('Y', null)]).toEqual([true, false, false, false])
       expect(momentOf(newEncounter('f', {}), null)).toBeNull()
+    })
+    it('never go to someone in another fight, or in none', () => {
+      const other = { ...fight({ a: done }, true), id: 'g' }
+      expect([gets(other, 'B'), gets(null, 'B')]).toEqual([false, false])
     })
     it('say who they are for', () => {
       expect([forWhom(next), forWhom({ ...next, side: 'foes' }), forWhom({ ...next, to: 'B' })]).toEqual(['Next ally to act', 'Next enemy to act', 'B'])
-      const sides = { party: ['A'], foes: ['X'], others: [] }
+      const sides = { party: ['A'], foes: ['X'], here: [], others: [] }
       expect([sideOf(sides, 'X', true), sideOf(sides, 'A', true), sideOf(sides, 'Q', true), sideOf(sides, 'Q', false)]).toEqual(['foes', 'party', null, 'party'])
     })
   })
   it('can go to anyone in the fight still up, by the name players see', () => {
     const n = { ...newNpc(), name: 'Real name' }, foe = { ...foeFrom(n), name: 'Stranger' }
     const enc = { foes: { a: foe, b: { ...foe, name: 'Fallen', down: true } }, allies: { c: { ...foe, name: 'Friend' } } }
-    expect(sidesFrom(['Zed', 'Ann'], ['Contact'], enc, null, ['Guns'])).toEqual({ party: ['Ann', 'Friend', 'Zed'], foes: ['Stranger'], others: [] })
-    expect(sidesFrom(['Ann'], ['Contact', 'Ann'], null, null, ['Guns'])).toEqual({ party: ['Ann'], foes: [], others: ['Contact'] })
+    expect(sidesFrom(['Zed', 'Ann'], ['Contact'], null, enc, null, ['Guns'])).toEqual({ party: ['Ann', 'Friend', 'Zed'], foes: ['Stranger'], here: [], others: [] })
+    expect(sidesFrom(['Zed', 'Ann'], ['Contact'], { characters: ['Ann'], npcs: ['Stranger', 'Friend', 'Clerk'] }, enc, null, [])).toEqual({ party: ['Ann', 'Friend'], foes: ['Stranger'], here: ['Clerk'], others: ['Zed'] })
+    expect(sidesFrom(['Ann'], ['Contact', 'Ann'], null, null, null, ['Guns'])).toEqual({ party: ['Ann'], foes: [], here: [], others: ['Contact'] })
   })
 })

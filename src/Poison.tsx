@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { BottomSheet } from './BottomSheet'
 import { at } from './campaign'
 import { RulesLink } from './Catalog'
-import { useEncounter } from './Encounter'
+import { InScene, useEncounter } from './Encounter'
 import { db } from './firebase'
 import { useGuest } from './guest'
 import { type Patient, usePatients } from './patients'
@@ -65,7 +65,7 @@ function Resist({ poison, doses }: { poison: Poison; doses: number }) {
 // A character who has been poisoned rolls Resilience, then reads what happened.
 export function ToxinStrips({ email, names }: { email: string; names: Record<string, { name: string }> }) {
   const sheets = useSheets(false, email)
-  return <>{Object.entries(sheets ?? {}).filter(([id, s]) => names[id] && s.toxins?.length).map(([id, s]) => <Strip key={id} id={id} name={names[id].name} sheet={s} />)}</>
+  return <>{Object.entries(sheets ?? {}).filter(([id, s]) => names[id] && s.toxins?.length).map(([id, s]) => <InScene key={id} of={`character:${id}`}><Strip id={id} name={names[id].name} sheet={s} /></InScene>)}</>
 }
 function Strip({ id, name, sheet }: { id: string; name: string; sheet: Sheet }) {
   const { data } = useGameData(sheet), [error, run] = useRun()
@@ -106,7 +106,7 @@ export function PoisonEngine() {
     }
   }, [sheets, all])
   return <>{error && <div className="gm-message" role="alert"><span className="bad-text">A poison couldn't be applied: {error}</span></div>}
-    {asked.length > 0 && <div className="gm-message" role="status"><span>{[...new Set(asked.map((a) => a.player))].join(' and ')} asked to use a poison. Decide under Poisons, on the Characters or Combat page.</span></div>}</>
+    {asked.length > 0 && <div className="gm-message" role="status"><span>{[...new Set(asked.map((a) => a.player))].join(' and ')} asked to use a poison. Decide under Poisons, on the Characters page or in a fight.</span></div>}</>
 }
 
 interface Draft { key: string; target: string; doses: number; boost: number; setback: number; tell: boolean; from?: { id: string; source: string; item: string } }
@@ -145,7 +145,7 @@ export function PoisonPanel() {
       <span className="row full"><button className="primary" disabled={!poison || !target || busy} onClick={go}>Poison them</button><button onClick={() => setD(null)}>Cancel</button></span></div>}
     {list.map((p) => <div key={p.id} className="row item"><span>{p.state === 'done' ? p.text : <><b>{p.name}</b> must resist {p.poison}.</>}
       {p.notes?.map((n, i) => <small key={i} className="warn-text"><RulesText text={n} /></small>)}</span>
-      <span className="row tight">{p.state === 'waiting' ? p.dice && <GmCheck p={p} sheet={p.target.kind === 'pc' ? sheets?.[p.target.id] : undefined} run={run} onRoll={(r) => settle(p.id, r)} />
+      <span className="row tight">{p.state === 'waiting' ? p.dice && <InScene of={`${p.target.kind === 'pc' ? 'character' : 'npc'}:${p.target.id}`}><GmCheck p={p} sheet={p.target.kind === 'pc' ? sheets?.[p.target.id] : undefined} run={run} onRoll={(r) => settle(p.id, r)} /></InScene>
         : all[p.key]?.dice && <button onClick={() => again(p)}>Resist again…</button>}
         <button title={p.state === 'done' ? 'Takes back exactly what it did' : 'Calls it off'} onClick={() => run(act.undo(p.id))}>{p.state === 'done' ? 'Undo' : 'Cancel'}</button></span></div>)}
     <p className="muted small">Players roll for their own characters. You can roll for them here, and for NPCs. Soak doesn't help, and droids are immune.</p>

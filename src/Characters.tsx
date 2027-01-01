@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import * as act from './actions'
+import { InScene } from './Encounter'
 import { CharacterSheet } from './CharacterSheet'
 import { PartyDrives } from './Drives'
 import type { Bio, Member, NpcCard } from './model'
@@ -39,7 +40,7 @@ export function Characters({ bios, npcCards, members, email, isGM, who, obligati
     <Builder key={making} id={making} record={drafts[making]} obligation={obligation.on} morality={morality} isGM={isGM} email={email} who={who} members={members} bios={bios} onClose={() => setMaking(null)} onAdded={(id) => { setMaking(null); setOpen(id) }} />
   )
   if (current && sheets[current] && bios[current]) return (
-    <CharacterSheet key={current} id={current} bio={bios[current]} sheet={sheets[current]} members={members} isGM={isGM} who={who} obligation={obligation} onBack={() => setOpen(null)} />
+    <InScene key={current} of={`character:${current}`}><CharacterSheet id={current} bio={bios[current]} sheet={sheets[current]} members={members} isGM={isGM} who={who} obligation={obligation} onBack={() => setOpen(null)} /></InScene>
   )
   const list = Object.entries(bios).sort(([, a], [, b]) => a.order - b.order)
   return (

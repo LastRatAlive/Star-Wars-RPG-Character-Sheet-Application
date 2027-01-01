@@ -9,3 +9,4 @@ ol, ul { list-style: none; margin: 0; padding: 0; } li { overflow-wrap: break-wo
 .rolls li { padding: 0.4rem 0; border-bottom: 1px solid var(--rule); display: flex; flex-direction: column; gap: 0.2rem; } .dice { display: flex; flex-wrap: wrap; gap: 3px; }
 .die { width: 12px; height: 12px; border-radius: 3px; } .die-y { background: #f2cf3b; } .die-g { background: #41b86a; } .die-b { background: #7cc7f5; } .die-p { background: #8a5fd0; } .die-r { background: #d9433f; } .die-s { background: #05070a; border: 1px solid var(--muted); } .die-w { background: #fff; }
 input { font: inherit; width: 100%; color: var(--text); background: var(--inset); border: 1px solid var(--line); border-radius: 4px; padding: 0.4rem; } .buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; } .small-button { font-size: 0.75rem; padding: 0.15rem 0.5rem; }
+.scene-name { margin: 0.3rem 0 0; font-weight: 600; }

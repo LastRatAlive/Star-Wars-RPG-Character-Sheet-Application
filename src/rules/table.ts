@@ -12,6 +12,7 @@ export interface TableRoll { id: string; title: string; faces: string; line: str
 export interface TableFight { round: number; order: TableSlot[]; allies: TableSide[]; foes: TableSide[] }
 export interface TableView {
   title: string
+  scene?: string // the one on the table
   fight: TableFight | null
   ships?: TableFight | null // a feed last written by an older copy of the app has none
   rolls: TableRoll[]
@@ -38,10 +39,10 @@ function shipView(r: ShipRound, craft: Record<string, Craft>): TableFight {
   }
 }
 
-export function tableView(title: string, enc: Encounter | null, rolls: SharedRoll[], ships: ShipRound | null = null, craft: Record<string, Craft> = {}, party: TableSide[] = []): TableView {
+export function tableView(title: string, enc: Encounter | null, rolls: SharedRoll[], ships: ShipRound | null = null, craft: Record<string, Craft> = {}, party: TableSide[] = [], scene = ''): TableView {
   const now = enc && currentSlot(enc)
   return {
-    title,
+    title, ...(scene && { scene }),
     fight: enc && {
       round: enc.round,
       order: slots(enc).map((s) => ({

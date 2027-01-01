@@ -36,7 +36,7 @@ export function teamsOf(departments: Record<string, Department>, crew: Record<st
 // One officer's station: the teams they command, their special actions, and station extras.
 // `canAct` is true for the station's own player and for the GM.
 export function Station({ station, ship, departments, crew, canAct, isGM, email, members, bios, onOrders }: {
-  onOrders?: () => void // during a ship fight, orders are given on the Combat page
+  onOrders?: () => void // during a ship fight, orders are given on the Scenes page
   station: StationId; ship: Ship; departments: Record<string, Department>; crew: Record<string, CrewMember>; canAct: boolean
   isGM: boolean; email: string; members: Record<string, Member>; bios: Record<string, Bio>
 }) {
@@ -69,7 +69,7 @@ export function Station({ station, ship, departments, crew, canAct, isGM, email,
   return (
     <div className="board">
       {error && <div className="panel error-bar">{error}</div>}
-      {onOrders && <div className="panel station-note"><span>There's a ship fight on. Give orders from the Combat page, so bonuses and used teams are tracked.</span> <button className="primary" onClick={onOrders}>Go to orders</button></div>}
+      {onOrders && <div className="panel station-note"><span>There's a ship fight on. Give orders from the Scenes page, so bonuses and used teams are tracked.</span> <button className="primary" onClick={onOrders}>Go to orders</button></div>}
       {!onOrders && <div className="panel station-note"><span className="muted">{ship.combat.active ? 'The buttons here only roll the dice. The GM applies what comes of it.' : 'Outside a ship fight, the buttons here only roll the dice. Tell the GM what you\'re trying to do, and they\'ll say what comes of it.'}</span></div>}
       <section className="panel station-teams">
         <h2>{STATIONS[station]} <span className="muted">{officer ? officer.name : 'no character assigned'}</span></h2>

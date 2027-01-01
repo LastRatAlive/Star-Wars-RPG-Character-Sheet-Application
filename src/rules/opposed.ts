@@ -1,5 +1,4 @@
 import { type GameData, type Sheet, type SkillInfo, skillDice } from './character'
-import type { Encounter } from './encounter'
 import { isHidden, type Npc, npcDice, standing } from './npc'
 import type { Die, RealDie } from './roller'
 
@@ -18,13 +17,12 @@ export const oppose = (pool: Die[]): string => pool.filter((d) => d === 'y').map
 export const resisting = (o: Opponent | undefined, skill: string): RealDie[] => [...(o?.dice[skill] ?? '')] as RealDie[]
 const all = (of: (skill: string) => Die[]) => Object.fromEntries(RESISTING.map((k) => [k, oppose(of(k))]))
 
-// Everyone on their feet. `hidden` marks those players don't know about, who are never shared.
-export function opponents(npcs: Record<string, Npc>, sheets: Record<string, Sheet>, bios: Record<string, { name: string }>, enc: Encounter | null, skills: Record<string, SkillInfo>): Record<string, Opponent> {
+// Everyone on their feet. `seen` has the names players know those in view by. `hidden` marks those players don't know about, who are never shared.
+export function opponents(npcs: Record<string, Npc>, sheets: Record<string, Sheet>, bios: Record<string, { name: string }>, seen: Record<string, string>, skills: Record<string, SkillInfo>): Record<string, Opponent> {
   const out: Record<string, Opponent> = {}
   for (const [id, s] of Object.entries(sheets)) if (bios[id]) out[id] = { name: bios[id].name, npc: false, dice: all((k) => skillDice(s, k, { skills, specs: {} } as unknown as GameData, true)) }
   for (const [id, n] of Object.entries(npcs)) {
-    const seen = enc?.foes[id]
-    if (standing(n)) out[id] = { name: seen?.name ?? n.name, npc: true, dice: all((k) => npcDice(n, k, skills)), ...(isHidden(n) && !seen && { hidden: true }) }
+    if (standing(n)) out[id] = { name: seen[id] ?? n.name, npc: true, dice: all((k) => npcDice(n, k, skills)), ...(isHidden(n) && !(id in seen) && { hidden: true }) }
   }
   return out
 }

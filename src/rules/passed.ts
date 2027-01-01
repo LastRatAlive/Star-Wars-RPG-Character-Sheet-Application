@@ -7,7 +7,7 @@ import type { ShipRound } from './shipRound'
 // next has no name: it says whose side it helps, and the turn it was given on, which has to pass.
 export type PassedDie = 'b' | 's'
 export type Side = 'party' | 'foes'
-export interface Passed { player: string; from: string; to: string; die: PassedDie; side?: Side; turn?: string }
+export interface Passed { player: string; from: string; to: string; die: PassedDie; side?: Side; turn?: string; scene?: string } // `scene` is the fight it came from, or 'ship'
 export type Waiting = Passed & { id: string }
 
 // What advantage buys. A boost costs less when whoever acts next gets it, instead of someone chosen.
@@ -37,6 +37,8 @@ export const joins = (what: string, dice: Die[]) => !isScore(what) && usesDice(d
 export const waitingFor = (list: Waiting[], who: string, side: Side | null, now: Moment | null) => list.filter((p) => {
   if (p.to) return p.to === who
   if (!side || p.side !== side || p.from === who) return false
+  // Never someone in a different fight.
+  if (p.turn && p.turn.split(' ')[0] !== now?.turn.split(' ')[0]) return false
   return !now || (now.turn !== p.turn && now.side === side && (!now.who || now.who === who))
 })
 export const forWhom = (p: Passed) => p.to || (p.side === 'foes' ? 'Next enemy to act' : 'Next ally to act')
@@ -47,14 +49,16 @@ const count = (list: Passed[], die: PassedDie, word: string) => { const n = list
 export const usedText = (list: Passed[]) => (list.length ? `${[count(list, 'b', 'boost'), count(list, 's', 'setback')].filter(Boolean).join(', ')} passed on` : '')
 
 // Everyone who can be given a die, by the names all players see. NPCs still hidden aren't listed.
-export interface Sides { party: string[]; foes: string[]; others: string[] }
-export function sidesFrom(characters: string[], cards: string[], enc: Pick<Encounter, 'foes' | 'allies'> | null, round: Pick<ShipRound, 'foes' | 'wings'> | null, teams: string[]): Sides {
+// `here` are those in the same scene who aren't on either side.
+export interface Sides { party: string[]; foes: string[]; here: string[]; others: string[] }
+export function sidesFrom(characters: string[], cards: string[], scene: { characters: string[]; npcs: string[] } | null, enc: Pick<Encounter, 'foes' | 'allies'> | null, round: Pick<ShipRound, 'foes' | 'wings'> | null, teams: string[]): Sides {
   const up = (list: Record<string, { name: string; down?: boolean }> | undefined) => Object.values(list ?? {}).filter((f) => !f.down).map((f) => f.name)
   const tidy = (names: string[], not: string[] = []) => [...new Set(names)].filter((n) => n && !not.includes(n)).sort((a, b) => a.localeCompare(b))
-  const party = tidy([...characters, ...up(enc?.allies), ...up(round?.wings), ...(round ? teams : [])])
+  const party = tidy([...(scene?.characters ?? characters), ...up(enc?.allies), ...up(round?.wings), ...(round ? teams : [])])
   const foes = tidy([...up(enc?.foes), ...up(round?.foes)], party)
+  const here = tidy(scene?.npcs ?? [], [...party, ...foes])
   // Outside a fight, a check can be against anyone the players have met.
-  return { party, foes, others: enc || round ? [] : tidy(cards, party) }
+  return { party, foes, here, others: tidy([...characters, ...(enc || round ? [] : cards)], [...party, ...here]) }
 }
 // A player always rolls for the party. The GM rolls for either side.
 export const sideOf = (s: Sides, who: string, isGM: boolean): Side | null => (s.foes.includes(who) ? 'foes' : s.party.includes(who) || !isGM ? 'party' : null)

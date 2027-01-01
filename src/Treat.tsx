@@ -6,7 +6,7 @@ import * as care from './careActions'
 import { useDoc } from './data'
 import { endObligation } from './actions'
 import { takeTurn } from './encounterActions'
-import { useEncounter } from './Encounter'
+import { InScene, useEncounter } from './Encounter'
 import { db } from './firebase'
 import { useGuest } from './guest'
 import { usePatients } from './patients'
@@ -135,7 +135,7 @@ export function RecoverStrips({ email, names }: { email: string; names: Record<s
   const [error, setError] = useState('')
   const run = (p: Promise<unknown>) => { setError(''); p.catch((e) => setError(e.message ?? String(e))) }
   return <>{error && <div className="gm-message" role="alert"><span className="bad-text">{error}</span></div>}
-    {Object.entries(sheets ?? {}).filter(([id, s]) => names[id] && s.strain > 0).map(([id, sheet]) => <RecoverStrip key={id} id={id} name={names[id].name} sheet={sheet} run={run} />)}</>
+    {Object.entries(sheets ?? {}).filter(([id, s]) => names[id] && s.strain > 0).map(([id, sheet]) => <InScene key={id} of={`character:${id}`}><RecoverStrip id={id} name={names[id].name} sheet={sheet} run={run} /></InScene>)}</>
 }
 function RecoverStrip(p: RecoverProps) {
   const { data } = useGameData(p.sheet)
@@ -176,14 +176,14 @@ export function CarePanel() {
     <section className="panel">
       <h2>Time and healing <span className="round">Day {clock.day}</span></h2>
       {error && <p className="bad-text">{error}</p>}
-      <div className="row wrap"><button onClick={() => run(care.newScene())}>End scene</button><button onClick={() => run(care.encounterOver(true))}>Let everyone catch their breath</button><button aria-expanded={days === 1} onClick={() => wait(1)}>New day</button><button aria-expanded={days === 7} onClick={() => wait(7)}>A week passes</button><button aria-expanded={ending} onClick={() => setEnding(!ending)}>End session…</button></div>
+      <div className="row wrap"><button onClick={() => run(care.newScene())}>A scene passes</button><button onClick={() => run(care.encounterOver(true))}>Let everyone catch their breath</button><button aria-expanded={days === 1} onClick={() => wait(1)}>New day</button><button aria-expanded={days === 7} onClick={() => wait(7)}>A week passes</button><button aria-expanded={ending} onClick={() => setEnding(!ending)}>End session…</button></div>
       {ending && <div className="form"><p className="full">This ends the scene, and wears off everything that lasts until the end of the session, such as the crash after a drug. Talents that work once a session come back.{owed && ' It also clears the obligation roll and restores strain thresholds.'}{moral && ' Morality is separate: roll for it under Morality on the Characters page.'}</p>
         <span className="row full"><button className="primary" onClick={endSession}>End the session</button><button onClick={() => setEnding(false)}>Cancel</button></span></div>}
       {days > 0 && <div className="form">
         <p className="full">Who got a full night's rest{days > 1 && ' every night'}? Each heals {days === 1 ? '1 wound' : `${days} wounds`} and clears their strain.</p>
         {Object.entries(bios).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, b]) => <label key={id}><input type="checkbox" checked={!awake.includes(id)} onChange={(e) => setAwake(e.target.checked ? awake.filter((x) => x !== id) : [...awake, id])} /> {b.name}</label>)}
         <span className="row full"><button className="primary" onClick={pass}>Move to day {clock.day + days}</button><button onClick={() => setDays(0)}>Cancel</button></span></div>}
-      <p className="muted small">Ending a scene, or starting a fight, lets everyone have another check for wounds. Drugs last until the scene or fight ends. Talents that work once an encounter come back when a scene ends, or a fight starts or ends. A new day also resets stimpacks and repair patches. An injury can be tried again after a week. Players can catch their breath when a fight ends, or when you let them after any other tense scene.</p>
+      <p className="muted small">Once a scene passes, or a fight starts, lets everyone have another check for wounds. Drugs last until the scene or fight ends. Talents that work once an encounter come back when a scene passes, or a fight starts or ends. A new day also resets stimpacks and repair patches. An injury can be tried again after a week. Players can catch their breath when a fight ends, or when you let them after any other tense scene.</p>
       {list.map((e) => <div key={e.id} className="row item"><span>{e.text}{e.alert && <em className="warn-text"> Only you see this: {e.alert}</em>}</span><button onClick={() => run(care.undoCare(e.id))}>Undo</button></div>)}
     </section>
   )

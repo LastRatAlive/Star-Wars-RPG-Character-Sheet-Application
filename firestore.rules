@@ -276,30 +276,40 @@ service cloud.firestore {
         allow write: if isGM();
       }
 
-      // The fight in progress. Each player adds their own initiative once and any player may use a
-      // player slot; everything else is the GM's.
+      // Scenes in play: their names, who's in view, and which has the table's attention. The GM's app
+      // makes this from its own record in /gm, which also has scenes to come and anyone hiding.
+      match /scenes/{id} {
+        allow read: if isMember();
+        allow write: if isGM();
+      }
+
+      // Each scene's fight is kept under the scene's ID, and the ship's own under `ship`. Each player
+      // adds their own initiative once and any player may use a player slot; everything else is the GM's.
       match /combat/{id} {
         allow read: if isMember();
         allow write: if isGM();
-        allow update: if isPlayer() && changesOnly(['init'])
+        allow update: if id == 'ship' && isPlayer() && changesOnly(['init'])
           && request.resource.data.init.diff(resource.data.init).affectedKeys().hasOnly([me().name])
           && !(me().name in resource.data.init)
           && request.resource.data.init[me().name].keys().hasOnly(['who', 's', 'a'])
           && request.resource.data.init[me().name].who is string && request.resource.data.init[me().name].who.size() <= 200
           && request.resource.data.init[me().name].s is int && request.resource.data.init[me().name].a is int;
-        // In a fight between people, each character they own and each NPC lent to them gets a slot.
-        // `added` names it, since a rule can't pick a key out of a set.
+        // In a fight between people, each character they own and each NPC lent to them gets a slot, if
+        // they're in the scene. `added` names it, since a rule can't pick a key out of a set.
         function runsSlot(key) {
           let who = key.split(':');
           return who.size() == 2
             && ((who[0] == 'character' && get(/databases/$(database)/documents/campaigns/$(campaign)/sheets/$(who[1])).data.owner == email())
               || (who[0] == 'npc' && get(/databases/$(database)/documents/campaigns/$(campaign)/npcs/$(who[1])).data.player == email()));
         }
-        allow update: if id == 'state' && isPlayer() && changesOnly(['init', 'added'])
+        function inScene(key) {
+          return key in get(/databases/$(database)/documents/campaigns/$(campaign)/scenes/live).data.list[id].cast;
+        }
+        allow update: if id != 'ship' && isPlayer() && changesOnly(['init', 'added'])
           && request.resource.data.added is string && request.resource.data.added.size() <= 200
           && request.resource.data.init.diff(resource.data.init).affectedKeys().hasOnly([request.resource.data.added])
           && !(request.resource.data.added in resource.data.init)
-          && runsSlot(request.resource.data.added)
+          && runsSlot(request.resource.data.added) && inScene(request.resource.data.added)
           && request.resource.data.init[request.resource.data.added].keys().hasOnly(['who', 's', 'a'])
           && request.resource.data.init[request.resource.data.added].who is string && request.resource.data.init[request.resource.data.added].who.size() <= 200
           && request.resource.data.init[request.resource.data.added].s is int && request.resource.data.init[request.resource.data.added].a is int;
@@ -347,11 +357,11 @@ service cloud.firestore {
         return get(/databases/$(database)/documents/campaigns/$(campaign)/npcs/$(npc)).data.player == email();
       }
       function known(who) {
-        let fight = /databases/$(database)/documents/campaigns/$(campaign)/combat/state;
+        let live = /databases/$(database)/documents/campaigns/$(campaign)/scenes/live;
         return isGM()
           || (who.kind == 'pc' && exists(/databases/$(database)/documents/campaigns/$(campaign)/characters/$(who.id)))
           || (who.kind == 'npc' && (exists(/databases/$(database)/documents/campaigns/$(campaign)/npcBios/$(who.id))
-            || (exists(fight) && (who.id in get(fight).data.foes || who.id in get(fight).data.get('allies', {}))) || lentTo(who.id)));
+            || (exists(live) && who.id in get(live).data.seen) || lentTo(who.id)));
       }
 
       // Treatments waiting for the GM's app, which alone knows how hurt the patient is. A player
@@ -413,7 +423,8 @@ service cloud.firestore {
       match /passed/{id} {
         allow read: if isMember();
         allow create: if isPlayer()
-          && request.resource.data.keys().hasOnly(['at', 'player', 'from', 'to', 'die', 'side', 'turn'])
+          && request.resource.data.keys().hasOnly(['at', 'player', 'from', 'to', 'die', 'side', 'turn', 'scene'])
+          && request.resource.data.get('scene', '') is string && request.resource.data.get('scene', '').size() <= 40
           && request.resource.data.player == me().name
           && request.resource.data.at == request.time
           && request.resource.data.die in ['b', 's']

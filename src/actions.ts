@@ -261,6 +261,7 @@ export async function downloadBackup(campaignName: string) {
   out.npcBuilds = {}
   ;(await getDocs(collection(db, at('gm/npcBuilds/list')))).forEach((d) => { out.npcBuilds[d.id] = d.data() })
   out.shipyard = {}
+  out.scenes = { gm: (await getDoc(doc(db, at('gm/scenes')))).data() ?? {} }
   ;(await getDocs(collection(db, at('gm/shipyard/list')))).forEach((d) => { out.shipyard[d.id] = d.data() })
   const blob = new Blob([JSON.stringify(out, (_k, v) => (v && typeof v === 'object' && 'toDate' in v ? v.toDate().toISOString() : v), 1)], { type: 'application/json' })
   const a = document.createElement('a')

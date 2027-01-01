@@ -18,81 +18,65 @@ import { type Change, type Encounter, foeFrom, type Foe, type Hit, hitNpc, hitPc
 import { HEALED, hurt, type Npc, standing } from './rules/npc'
 import { addEffect, type EffectKind, effectsNow, setEffect } from './rules/effects'
 import { heldDefense } from './rules/qualities'
+import { fightId, sceneIn } from './rules/scenes'
 import { defenseNow, type Stance } from './rules/stance'
 import { afterUse, loseAim, spentNow, type Use, useTurn } from './rules/turn'
 import { loadSpec } from './useCharacters'
 
-const stateRef = () => doc(db, at('combat/state'))
-const hiddenRef = () => doc(db, at('gm/encounter'))
-export interface Waiting { hidden: string[] } // in the fight, but not revealed yet
-export interface Applied { at: Timestamp; kind: Hit['kind']; target: string; text: string; change: Change }
+// Each scene has its own fight, kept under the scene's ID.
+const stateRef = (fight: string) => doc(db, at(`combat/${sceneIn(fight)}`))
+export interface Applied { encounter?: string; at: Timestamp; kind: Hit['kind']; target: string; text: string; change: Change }
 
-async function clear(path: string) {
-  const all = await getDocs(collection(db, at(path)))
+// `foes` are the enemies who fight, by the names players know, and `heal` those to patch up first.
+export async function startEncounter(who: string, scene: string, npcs: Record<string, Npc>, foes: Record<string, string>, heal: string[] = []) {
+  const [old, others] = await Promise.all([getDocs(collection(db, at('gm/hits/list'))), getDocs(collection(db, at('combat')))])
   const batch = writeBatch(db)
-  all.forEach((d) => batch.delete(d.ref))
-  await batch.commit()
-}
-
-// `heal` lists the ones to patch up first, in the same step.
-export async function startEncounter(who: string, npcs: Record<string, Npc>, shown: string[], hidden: string[], heal: string[] = []) {
-  await Promise.all([clear('combatHits'), clear('gm/hits/list')])
-  const batch = writeBatch(db)
-  batch.set(stateRef(), newEncounter(Math.random().toString(36).slice(2, 10), Object.fromEntries(shown.map((id) => [id, foeFrom(heal.includes(id) ? { ...npcs[id], ...HEALED } : npcs[id])]))))
+  // The Undo list only covers fights still going on.
+  const going = others.docs.filter((d) => d.id !== 'ship' && d.id !== scene).map((d) => d.get('id') as string)
+  old.docs.filter((d) => !going.includes(d.get('encounter'))).slice(0, 400).forEach((d) => batch.delete(d.ref))
+  batch.set(stateRef(scene), newEncounter(fightId(scene, Math.random().toString(36).slice(2, 10)), Object.fromEntries(Object.entries(foes).map(([id, name]) => [id, { ...foeFrom(heal.includes(id) ? { ...npcs[id], ...HEALED } : npcs[id]), name }]))))
   for (const id of heal) batch.update(doc(db, at(`npcs/${id}`)), HEALED)
-  batch.set(hiddenRef(), { hidden } satisfies Waiting)
-  // Everyone can have a check for wounds again.
-  batch.set(doc(db, at('settings/medical')), { scene: increment(1) }, { merge: true })
+  // Everyone can have a check for wounds again, unless another fight is still going on.
+  if (!going.length) batch.set(doc(db, at('settings/medical')), { scene: increment(1) }, { merge: true })
   await batch.commit()
   await log(who, 'Encounter started')
 }
-export async function endEncounter(who: string) {
-  await Promise.all([deleteDoc(stateRef()), deleteDoc(hiddenRef()), clearPassed()])
+export async function endEncounter(who: string, fight: string) {
+  await Promise.all([deleteDoc(stateRef(fight)), clearPassed(sceneIn(fight))])
   await encounterOver(false)
   await log(who, 'Encounter ended')
 }
 
-// Moves an NPC in or out of the fight, or between hidden and revealed.
-export async function placeFoe(id: string, n: Npc, where: 'shown' | 'hidden' | 'out', name = n.name, heal = false) {
-  await runTransaction(db, async (tx) => {
-    const wait = ((await tx.get(hiddenRef())).data() as Waiting | undefined)?.hidden ?? []
-    tx.set(hiddenRef(), { hidden: [...wait.filter((x) => x !== id), ...(where === 'hidden' ? [id] : [])] })
-    if (heal) tx.update(doc(db, at(`npcs/${id}`)), HEALED)
-    if (where === 'shown') tx.update(stateRef(), new FieldPath('foes', id), { ...foeFrom(heal ? { ...n, ...HEALED } : n), name })
-    else tx.update(stateRef(), new FieldPath('foes', id), deleteField(), new FieldPath('foeTurns', id), deleteField())
-  })
-}
 // Only what comes from their statblock, so a new name or initiative saved at the same moment is
 // kept, and nobody just taken out of the fight comes back.
-export const setFoe = (id: string, f: Foe) => runTransaction(db, async (tx) => {
-  const now = ((await tx.get(stateRef())).data() as Encounter | undefined)?.foes[id]
+export const setFoe = (fight: string, id: string, f: Foe) => runTransaction(db, async (tx) => {
+  const now = ((await tx.get(stateRef(fight))).data() as Encounter | undefined)?.foes[id]
   if (!now) return
   const { prone: _, resist: __, dodge: ___, side: ____, stand: _____, ...rest } = now
-  tx.update(stateRef(), new FieldPath('foes', id), { ...rest, state: f.state, down: f.down, melee: f.melee, ranged: f.ranged, adversary: f.adversary, ...(f.prone && { prone: true }), ...(f.resist && { resist: f.resist }), ...(f.dodge && { dodge: f.dodge }), ...(f.side && { side: f.side }), ...(f.stand && { stand: f.stand }) })
+  tx.update(stateRef(fight), new FieldPath('foes', id), { ...rest, state: f.state, down: f.down, melee: f.melee, ranged: f.ranged, adversary: f.adversary, ...(f.prone && { prone: true }), ...(f.resist && { resist: f.resist }), ...(f.dodge && { dodge: f.dodge }), ...(f.side && { side: f.side }), ...(f.stand && { stand: f.stand }) })
 })
-export const dropFoe = (id: string) => updateDoc(stateRef(), new FieldPath('foes', id), deleteField())
-export const renameFoe = (id: string, name: string) => updateDoc(stateRef(), new FieldPath('foes', id, 'name'), name)
-export const foeInitiative = (id: string, score: Score) => updateDoc(stateRef(), new FieldPath('foes', id, 'init'), score)
-export const foeDone = (id: string, done: boolean) => updateDoc(stateRef(), new FieldPath('foeTurns', id), done)
+export const dropFoe = (fight: string, id: string) => updateDoc(stateRef(fight), new FieldPath('foes', id), deleteField())
+export const foeInitiative = (fight: string, id: string, score: Score) => updateDoc(stateRef(fight), new FieldPath('foes', id, 'init'), score)
+export const foeDone = (fight: string, id: string, done: boolean) => updateDoc(stateRef(fight), new FieldPath('foeTurns', id), done)
 
 // `added` tells the access rules which slot this is, so they can check it's the player's to add.
-export const playerInitiative = (key: string, who: string, score: Score) => updateDoc(stateRef(), new FieldPath('init', key), { who, ...score }, 'added', key)
-export const dropInitiative = (key: string) => updateDoc(stateRef(), new FieldPath('init', key), deleteField(), new FieldPath('turns', key), deleteField(), new FieldPath('allies', key.replace(/^npc:/, '')), deleteField())
+export const playerInitiative = (fight: string, key: string, who: string, score: Score) => updateDoc(stateRef(fight), new FieldPath('init', key), { who, ...score }, 'added', key)
+export const dropInitiative = (fight: string, key: string) => updateDoc(stateRef(fight), new FieldPath('init', key), deleteField(), new FieldPath('turns', key), deleteField(), new FieldPath('allies', key.replace(/^npc:/, '')), deleteField())
 // How a lent NPC looks to everyone, while it has a slot.
-export const setAlly = (id: string, ally: Foe) => runTransaction(db, async (tx) => {
-  if (((await tx.get(stateRef())).data() as Encounter | undefined)?.init[`npc:${id}`]) tx.update(stateRef(), new FieldPath('allies', id), ally)
+export const setAlly = (fight: string, id: string, ally: Foe) => runTransaction(db, async (tx) => {
+  if (((await tx.get(stateRef(fight))).data() as Encounter | undefined)?.init[`npc:${id}`]) tx.update(stateRef(fight), new FieldPath('allies', id), ally)
 })
 // Two players may tap at once; the first one gets the slot.
-export const takeSlot = (slot: string, { who, key }: { who: string; key: string }) => runTransaction(db, async (tx) => {
-  const taken = ((await tx.get(stateRef())).data() as Encounter).turns[slot]
+export const takeSlot = (fight: string, slot: string, { who, key }: { who: string; key: string }) => runTransaction(db, async (tx) => {
+  const taken = ((await tx.get(stateRef(fight))).data() as Encounter).turns[slot]
   if (taken && (taken.key ?? key) !== key) throw new Error(`${taken.who} already has this turn`)
-  tx.update(stateRef(), new FieldPath('turns', slot), { who, key, done: false })
+  tx.update(stateRef(fight), new FieldPath('turns', slot), { who, key, done: false })
 })
-export const endSlot = (slot: string, who: string, key?: string) => updateDoc(stateRef(), new FieldPath('turns', slot), { who, done: true, ...(key && { key }) })
-export const reopenSlot = (slot: string) => updateDoc(stateRef(), new FieldPath('turns', slot), deleteField())
-export const nextRound = (from: number) => runTransaction(db, async (tx) => {
-  const e = (await tx.get(stateRef())).data() as Encounter
-  if (e.round === from) tx.update(stateRef(), nextEncounterRound(e))
+export const endSlot = (fight: string, slot: string, who: string, key?: string) => updateDoc(stateRef(fight), new FieldPath('turns', slot), { who, done: true, ...(key && { key }) })
+export const reopenSlot = (fight: string, slot: string) => updateDoc(stateRef(fight), new FieldPath('turns', slot), deleteField())
+export const nextRound = (fight: string, from: number) => runTransaction(db, async (tx) => {
+  const e = (await tx.get(stateRef(fight))).data() as Encounter
+  if (e.round === from) tx.update(stateRef(fight), nextEncounterRound(e))
 })
 
 // Uses part of someone's turn, with whatever change of stance comes with it.
@@ -142,7 +126,7 @@ export async function applyHit(id: string, rows: CritRow[] | null) {
   await runTransaction(db, async (tx) => {
     const h = (await tx.get(hitRef)).data() as Hit | undefined
     if (!h) return
-    const e = (await tx.get(stateRef())).data() as Encounter | undefined
+    const e = (await tx.get(stateRef(h.encounter))).data() as Encounter | undefined
     const foe = h.kind === 'foe' ? e?.foes[h.target] : undefined
     const ref = doc(db, at(`${h.kind === 'pc' ? 'sheets' : 'npcs'}/${h.target}`))
     const target = await tx.get(ref)
@@ -152,7 +136,7 @@ export async function applyHit(id: string, rows: CritRow[] | null) {
     if (e?.id !== h.encounter || !target.exists() || (h.kind === 'foe' && !foe)) { report('That target is no longer in the fight.'); return }
     const landed = (what: string, change: Change) => {
       report(what)
-      tx.set(doc(db, at(`gm/hits/list/${id}`)), { at: serverTimestamp(), kind: h.kind, target: h.target, text: `${h.attacker} ${what}`, change })
+      tx.set(doc(db, at(`gm/hits/list/${id}`)), { at: serverTimestamp(), encounter: h.encounter, kind: h.kind, target: h.target, text: `${h.attacker} ${what}`, change })
     }
     const who = foe?.name ?? (bio ?? target).get('name')
     if (h.effect) {

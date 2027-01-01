@@ -4,7 +4,7 @@ import { at } from './campaign'
 import { useCollection, useDoc } from './data'
 import { db } from './firebase'
 import type { Bio } from './model'
-import type { Encounter } from './rules/encounter'
+import { useScenes } from './scenesContext'
 import { known, type Opponent, opponents } from './rules/opposed'
 import { useNpcs, useSheets, useSkills } from './useCharacters'
 
@@ -20,8 +20,8 @@ export function useKnown(): Record<string, Opponent> {
 // Only for the GM: players can't read these records.
 export function useEveryone() {
   const npcs = useNpcs(true, '', true), sheets = useSheets(true, ''), { skills } = useSkills()
-  const bios = useCollection<Bio>(at('characters')), enc = useDoc<Encounter>(at('combat/state'))
-  return useMemo(() => (npcs && sheets && bios && skills && enc !== undefined ? opponents(npcs, sheets, bios, enc, skills) : undefined), [npcs, sheets, bios, enc, skills])
+  const bios = useCollection<Bio>(at('characters')), { live: { seen } } = useScenes()
+  return useMemo(() => (npcs && sheets && bios && skills ? opponents(npcs, sheets, bios, seen, skills) : undefined), [npcs, sheets, bios, seen, skills])
 }
 
 // Runs in the GM's open app. It writes only when something changed, so two tabs don't answer each other.

@@ -2,9 +2,9 @@ import { collection, doc, getDocs, runTransaction } from 'firebase/firestore'
 import { changeObligation, log } from './actions'
 import { at } from './campaign'
 import { db } from './firebase'
+import { lookAround } from './sceneActions'
 import type { Bio } from './model'
 import type { Sheet } from './rules/character'
-import type { Encounter } from './rules/encounter'
 import { newCharacterId } from './rules/creation'
 import { type GmObligation, NO_SECRETS } from './rules/obligation'
 import { archived, type Removed, restored } from './rules/party'
@@ -21,7 +21,7 @@ export async function removeCharacter(who: string, id: string) {
   let name = ''
   await runTransaction(db, async (tx) => {
     const bio = (await tx.get(character(id))).data() as Bio | undefined, s = (await tx.get(sheet(id))).data() as Sheet | undefined
-    const fight = (await tx.get(doc(db, at('combat/state')))).data() as Encounter | undefined
+    const fight = await (await lookAround(tx)).fightOf(`character:${id}`)
     const gm = { ...NO_SECRETS, ...(await tx.get(obligation())).data() } as GmObligation
     if (!bio || !s) throw new Error('That character is already gone')
     if (fight?.init?.[`character:${id}`]) throw new Error(`${bio.name} is in the fight. End it, or take them out of the turn order, first.`)
