@@ -7,7 +7,7 @@ import type { ShipRound } from './shipRound'
 // next has no name: it says whose side it helps, and the turn it was given on, which has to pass.
 export type PassedDie = 'b' | 's'
 export type Side = 'party' | 'foes'
-export interface Passed { player: string; from: string; to: string; die: PassedDie; side?: Side; turn?: string; scene?: string } // `scene` is the fight it came from, or 'ship'
+export interface Passed { player: string; from: string; to: string; die: PassedDie; side?: Side; turn?: string; scene?: string } // `scene` is the scene it came from, or 'ship'
 export type Waiting = Passed & { id: string }
 
 // What advantage buys. A boost costs less when whoever acts next gets it, instead of someone chosen.
@@ -30,14 +30,23 @@ export function momentOf(enc: Encounter | null, round: ShipRound | null): Moment
   return { turn: turnKey(e), side: !s ? null : s.side === 'pc' ? 'party' : 'foes', who: enc && s ? s.who : '' }
 }
 
+// Which scene a roll belongs to, or 'ship'. Someone in a scene without a fight, such as an
+// interrogation, isn't part of a ship battle going on meanwhile, except on their turn to give orders.
+export function rollsIn(who: string, scene: string, fighting: boolean, round: ShipRound | null): string {
+  if (scene && fighting) return scene
+  const s = round && currentSlot(round as unknown as Encounter), acting = s ? round.turns[s.id]?.who ?? s.who : ''
+  return round && (!scene || acting === who) ? 'ship' : scene
+}
+
 // Initiative and catching your breath aren't helped, and neither is a roll of only Force dice.
 export const joins = (what: string, dice: Die[]) => !isScore(what) && usesDice(dice.map((die) => ({ die })), 'gy')
 // An unnamed die goes to the first ally of the giver to roll on a later turn of their own. Outside
 // a fight, that's the next ally to roll.
-export const waitingFor = (list: Waiting[], who: string, side: Side | null, now: Moment | null) => list.filter((p) => {
+export const waitingFor = (list: Waiting[], who: string, side: Side | null, now: Moment | null, place = '') => list.filter((p) => {
   if (p.to) return p.to === who
   if (!side || p.side !== side || p.from === who) return false
-  // Never someone in a different fight.
+  // Never someone in a different scene or fight.
+  if (p.scene && p.scene !== place) return false
   if (p.turn && p.turn.split(' ')[0] !== now?.turn.split(' ')[0]) return false
   return !now || (now.turn !== p.turn && now.side === side && (!now.who || now.who === who))
 })

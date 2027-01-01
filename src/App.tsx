@@ -29,7 +29,7 @@ import type { PublicObligation } from './actions'
 import { useNpcs, useSheets } from './useCharacters'
 import { useRedAlert } from './RedAlert'
 import { DestinyCall, RollTable } from './Rolls'
-import { momentOf, sidesFrom } from './rules/passed'
+import { momentOf, rollsIn, sidesFrom } from './rules/passed'
 import { Threads } from './Threads'
 import { Roster } from './Roster'
 import { Ships } from './Ships'
@@ -99,14 +99,14 @@ function Console({ user }: { user: User }) {
   // A room's panel follows the scene on the table.
   useSendTable(isGM, campaign?.name, scenes.ready ? fights[live.on] ?? null : undefined, shipNow, craft, live.list[live.on]?.name, Object.entries(live.list[live.on]?.cast ?? {}).flatMap(([k, name]) => name || bios?.[k.replace('character:', '')]?.name || []))
   // Who can be given dice, and whose turn it is, depend on the scene the person rolling is in.
+  const placeOf = useCallback((who: string) => { const id = named(who) ?? ''; return rollsIn(who, id, !!fights[id], round) }, [named, fights, round])
   const sidesOf = useCallback((who: string) => {
-    const id = named(who), cast = id ? live.list[id].cast : null
+    const at = placeOf(who), ship = at === 'ship', cast = ship ? null : live.list[at]?.cast
     return sidesFrom(Object.values(bios ?? {}).map((b) => b.name), Object.values(npcCards ?? {}).map((c) => c.name),
-      cast && { characters: Object.entries(bios ?? {}).filter(([x]) => `character:${x}` in cast).map(([, b]) => b.name), npcs: Object.entries(cast).filter(([k]) => k.startsWith('npc:')).map(([, n]) => n) },
-      (id && fights[id]) || null, round, Object.values(departments ?? {}).map((d) => d.name))
-  }, [named, live, fights, bios, npcCards, round, departments])
-  const fightFor = useCallback((who: string) => { const id = named(who); return id && fights[id] ? id : round ? 'ship' : '' }, [named, fights, round])
-  const momentFor = useCallback((who: string) => momentOf(fights[fightFor(who)] ?? null, round), [fights, fightFor, round])
+      cast ? { characters: Object.entries(bios ?? {}).filter(([x]) => `character:${x}` in cast).map(([, b]) => b.name), npcs: Object.entries(cast).filter(([k]) => k.startsWith('npc:')).map(([, n]) => n) } : null,
+      fights[at] ?? null, ship ? round : null, Object.values(departments ?? {}).map((d) => d.name))
+  }, [placeOf, live, fights, bios, npcCards, round, departments])
+  const momentFor = useCallback((who: string) => { const at = placeOf(who); return momentOf(fights[at] ?? null, at === 'ship' ? round : null) }, [fights, placeOf, round])
   const [view, setView] = useHashView()
   // What the Scenes page shows, when there's a choice.
   const [scale, setScale] = useState<'people' | 'ship' | null>(null)
@@ -151,7 +151,7 @@ function Console({ user }: { user: User }) {
   return (
     <GuestContext.Provider value={guest}>
     <ScenesContext.Provider value={scenes}>
-    <RollTable sidesOf={sidesOf} momentFor={momentFor} sceneFor={fightFor} guest={guest} fights={[...(fighting ? ['fight' as const] : []), ...(round ? ['ship' as const] : [])]} player={member.name} isGM={isGM} players={Object.values(members ?? {}).filter((m) => m.role === 'player').length}>
+    <RollTable sidesOf={sidesOf} momentFor={momentFor} sceneFor={placeOf} guest={guest} fights={[...(fighting ? ['fight' as const] : []), ...(round ? ['ship' as const] : [])]} player={member.name} isGM={isGM} players={Object.values(members ?? {}).filter((m) => m.role === 'player').length}>
     <EncounterProvider isGM={isGM} player={member.name} email={email} npcs={npcs} bios={bios} cards={npcCards ?? {}}
       go={show}>
     <div className={`app ${phone ? 'phone' : ''}`}>

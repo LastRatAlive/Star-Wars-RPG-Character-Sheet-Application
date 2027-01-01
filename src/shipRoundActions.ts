@@ -2,7 +2,7 @@
 import { collection, deleteDoc, deleteField, doc, FieldPath, getDoc, getDocs, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch, type Timestamp } from 'firebase/firestore'
 import { advanceRound, beginCombat, finishCombat, log } from './actions'
 import { at } from './campaign'
-import { encounterOver } from './careActions'
+import { lastFightOver } from './careActions'
 import { db } from './firebase'
 import { clearPassed } from './passActions'
 import type { Craft, CrewMember, Ship, StationId, ZoneId } from './model'
@@ -46,7 +46,7 @@ export async function endShip(who: string) {
   await batch.commit()
   await clearPassed('ship')
   await finishCombat(who)
-  if (!(await getDoc(doc(db, at('gm/drill')))).exists()) await encounterOver(true)
+  if (!(await getDoc(doc(db, at('gm/drill')))).exists()) await lastFightOver(true)
 }
 
 export const shipInitiative = (player: string, who: string, score: Score) => updateDoc(roundRef(), new FieldPath('init', player), { who, ...score })

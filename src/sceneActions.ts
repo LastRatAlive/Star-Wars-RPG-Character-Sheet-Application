@@ -2,6 +2,7 @@
 import { collection, deleteField, doc, FieldPath, runTransaction, type Transaction } from 'firebase/firestore'
 import { at } from './campaign'
 import { db } from './firebase'
+import { clearPassed } from './passActions'
 import { type Encounter, foeFrom } from './rules/encounter'
 import { HEALED, isHidden, type Npc } from './rules/npc'
 import { add, drop, earlier, finish, goLive, lurking, NO_SCENES, prune, publicView, put, rename, type Scenes, sceneOf } from './rules/scenes'
@@ -41,8 +42,8 @@ export const putOnTable = (id: string) => change(async (s, tx) => {
   return goLive(s, id, Object.keys(on).filter((x) => x !== id).flatMap((x) => Object.keys(s.list[x].cast).filter((k) => on[x].init[k] || on[x].foes[k.replace(/^npc:/, '')])))
 })
 const notFighting = async (tx: Transaction, id: string) => { if ((await tx.get(fightRef(id))).exists()) throw new Error('End the fight in this scene first') }
-export const finishScene = (id: string) => change(async (s, tx) => { await notFighting(tx, id); return finish(s, id) })
-export const deleteScene = (id: string) => change(async (s, tx) => { await notFighting(tx, id); return drop(s, id) })
+export const finishScene = (id: string) => change(async (s, tx) => { await notFighting(tx, id); return finish(s, id) }).then(() => clearPassed(id, true))
+export const deleteScene = (id: string) => change(async (s, tx) => { await notFighting(tx, id); return drop(s, id) }).then(() => clearPassed(id, true))
 export const pruneScenes = (exists: (key: string) => boolean) => change((s) => prune(s, exists))
 
 // Moves people in or out of a scene, or between hidden and in view. An enemy coming into view

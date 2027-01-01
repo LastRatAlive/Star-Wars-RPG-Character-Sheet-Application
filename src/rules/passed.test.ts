@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { type Encounter, foeFrom, newEncounter } from './encounter'
 import { newNpc } from './npc'
-import { diceIn, forWhom, GIFTS, joins, momentOf, sideOf, sidesFrom, usedText, type Waiting, waitingFor } from './passed'
+import { newShipRound, type ShipRound } from './shipRound'
+import { diceIn, forWhom, GIFTS, joins, momentOf, sideOf, sidesFrom, rollsIn, usedText, type Waiting, waitingFor } from './passed'
 
 const die = (to: string, d: 'b' | 's'): Waiting => ({ id: to + d, player: 'P', from: 'A', to, die: d })
 
@@ -12,6 +13,16 @@ describe('dice passed on', () => {
     expect(diceIn(waiting('B'))).toEqual(['b', 's'])
     expect(waiting('A')).toEqual([])
     expect([usedText(waiting('B')), usedText([die('B', 's'), die('B', 's')]), usedText([])]).toEqual(['1 boost, 1 setback passed on', '2 setback passed on', ''])
+  })
+  it('stay in the scene they came from when nobody is fighting', () => {
+    const next: Waiting = { ...die('', 'b'), side: 'party', turn: '', scene: 'cell' }, gets = (place: string) => waitingFor([next], 'B', 'party', null, place).length
+    expect([gets('cell'), gets('dinner'), gets('ship'), gets('')]).toEqual([1, 0, 0, 0])
+  })
+  it('belong to a ship battle only for those taking part', () => {
+    const round = { ...newShipRound('s'), init: { Pat: { who: 'Ann', s: 2, a: 0 } }, turns: { Pat: { who: 'Ann', by: 'Pat', station: '', done: false, orders: [] } } } as unknown as ShipRound
+    // Ann is giving orders, Bo is questioning a prisoner, Cy isn't in a scene and Di is in a fight.
+    expect([rollsIn('Ann', 'bridge', false, round), rollsIn('Bo', 'cell', false, round), rollsIn('Cy', '', false, round), rollsIn('Di', 'dock', true, round)]).toEqual(['ship', 'cell', 'ship', 'dock'])
+    expect([rollsIn('Ann', 'bridge', false, null), rollsIn('Cy', '', false, null)]).toEqual(['bridge', ''])
   })
   it('join checks, but not scores or Force dice alone', () => {
     expect([joins('Cool', ['g', 'p']), joins('Initiative (Cool)', ['g']), joins('Catches their breath (Cool)', ['y']), joins('Move', ['w', 'w']), joins('Move with Discipline', ['w', 'y'])]).toEqual([true, false, false, false, true])

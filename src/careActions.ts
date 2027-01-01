@@ -1,6 +1,6 @@
 // Treatments. A player can't open anyone else's sheet, so the GM's app does the healing: it
 // looks the patient over, says what each check would take, and applies the roll.
-import { addDoc, collection, deleteDoc, doc, getDoc, increment, runTransaction, serverTimestamp, setDoc, type Timestamp, type Transaction, updateDoc } from 'firebase/firestore'
+import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, increment, runTransaction, serverTimestamp, setDoc, type Timestamp, type Transaction, updateDoc } from 'firebase/firestore'
 import { at } from './campaign'
 import { db } from './firebase'
 import { clearPassed } from './passActions'
@@ -9,7 +9,7 @@ import type { Bio } from './model'
 import { derive, type Gear, type Sheet, type SpecInfo, talentRanks } from './rules/character'
 import { type Often, setUsed } from './rules/usedTalents'
 import {
-  type Body, type CareChange, type CheckRoll, CLOCK, type Clock, type ForceHeal, giveCheck, giveDose, giveForce, type Healer, isDroid, type Kit, type Method, METHODS, npcIsDroid, options, type Option, canRecover, slept,
+  type Body, type CareChange, type CheckRoll, CLOCK, type Clock, type ForceHeal, giveCheck, giveDose, giveForce, type Healer, isDroid, type Kit, type Method, METHODS, npcIsDroid, options, type Option, canRecover, fightOver, slept,
   type Patient, putBack, ranksIn, takeBackCare, TALENTS, useOne, wrongMethod,
 } from './rules/medicine'
 import { hurt, maxWounds, type Npc } from './rules/npc'
@@ -39,8 +39,8 @@ export const sendRoll = (id: string, pick: string, { success, advantage, triumph
 export const drop = (id: string) => deleteDoc(ref(id))
 
 // The GM's calendar. A new day is also a new scene.
-export const newScene = () => setDoc(clockRef(), { scene: increment(1), over: increment(1) }, { merge: true })
-export const endSession = () => Promise.all([setDoc(clockRef(), { scene: increment(1), over: increment(1), session: increment(1) }, { merge: true }), clearPassed()])
+export const newScene = () => setDoc(clockRef(), { scene: increment(1), over: increment(1), due: false }, { merge: true })
+export const endSession = () => Promise.all([setDoc(clockRef(), { scene: increment(1), over: increment(1), session: increment(1), due: false }, { merge: true }), clearPassed()])
 export const passDays = (n: number, rested: string[]) => runTransaction(db, async (tx) => {
   const c: Clock = { ...CLOCK, ...(await tx.get(clockRef())).data() }
   const sheets = await Promise.all(rested.map((id) => tx.get(doc(db, at(`sheets/${id}`)))))
@@ -52,11 +52,15 @@ export const markTalent = (id: string, key: string, often: Often, on: boolean) =
   const sheet = doc(db, at(`sheets/${id}`)), c: Clock = { ...CLOCK, ...(await tx.get(clockRef())).data() }
   tx.update(sheet, { usedTalents: setUsed(((await tx.get(sheet)).data() as Sheet).usedTalents, c, key, often, on) })
 })
-// Everyone can catch their breath. `fresh` starts a new scene first, for an encounter that the
-// Scenes page didn't run.
-export const encounterOver = (fresh: boolean) => runTransaction(db, async (tx) => {
-  const c: Clock = { ...CLOCK, ...(await tx.get(clockRef())).data() }, scene = c.scene + (fresh ? 1 : 0)
-  tx.set(clockRef(), { ...c, scene, rest: scene, over: (c.over ?? 0) + 1 })
+// The fights going on. A combat simulation isn't a real one, so it holds nothing up.
+export async function fightsOn(except = '') {
+  const [all, drill] = await Promise.all([getDocs(collection(db, at('combat'))), getDoc(doc(db, at('gm/drill')))])
+  return all.docs.map((d) => d.id).filter((id) => id !== except && !(id === 'ship' && drill.exists()))
+}
+// Everyone can catch their breath, once no fight is left. The GM's own button doesn't wait.
+export const lastFightOver = async (fresh: boolean) => encounterOver(fresh, (await fightsOn()).length > 0)
+export const encounterOver = (fresh: boolean, others = false) => runTransaction(db, async (tx) => {
+  tx.set(clockRef(), fightOver({ ...CLOCK, ...(await tx.get(clockRef())).data() }, others, fresh))
 })
 // One strain back for each success, once per encounter.
 export const recover = (id: string, successes: number, extra = 0) => runTransaction(db, async (tx) => {

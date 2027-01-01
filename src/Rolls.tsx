@@ -79,7 +79,7 @@ export function RollTable({ player, isGM, players, guest, fights, sidesOf, momen
   const waiting = useMemo(() => Object.entries(passed ?? {}).map(([id, p]) => ({ ...p, id })), [passed])
   const passing = useMemo(() => {
     const side = (who: string) => sideOf(sidesOf(who), who, isGM)
-    return { list: waiting, sidesOf, player, turnOf: (who: string) => momentFor(who)?.turn ?? '', sceneFor, sideOf: side, comingTo: (who: string) => waitingFor(waiting, who, side(who), momentFor(who)) }
+    return { list: waiting, sidesOf, player, turnOf: (who: string) => momentFor(who)?.turn ?? '', sceneFor, sideOf: side, comingTo: (who: string) => waitingFor(waiting, who, side(who), momentFor(who), sceneFor(who)) }
   }, [waiting, sidesOf, player, isGM, momentFor, sceneFor])
   // A guest's practice rolls don't use up anyone's dice.
   const coming = (who: string, what: string, dice: Die[]) => (!guest && joins(what, dice) ? passing.comingTo(who) : [])

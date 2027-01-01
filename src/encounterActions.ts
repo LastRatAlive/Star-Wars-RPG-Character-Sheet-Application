@@ -3,7 +3,7 @@ import {
   addDoc, collection, deleteDoc, deleteField, doc, FieldPath, getDoc, getDocs, increment, onSnapshot, runTransaction, serverTimestamp, updateDoc, writeBatch, type Timestamp,
 } from 'firebase/firestore'
 import { log } from './actions'
-import { encounterOver } from './careActions'
+import { fightsOn, lastFightOver } from './careActions'
 import { clearPassed } from './passActions'
 import { at } from './campaign'
 import { db } from './firebase'
@@ -29,7 +29,7 @@ export interface Applied { encounter?: string; at: Timestamp; kind: Hit['kind'];
 
 // `foes` are the enemies who fight, by the names players know, and `heal` those to patch up first.
 export async function startEncounter(who: string, scene: string, npcs: Record<string, Npc>, foes: Record<string, string>, heal: string[] = []) {
-  const [old, others] = await Promise.all([getDocs(collection(db, at('gm/hits/list'))), getDocs(collection(db, at('combat')))])
+  const [old, others, busy] = await Promise.all([getDocs(collection(db, at('gm/hits/list'))), getDocs(collection(db, at('combat'))), fightsOn(scene)])
   const batch = writeBatch(db)
   // The Undo list only covers fights still going on.
   const going = others.docs.filter((d) => d.id !== 'ship' && d.id !== scene).map((d) => d.get('id') as string)
@@ -37,13 +37,13 @@ export async function startEncounter(who: string, scene: string, npcs: Record<st
   batch.set(stateRef(scene), newEncounter(fightId(scene, Math.random().toString(36).slice(2, 10)), Object.fromEntries(Object.entries(foes).map(([id, name]) => [id, { ...foeFrom(heal.includes(id) ? { ...npcs[id], ...HEALED } : npcs[id]), name }]))))
   for (const id of heal) batch.update(doc(db, at(`npcs/${id}`)), HEALED)
   // Everyone can have a check for wounds again, unless another fight is still going on.
-  if (!going.length) batch.set(doc(db, at('settings/medical')), { scene: increment(1) }, { merge: true })
+  if (!busy.length) batch.set(doc(db, at('settings/medical')), { scene: increment(1) }, { merge: true })
   await batch.commit()
   await log(who, 'Encounter started')
 }
 export async function endEncounter(who: string, fight: string) {
   await Promise.all([deleteDoc(stateRef(fight)), clearPassed(sceneIn(fight))])
-  await encounterOver(false)
+  await lastFightOver(false)
   await log(who, 'Encounter ended')
 }
 

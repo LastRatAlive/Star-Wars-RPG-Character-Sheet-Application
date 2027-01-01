@@ -20,6 +20,7 @@ export interface Clock {
   rest?: number // the scene that just ended in a chance to catch their breath
   over?: number // scenes and fights that have ended. Starting a fight is a new scene, but doesn't end one.
   session?: number // sessions that have ended
+  due?: boolean // a new scene is owed once the last fight ends
 }
 // Before the GM first moves it on. Scenes start at 0 because the first step adds 1 to nothing.
 export const CLOCK: Clock = { day: 1, scene: 0 }
@@ -29,6 +30,14 @@ export interface Care { day?: number; stims?: number; patches?: number; scene?: 
 const DOSES = 5, PATCH = 3, WEEK = 7
 // After an encounter, each character can shake off some strain once. A new scene ends the chance.
 export const canRecover = (clock: Clock, recovered: number | undefined) => clock.rest === clock.scene && recovered !== clock.scene
+// What the end of a fight does to the clock. Nothing comes back to anyone while another fight is
+// still going on; the last one to end does it for all of them. `fresh` starts a new scene first,
+// for a fight that didn't start one.
+export function fightOver(c: Clock, others: boolean, fresh: boolean): Clock {
+  if (others) return fresh ? { ...c, due: true } : c
+  const scene = c.scene + (fresh || c.due ? 1 : 0)
+  return { ...c, scene, rest: scene, over: (c.over ?? 0) + 1, due: false }
+}
 // A full night's rest heals one wound and clears strain. Droids mend themselves the same way.
 export const slept = (b: { wounds: number }, nights: number) => ({ wounds: Math.max(0, b.wounds - nights), strain: 0 })
 export const dosesToday = (care: Care | undefined, clock: Clock, kind: 'stims' | 'patches') => (care?.day === clock.day ? care[kind] ?? 0 : 0)
