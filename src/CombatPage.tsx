@@ -2,6 +2,7 @@ import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestor
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { at } from './campaign'
 import { CharacterTurn } from './CharacterSheet'
+import { BottomSheet } from './BottomSheet'
 import { useDoc } from './data'
 import { Parts } from './Fold'
 import { usePhone } from './usePhone'
@@ -15,7 +16,7 @@ import { useRoll } from './Rolls'
 import { CarePanel } from './Treat'
 import { PoisonPanel } from './Poison'
 import { condition, currentSlot, type Encounter, fromKey, keyOf, type Person, personFor, slots, stillToAct, turnKey } from './rules/encounter'
-import { isHidden, type Npc, npcDice } from './rules/npc'
+import { isHidden, isHurt, maxWounds, type Npc, npcDice } from './rules/npc'
 import { useSheets, useSkills } from './useCharacters'
 
 // Someone picked by name, kept only until the turn moves on.
@@ -34,7 +35,7 @@ export function CombatPage({ enc, isGM, who, email, npcs, bios, members, focus, 
   return (
     <div className="sheet npcs combat">
       {error && <div className="panel error-bar">{error}</div>}
-      {!enc ? isGM && <Setup npcs={npcs} onStart={(shown, hidden) => run(act.startEncounter(who, npcs, shown, hidden))} />
+      {!enc ? isGM && <Setup npcs={npcs} onStart={(shown, hidden, heal) => run(act.startEncounter(who, npcs, shown, hidden, heal))} />
         : phone && isGM ? <Parts label="Fight" home={focus} parts={[
             ['Turn', <><Waiting enc={enc} members={members} email={email} bios={bios} npcs={npcs} run={run} />{panel}<Order enc={enc} isGM run={run} /></>],
             ['Enemies', <Foes enc={enc} npcs={npcs} run={run} onShow={(id) => onShow({ kind: 'npc', id })} />],
@@ -136,13 +137,29 @@ function groupsOf(list: [string, Npc][]): [string, [string, Npc][]][] {
 }
 const PLACES = [['out', 'Not here'], ['shown', 'In the fight'], ['hidden', 'Hidden']] as const
 
-function Setup({ npcs, onStart }: { npcs: Record<string, Npc>; onStart: (shown: string[], hidden: string[]) => void }) {
+// Asked before anyone still hurt from an earlier fight joins a new one. Everyone starts ticked.
+function HealFirst({ ids, npcs, go, onGo, onClose }: { ids: string[]; npcs: Record<string, Npc>; go: string; onGo: (heal: string[]) => void; onClose: () => void }) {
+  const [keep, setKeep] = useState<string[]>([])
+  const heal = ids.filter((id) => !keep.includes(id))
+  return (
+    <BottomSheet title="Heal them first?" onClose={onClose} footer={<button className="primary" onClick={() => { onClose(); onGo(heal) }}>{heal.length ? `Heal ${heal.length === 1 ? npcs[heal[0]].name : heal.length} and ${go}` : `Leave them hurt and ${go}`}</button>}>
+      <p className="muted">{ids.length === 1 ? 'This NPC is' : 'These NPCs are'} still hurt from before. Healing clears wounds, strain and critical injuries. Untick anyone who should stay hurt.</p>
+      {ids.map((id) => { const n = npcs[id], crits = (n.crits ?? []).filter((c) => !c.healed).length; return (
+        <label key={id} className="row item heal-first"><span><input type="checkbox" checked={!keep.includes(id)} onChange={(e) => setKeep(e.target.checked ? keep.filter((x) => x !== id) : [...keep, id])} /> {n.name}</span>
+          <small className={condition(n) === 'down' ? 'bad-text' : 'muted'}>{[condition(n) === 'down' && 'down', `${n.taken} of ${maxWounds(n)} wounds`, n.strainTaken > 0 && `${n.strainTaken} of ${n.strain} strain`, crits > 0 && `${crits} critical ${crits === 1 ? 'injury' : 'injuries'}`].filter(Boolean).join(', ')}</small></label>) })}
+    </BottomSheet>
+  )
+}
+
+function Setup({ npcs, onStart }: { npcs: Record<string, Npc>; onStart: (shown: string[], hidden: string[], heal: string[]) => void }) {
+  const [asking, setAsking] = useState(false)
   const [place, setPlace] = useState<Record<string, 'shown' | 'hidden' | 'out'>>({})
   const [filter, setFilter] = useState('')
   const free = Object.entries(npcs).filter(([, n]) => !n.player && `${n.name} ${n.role} ${n.group}`.toLowerCase().includes(filter.toLowerCase())).sort(([, a], [, b]) => a.name.localeCompare(b.name))
   const at = (p: string) => Object.keys(place).filter((id) => place[id] === p && npcs[id])
   const phone = usePhone(), count = at('shown').length + at('hidden').length
-  const start = <button className="primary start-bar" disabled={!count} onClick={() => onStart(at('shown'), at('hidden'))}>Start with {count} {count === 1 ? 'NPC' : 'NPCs'}</button>
+  const hurt = [...at('shown'), ...at('hidden')].filter((id) => isHurt(npcs[id]))
+  const start = <button className="primary start-bar" disabled={!count} onClick={() => (hurt.length ? setAsking(true) : onStart(at('shown'), at('hidden'), []))}>Start with {count} {count === 1 ? 'NPC' : 'NPCs'}</button>
   return (
     <section className="panel">
       <h2>Start an encounter {!phone && start}</h2>
@@ -152,11 +169,14 @@ function Setup({ npcs, onStart }: { npcs: Record<string, Npc>; onStart: (shown: 
         <label key={id} className="row item"><span>{n.name} <small className="muted inline">{condition(n)}</small></span>
           <select value={place[id] ?? 'out'} onChange={(e) => setPlace({ ...place, [id]: e.target.value as 'shown' })}>{PLACES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>))}</div>)}
       {phone && start}
+      {asking && hurt.length > 0 && <HealFirst ids={hurt} npcs={npcs} go="start" onGo={(heal) => onStart(at('shown'), at('hidden'), heal)} onClose={() => setAsking(false)} />}
     </section>
   )
 }
 
 function Foes({ enc, npcs, run, onShow }: { enc: Encounter; npcs: Record<string, Npc>; run: Run; onShow: (id: string) => void }) {
+  const [asking, setAsking] = useState('')
+  const bringIn = (id: string, heal = false) => run(act.placeFoe(id, npcs[id], 'hidden', npcs[id].name, heal))
   const hidden = (useDoc<act.Waiting>(at('gm/encounter'))?.hidden ?? []).filter((id) => npcs[id])
   const shown = Object.entries(enc.foes).filter(([id]) => npcs[id]).sort(([, a], [, b]) => a.name.localeCompare(b.name))
   const rest = Object.entries(npcs).filter(([id, n]) => !enc.foes[id] && !hidden.includes(id) && !n.player).sort(([, a], [, b]) => a.name.localeCompare(b.name))
@@ -169,8 +189,9 @@ function Foes({ enc, npcs, run, onShow }: { enc: Encounter; npcs: Record<string,
         <span className="row tight"><button onClick={() => onShow(id)}>Show</button><button onClick={() => run(act.placeFoe(id, npcs[id], 'hidden'))}>Hide</button><button onClick={() => run(act.placeFoe(id, npcs[id], 'out'))}>Remove</button></span></div>)}
       {hidden.length > 0 && <h3>Hidden from players</h3>}
       {hidden.map((id) => <div key={id} className="row wrap item foe-row"><b>{npcs[id].name}</b><NameBox label="Reveal as" name={npcs[id].name} button="Reveal" always onSave={(v) => run(act.placeFoe(id, npcs[id], 'shown', v))} /><span className="row tight"><button onClick={() => onShow(id)}>Show</button><button onClick={() => run(act.placeFoe(id, npcs[id], 'out'))}>Remove</button></span></div>)}
-      <label className="row">Bring in <select value="" onChange={(e) => e.target.value && run(act.placeFoe(e.target.value, npcs[e.target.value], 'hidden'))}><option value="">Add someone, hidden at first…</option>
+      <label className="row">Bring in <select value="" onChange={(e) => { const id = e.target.value; if (id) { if (isHurt(npcs[id])) setAsking(id); else bringIn(id) } }}><option value="">Add someone, hidden at first…</option>
         {groupsOf(rest).map(([g, l]) => <optgroup key={g} label={g}>{l.map(([id, n]) => <option key={id} value={id}>{n.name}{isHidden(n) ? '' : ' (known)'}</option>)}</optgroup>)}</select></label>
+      {asking && npcs[asking] && <HealFirst ids={[asking]} npcs={npcs} go="bring them in" onGo={(heal) => bringIn(asking, heal.length > 0)} onClose={() => setAsking('')} />}
     </section>
   )
 }

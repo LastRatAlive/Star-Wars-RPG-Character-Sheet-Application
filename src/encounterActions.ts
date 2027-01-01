@@ -15,7 +15,7 @@ import { resistance } from './rules/forceFight'
 import { ranksOf } from './rules/talentDice'
 import { skilledIn, stopHit, stopText, wardsNow } from './rules/defend'
 import { type Change, type Encounter, foeFrom, type Foe, type Hit, hitNpc, hitPc, type Defender, type PcHealth, lessStrain, newEncounter, nextEncounterRound, type Score, spareStrain, takeBack } from './rules/encounter'
-import { hurt, type Npc, standing } from './rules/npc'
+import { HEALED, hurt, type Npc, standing } from './rules/npc'
 import { addEffect, type EffectKind, effectsNow, setEffect } from './rules/effects'
 import { heldDefense } from './rules/qualities'
 import { defenseNow, type Stance } from './rules/stance'
@@ -34,10 +34,12 @@ async function clear(path: string) {
   await batch.commit()
 }
 
-export async function startEncounter(who: string, npcs: Record<string, Npc>, shown: string[], hidden: string[]) {
+// `heal` lists the ones to patch up first, in the same step.
+export async function startEncounter(who: string, npcs: Record<string, Npc>, shown: string[], hidden: string[], heal: string[] = []) {
   await Promise.all([clear('combatHits'), clear('gm/hits/list')])
   const batch = writeBatch(db)
-  batch.set(stateRef(), newEncounter(Math.random().toString(36).slice(2, 10), Object.fromEntries(shown.map((id) => [id, foeFrom(npcs[id])]))))
+  batch.set(stateRef(), newEncounter(Math.random().toString(36).slice(2, 10), Object.fromEntries(shown.map((id) => [id, foeFrom(heal.includes(id) ? { ...npcs[id], ...HEALED } : npcs[id])]))))
+  for (const id of heal) batch.update(doc(db, at(`npcs/${id}`)), HEALED)
   batch.set(hiddenRef(), { hidden } satisfies Waiting)
   // Everyone can have a check for wounds again.
   batch.set(doc(db, at('settings/medical')), { scene: increment(1) }, { merge: true })
@@ -51,11 +53,12 @@ export async function endEncounter(who: string) {
 }
 
 // Moves an NPC in or out of the fight, or between hidden and revealed.
-export async function placeFoe(id: string, n: Npc, where: 'shown' | 'hidden' | 'out', name = n.name) {
+export async function placeFoe(id: string, n: Npc, where: 'shown' | 'hidden' | 'out', name = n.name, heal = false) {
   await runTransaction(db, async (tx) => {
     const wait = ((await tx.get(hiddenRef())).data() as Waiting | undefined)?.hidden ?? []
     tx.set(hiddenRef(), { hidden: [...wait.filter((x) => x !== id), ...(where === 'hidden' ? [id] : [])] })
-    if (where === 'shown') tx.update(stateRef(), new FieldPath('foes', id), { ...foeFrom(n), name })
+    if (heal) tx.update(doc(db, at(`npcs/${id}`)), HEALED)
+    if (where === 'shown') tx.update(stateRef(), new FieldPath('foes', id), { ...foeFrom(heal ? { ...n, ...HEALED } : n), name })
     else tx.update(stateRef(), new FieldPath('foes', id), deleteField(), new FieldPath('foeTurns', id), deleteField())
   })
 }

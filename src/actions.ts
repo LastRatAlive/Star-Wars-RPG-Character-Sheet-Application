@@ -469,7 +469,7 @@ export const dropOne = (id: string) =>
     tx.update(ref, { taken: dropMinion((await tx.get(ref)).data() as NpcT).taken })
   })
 
-export const healNpc = (id: string) => updateDoc(doc(db, at(`npcs/${id}`)), { taken: 0, strainTaken: 0, crits: [], care: {} })
+export const healNpc = async (id: string) => updateDoc(doc(db, at(`npcs/${id}`)), (await import('./rules/npc')).HEALED)
 
 // The most of an item each player character can carry, or null for no limit.
 export async function setLimit(who: string, name: string, most: number | null) {

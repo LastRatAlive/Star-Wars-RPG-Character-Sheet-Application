@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SkillInfo } from './character'
-import { handout, hurt, isHidden, maxWounds, newNpc, npcDice, npcRank, standing, type Npc, seenAs } from './npc'
+import { handout, HEALED, hurt, isHidden, isHurt, maxWounds, newNpc, npcDice, npcRank, standing, type Npc, seenAs } from './npc'
 
 const skills: Record<string, SkillInfo> = { RH: { name: 'Ranged (Heavy)', char: 'AG', group: 'Combat' }, COOL: { name: 'Cool', char: 'PR', group: 'General' } }
 const squad: Npc = newNpc(undefined, { kind: 'minion', count: 4, wounds: 5, skills: { RH: 0 }, chars: { BR: 3, AG: 3, INT: 2, CUN: 2, WIL: 3, PR: 1 } })
@@ -21,6 +21,20 @@ describe('minion groups', () => {
   it('rolls fewer yellow dice as it loses people', () => {
     expect(npcDice(squad, 'RH', skills).join('')).toBe('yyy')
     expect(npcDice({ ...squad, taken: 11 }, 'RH', skills).join('')).toBe('ygg')
+  })
+})
+
+describe('joining another fight', () => {
+  it('notices wounds, strain and open injuries, but not healed ones', () => {
+    const crit = { name: 'Winded', roll: 20, effect: '', severity: 1 } as unknown as NonNullable<Npc['crits']>[number]
+    expect([rival, { ...rival, crits: [{ ...crit, healed: true }] }].map(isHurt)).toEqual([false, false])
+    expect([{ ...squad, taken: 1 }, { ...nemesis, strainTaken: 1 }, { ...rival, crits: [crit] }].map(isHurt)).toEqual([true, true, true])
+  })
+  it('gets a downed NPC back on its feet', () => {
+    const down = { ...rival, taken: 15 }
+    expect(standing(down)).toBe(0)
+    expect(standing({ ...down, ...HEALED })).toBe(1)
+    expect(isHurt({ ...down, ...HEALED })).toBe(false)
   })
 })
 

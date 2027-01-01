@@ -64,6 +64,10 @@ export function standing(n: Npc) {
   return Math.max(0, n.count - Math.floor((n.taken - 1) / n.wounds))
 }
 
+// Wounds stay with an NPC after a fight, so the GM is asked about them before the next one.
+export const isHurt = (n: Npc) => n.taken > 0 || n.strainTaken > 0 || !!n.crits?.some((c) => !c.healed)
+export const HEALED = { taken: 0, strainTaken: 0, crits: [], care: {} } satisfies Partial<Npc>
+
 // A minion group's rank in its skills is one less than the number still standing, up to 5.
 export function npcRank(n: Npc, skill: string) {
   if (!(skill in n.skills)) return 0
