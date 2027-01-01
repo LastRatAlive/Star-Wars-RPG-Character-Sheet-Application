@@ -97,7 +97,7 @@ function Console({ user }: { user: User }) {
   // Undefined until it's known, so the panel isn't told a fight has ended while the page loads.
   const shipNow = !campaign ? undefined : !shipOn ? null : loadedRound && !craft ? undefined : loadedRound && round
   // A room's panel follows the scene on the table.
-  useSendTable(isGM, campaign?.name, scenes.ready ? fights[live.on] ?? null : undefined, shipNow, craft, live.list[live.on]?.name)
+  useSendTable(isGM, campaign?.name, scenes.ready ? fights[live.on] ?? null : undefined, shipNow, craft, live.list[live.on]?.name, Object.entries(live.list[live.on]?.cast ?? {}).flatMap(([k, name]) => name || bios?.[k.replace('character:', '')]?.name || []))
   // Who can be given dice, and whose turn it is, depend on the scene the person rolling is in.
   const sidesOf = useCallback((who: string) => {
     const id = named(who), cast = id ? live.list[id].cast : null

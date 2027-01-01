@@ -13,6 +13,7 @@ export interface TableFight { round: number; order: TableSlot[]; allies: TableSi
 export interface TableView {
   title: string
   scene?: string // the one on the table
+  here?: string[] // those in view there, less anyone the fight already lists
   fight: TableFight | null
   ships?: TableFight | null // a feed last written by an older copy of the app has none
   rolls: TableRoll[]
@@ -39,10 +40,12 @@ function shipView(r: ShipRound, craft: Record<string, Craft>): TableFight {
   }
 }
 
-export function tableView(title: string, enc: Encounter | null, rolls: SharedRoll[], ships: ShipRound | null = null, craft: Record<string, Craft> = {}, party: TableSide[] = [], scene = ''): TableView {
+export function tableView(title: string, enc: Encounter | null, rolls: SharedRoll[], ships: ShipRound | null = null, craft: Record<string, Craft> = {}, party: TableSide[] = [], scene = '', cast: string[] = []): TableView {
+  const listed = enc ? [...party, ...side(enc.allies), ...side(enc.foes)].map((x) => x.name) : []
+  const here = cast.filter((n) => !listed.includes(n)).sort((a, b) => a.localeCompare(b))
   const now = enc && currentSlot(enc)
   return {
-    title, ...(scene && { scene }),
+    title, ...(scene && { scene, here }),
     fight: enc && {
       round: enc.round,
       order: slots(enc).map((s) => ({

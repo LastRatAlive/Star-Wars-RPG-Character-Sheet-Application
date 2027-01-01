@@ -34,6 +34,11 @@ describe('what the tabletop panel is sent', () => {
     expect([looks(0, [{ name: 'Winded' }]), looks(3, [{ name: 'Winded', healed: true }])]).toEqual(['unhurt, critically injured', 'hurt'])
   })
   it('names the scene on the table, if there is one', () => expect([tableView('Test', null, [], null, {}, [], 'Dock').scene, 'scene' in tableView('Test', null, [])]).toEqual(['Dock', false]))
+  it("lists who's in the scene, less anyone the fight already shows", () => {
+    const cast = ['Zara', 'Clerk', 'Boss', 'Ash']
+    expect(tableView('Test', null, [], null, {}, [], 'Dock', cast).here).toEqual(['Ash', 'Boss', 'Clerk', 'Zara'])
+    expect(tableView('Test', enc, [], null, {}, [{ name: 'Zara', state: 'unhurt', down: false }], 'Dock', cast).here).toEqual(['Ash', 'Clerk'])
+  })
   it('sends nothing about a fight when there is none', () => expect(tableView('Test', null, []).fight).toBeNull())
   it('shows a ship fight, with our wings and how enemy ships look', () => {
     const fighter = { name: 'F', type: '', pilot: '', silhouette: 3, armor: 2, notes: 'x', hullTrauma: 0, hullThreshold: 6, systemStrain: 0, strainThreshold: 7, speed: 5, handling: 3, defense: null, weapons: '', launched: true, destroyed: false }
