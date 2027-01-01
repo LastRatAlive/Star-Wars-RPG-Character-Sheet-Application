@@ -50,7 +50,7 @@ export function FlyPanel({ k, who, sil, top, handling, dice, defense, rivals, ro
       {can && <>
         <div className="row wrap">{button('faster')}{button('slower')}
           {rival && courses(speed, gap!.band).map((c) => { const closer = BANDS.indexOf(c.to) < BANDS.indexOf(gap!.band), whole = c.whole || gap!.half === c.to
-            return <button key={c.to} disabled={busy || !left} onClick={() => go('fly', `${closer ? 'Close to' : 'Pull away to'} ${c.to} range, ${rival.name}`, c)}>{closer ? 'Close to' : 'Pull away to'} {c.to}{!whole && ' (1 of 2)'}</button> })}
+            return <button key={c.to} disabled={busy || !left} onClick={() => go('fly', `${closer ? 'Move in to' : 'Pull back to'} ${c.to} range, ${rival.name}`, c)}>{closer ? 'Move in to' : 'Pull back to'} {c.to}{!whole && ' (1 of 2)'}</button> })}
           {button('evasive')}{button('onTarget')}{button('punch')}
           {rival && isSmall(sil) && isSmall(rival.sil) && speed >= 4 && <button disabled={busy || acted} title="A piloting check, instead of firing. Ignores evasive flying, and picks which side to hit" onClick={gain}>{act.GAIN}</button>}</div>
         <p className="muted small">{!left ? 'No maneuver left this round.' : slot ? 'One maneuver a round, and it uses one order.' : isSmall(sil) ? second ? `A second maneuver costs ${SECOND} system strain.` : `One maneuver a round, or two for ${SECOND} system strain.` : 'One maneuver a round.'}

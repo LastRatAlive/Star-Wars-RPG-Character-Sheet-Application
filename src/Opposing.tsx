@@ -1,5 +1,6 @@
 import { Portrait } from './Portrait'
 import { currentSlot } from './rules/encounter'
+import { angledNow } from './flightNow'
 import { ARCS } from './rules/shipFire'
 import type { ShipRound } from './rules/shipRound'
 
@@ -16,7 +17,7 @@ export function Opposing({ round }: { round: ShipRound }) {
           <Portrait name={f.name} art={f.art} />
           <div><b>{f.name}</b>{acting && <em>Acting now</em>}
             <span className={f.down || f.state === 'badly damaged' ? 'bad-text' : f.state === 'undamaged' ? 'ok-text' : 'warn-text'}>{f.state}</span>
-            {f.defense && !f.down && <small className="muted">Shields: {ARCS.map((a) => `${a} ${f.defense![a]}`).join(', ')}</small>}</div>
+            {f.defense && !f.down && <small className="muted">Shields: {ARCS.map((a) => `${a} ${angledNow(round, id, f.defense!)[a]}`).join(', ')}</small>}</div>
         </div>
       })}</div>
     </section>
