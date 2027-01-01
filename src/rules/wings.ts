@@ -14,6 +14,8 @@ export interface Wing {
   agility: number // for a wing; its skill is one less than the ships still flying
   gunners: string // dice for a ship on its own, such as yyg
   from: number // the first round it acts in
+  crew?: string[] // other players aboard, who can fire its weapons
+  listed?: string // its entry in the GM's ship list, which keeps its damage
 }
 type Fleet = Record<string, Craft>
 

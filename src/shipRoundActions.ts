@@ -27,6 +27,8 @@ const change = (fn: (r: ShipRound) => Partial<ShipRound>) => runTransaction(db, 
   tx.update(roundRef(), fn(snap.data() as ShipRound))
 })
 
+// Some campaigns have no ship of their own, and fight in small ones.
+const mainShip = async () => (await getDoc(shipRef())).exists()
 // The ship's own round number, power tokens and team flags move along with the fight.
 export async function startShip(who: string, scene: string, foes: { ship: EnemyShip; init: Score }[] = []) {
   if ((await getDoc(roundRef())).exists()) throw new Error('A ship battle is already on')
@@ -36,20 +38,26 @@ export async function startShip(who: string, scene: string, foes: { ship: EnemyS
   for (const f of ready) batch.set(enemyRef(f.id), f.ship)
   batch.set(roundRef(), { ...newShipRound(newId(), scene), foes: Object.fromEntries(ready.map((f) => [f.id, shown(f.ship, f.init)])) })
   await batch.commit()
-  await beginCombat(who)
+  if (await mainShip()) await beginCombat(who)
 }
 export async function nextShip(who: string) {
   if ((await getDoc(roundRef())).exists()) await change(nextShipRound)
-  await advanceRound(who)
+  if (await mainShip()) await advanceRound(who)
 }
 export async function endShip(who: string) {
-  const batch = writeBatch(db)
+  const batch = writeBatch(db), main = await mainShip()
+  // With no main ship, the group's own ships come from the GM's list, so their damage goes back there.
+  const wings = main ? [] : Object.values(((await getDoc(roundRef())).data() as ShipRound | undefined)?.wings ?? {})
+  for (const w of wings) if (w.listed && w.craft.length === 1) {
+    const [c, l] = [await getDoc(craftRef(w.craft[0])), await getDoc(listedRef(w.listed))]
+    if (c.exists() && l.exists()) { const x = c.data() as Craft; batch.update(l.ref, { hullTrauma: x.hullTrauma, systemStrain: x.systemStrain, crits: x.crits ?? [] }) }
+  }
   ;(await enemies()).forEach((d) => batch.delete(d.ref))
   ;(await getDocs(query(collection(db, at('craft')), where('visiting', '==', true)))).forEach((d) => batch.delete(d.ref))
   batch.delete(roundRef())
   await batch.commit()
   await clearPassed('ship')
-  await finishCombat(who)
+  if (main) await finishCombat(who)
   if (!(await getDoc(doc(db, at('gm/drill')))).exists()) await lastFightOver(true)
 }
 
@@ -61,11 +69,11 @@ export const addWing = (w: Wing, init: Score) => {
 }
 export const dropWing = (slot: string) => updateDoc(roundRef(), new FieldPath('wings', slot.slice(5)), deleteField(), new FieldPath('init', slot), deleteField(), new FieldPath('turns', slot), deleteField())
 // A ship from the GM's list, on our side for this fight.
-export async function addAlly(e: EnemyShip, w: Pick<Wing, 'by' | 'agility' | 'from'>, init: Score) {
+export async function addAlly(e: EnemyShip, w: Pick<Wing, 'by' | 'agility' | 'from' | 'crew'>, init: Score) {
   const batch = writeBatch(db), id = newId()
   const ids = asAllies(e).map((c) => { const ref = doc(collection(db, at('craft'))); batch.set(ref, c); return ref.id })
   if (!ids.length) throw new Error(`${e.name} has nothing left to fly`)
-  batch.update(roundRef(), new FieldPath('wings', id), { ...w, name: e.name, craft: ids, gunners: e.gunners } satisfies Wing, new FieldPath('init', wingKey(id)), { who: e.name, ...init })
+  batch.update(roundRef(), new FieldPath('wings', id), { ...w, name: e.name, craft: ids, gunners: e.gunners, ...(e.listed && e.listed.name === e.name && e.count === 1 && { listed: e.listed.id }) } satisfies Wing, new FieldPath('init', wingKey(id)), { who: e.name, ...init })
   await batch.commit()
 }
 // Each of a wing's weapons fires once a round.
@@ -149,7 +157,7 @@ const flownBy = (f: Flown) => (r: ShipRound): Partial<ShipRound> => {
   }
 }
 const none: Made = { effect: null, due: null }
-const noted = (r: ShipRound, key: string, who: string, name: string, kind: Order['kind'], result = '') => key.startsWith('wing:') && { turns: { ...r.turns, [key]: { who, by: r.turns[key]?.by ?? '', station: '' as const, done: r.turns[key]?.done ?? false, orders: [...(r.turns[key]?.orders ?? []), { id: newId(), kind, name, said: '', result }] } } }
+const noted = (r: ShipRound, key: string, who: string, name: string, kind: Order['kind'], result = '', said = '') => key.startsWith('wing:') && { turns: { ...r.turns, [key]: { who, by: r.turns[key]?.by ?? '', station: '' as const, done: r.turns[key]?.done ?? false, orders: [...(r.turns[key]?.orders ?? []), { id: newId(), kind, name, said, result }] } } }
 export async function fly(f: Flown, text: string, slot?: string) {
   if (slot) return placeOrder(slot, { id: newId(), kind: 'move', name: text, said: '', result: f.lost ? 'Failed: lost a point of speed' : 'Done' }, [], none, flownBy(f))
   let strain = 0
@@ -161,7 +169,7 @@ export const shiftShields = (key: string, who: string, from: Arc, to: Arc, slot?
   return slot ? placeOrder(slot, { id: newId(), kind: 'move', name: text, said: '', result: 'Done' }, [], none, turn) : change((r) => ({ ...turn(r), ...noted(r, key, who, text, 'move') }))
 }
 export const GAIN = 'Gain the Advantage'
-export const gainEdge = (key: string, who: string, over: string, won: boolean) => change((r) => ({ ...(won && gained(r, key, over, r.round)), ...noted(r, key, who, GAIN, 'action', won ? 'Success' : 'Failure') }))
+export const gainEdge = (key: string, who: string, over: string, won: boolean, pilot = '') => change((r) => ({ ...(won && gained(r, key, over, r.round)), ...noted(r, key, who, GAIN, 'action', won ? 'Success' : 'Failure', pilot) }))
 // The GM can put any ship where it belongs.
 export const placeShip = (key: string, speed: number) => change((r) => ({ flight: { ...r.flight, [key]: { ...r.flight?.[key], speed } } }))
 export const placeGap = (key: string, other: string, band: Band) => change((r) => ({ gaps: withGap(r, ...sides(r, key, other), { band }) }))

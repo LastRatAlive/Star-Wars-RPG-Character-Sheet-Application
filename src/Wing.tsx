@@ -7,7 +7,7 @@ import { FireDialog, type Gun, type Target } from './ShipFire'
 import * as act from './shipRoundActions'
 import { hullLimit, shieldsNow, speedNow } from './rules/crits'
 import { at, berthsOf } from './rules/hangar'
-import { describe, parsePool } from './rules/roller'
+import { describe, type Die, parsePool } from './rules/roller'
 import { FlyPanel } from './Flight'
 import { angledNow } from './flightNow'
 import { ARCS, reloading } from './rules/shipFire'
@@ -16,29 +16,32 @@ import { alike, craftGuns, craftState, flyingIn, inWing, type Wing, wingDice, wi
 
 type Fleet = Record<string, Craft>
 
+// A player aboard, rolling their own dice. `flies` is for the one at the controls.
+export interface Hands { who: string; flies: boolean; fires: boolean; gunnery: Die[]; piloting: Die[] }
 // One of our wings, or a ship flying with us, on its turn.
-export function WingPanel({ id, wing, round, craft, targets, can, isGM, run }: { isGM: boolean; run: Run; id: string; wing: Wing; round: ShipRound; craft: Fleet; targets: Target[]; can: boolean }) {
+export function WingPanel({ id, wing, round, craft, targets, can, hands, isGM, run }: { isGM: boolean; run: Run; hands?: Hands; id: string; wing: Wing; round: ShipRound; craft: Fleet; targets: Target[]; can: boolean }) {
   const [firing, setFiring] = useState<string | null>(null)
   const [oid, setOid] = useState('')
   const up = flyingIn(wing, craft), lead = craft[up[0]], dice = wingDice(wing, up.length), slot = wingKey(id), turn = round.turns[slot]
+  const shot = !!hands && !!turn?.orders.some((o) => o.kind === 'action' && o.said === hands.who)
   const guns: Gun[] = lead ? craftGuns(lead.weapons).map((w, i) => {
     const key = `${slot}:${i}`
-    return { ...w, id: key, why: turn?.orders.some((o) => o.name === act.GAIN) ? 'Went for the advantage instead' : round.fired?.[key] === round.round ? 'Fired this round' : reloading(round.fired, key, round.round, w.qualities) ? 'Reloading' : '' }
+    return { ...w, id: key, why: shot ? 'You have already acted' : !hands && turn?.orders.some((o) => o.name === act.GAIN) ? 'Went for the advantage instead' : round.fired?.[key] === round.round ? 'Fired this round' : reloading(round.fired, key, round.round, w.qualities) ? 'Reloading' : '' }
   }) : []
   return (
     <section className="panel"><h2>{wing.name} <span className="muted">{wing.by ? `flown by ${wing.by}` : 'flown by the GM'}</span></h2>
       {wing.craft.map((c) => craft[c] && <div key={c} className={`item with-face ${up.includes(c) ? '' : 'offline'}`}><Portrait name={craft[c].name} art={craft[c].art} /><b>{craft[c].name}</b> <span className={up.includes(c) ? 'muted' : 'bad-text'}>{craftState(craft[c])}</span></div>)}
       {turn?.orders.map((o) => <div key={o.id} className="item"><b>{o.name}</b> <small className="muted">{o.result}</small></div>)}
-      <p><DicePool dice={dice} /> <small className="muted">{wing.craft.length > 1 && 'They attack together, with fewer yellow dice as ships are lost.'}</small></p>
+      <p><DicePool dice={hands?.gunnery ?? dice} /> <small className="muted">{wing.craft.length > 1 && 'They attack together, with fewer yellow dice as ships are lost.'}</small></p>
       {!guns.length && <p className="muted">No weapons listed. The GM can add them on the Bridge page, under Details and Edit.</p>}
       {guns.map((g) => <div key={g.id} className={`order-row ${g.why ? 'offline' : ''}`}><div><b>{g.name}</b><small className="muted">{[g.why, g.arc, `damage ${g.damage}`, g.crit && `crit ${g.crit}`, g.range, g.qualities].filter(Boolean).join(' · ')}</small></div>
-        {can && <button className="primary" disabled={!!g.why || !targets.length || !!turn?.done} onClick={() => setFiring(g.id)}>Fire</button>}</div>)}
+        {(hands ? hands.fires && can : can) && <button className="primary" disabled={!!g.why || !targets.length || !!turn?.done} onClick={() => setFiring(g.id)}>Fire</button>}</div>)}
       {can && !targets.length && <p className="muted">There's nothing to shoot at.</p>}
-      {firing && lead && <FireDialog who={wing.name} dice={dice} sil={lead.silhouette} round={round} from={slot} targets={targets} guns={[...guns.filter((g) => g.id === firing), ...guns.filter((g) => g.id !== firing)]}
-        onRoll={(g, t, r) => { const o = act.newId(); setOid(o); return act.wingFired(slot, wing.name, { id: o, kind: 'action', name: `${g.name} at ${t.name}`, said: '', result: `${r.succeeded ? 'Success' : 'Failure'}: ${describe(r)}`, gun: g.id }) }}
+      {firing && lead && <FireDialog who={hands?.who ?? wing.name} dice={hands?.gunnery ?? dice} sil={lead.silhouette} round={round} from={slot} targets={targets} guns={[...guns.filter((g) => g.id === firing), ...guns.filter((g) => g.id !== firing)]}
+        onRoll={(g, t, r) => { const o = act.newId(); setOid(o); return act.wingFired(slot, wing.name, { id: o, kind: 'action', name: `${g.name} at ${t.name}`, said: hands?.who ?? '', result: `${r.succeeded ? 'Success' : 'Failure'}: ${describe(r)}`, gun: g.id }) }}
         onHit={(g, t, shot) => act.landHit(oid + act.newId(), `${wing.name}, ${g.name} hits ${t.name}`, t.id, shot)} onClose={() => setFiring(null)} />}
-      {lead && <FlyPanel k={slot} who={wing.name} sil={lead.silhouette} top={speedNow(lead)} handling={lead.handling} dice={dice} craft={up} defense={angledNow(round, slot, Object.fromEntries(ARCS.map((a) => [a, shieldsNow(lead, lead.defense?.[a] ?? 0, a)])) as Record<Arc, number>)}
-        rivals={targets.map((t) => ({ key: t.id, name: t.name, sil: t.sil, top: round.foes[t.id]?.speed ?? 3 }))} round={round} can={can && !turn?.done} isGM={isGM} run={run} />}
+      {lead && <FlyPanel k={slot} who={wing.name} sil={lead.silhouette} top={speedNow(lead)} handling={lead.handling} pilot={hands?.who} dice={hands?.piloting ?? dice} craft={up} defense={angledNow(round, slot, Object.fromEntries(ARCS.map((a) => [a, shieldsNow(lead, lead.defense?.[a] ?? 0, a)])) as Record<Arc, number>)}
+        rivals={targets.map((t) => ({ key: t.id, name: t.name, sil: t.sil, top: round.foes[t.id]?.speed ?? 3 }))} round={round} can={can && !turn?.done && (!hands || hands.flies)} isGM={isGM} run={run} />}
     </section>
   )
 }

@@ -15,7 +15,7 @@ import { usePhone } from './usePhone'
 type Editing = { id: string; ship: EnemyShip; isNew: boolean }
 
 // The GM's own list of ships, to build and look after between fights. Players can't load it.
-export function Ships({ round, members, onFight }: { round: ShipRound | null; members: Record<string, Member>; onFight: () => void }) {
+export function Ships({ solo, round, members, onFight }: { solo: boolean; round: ShipRound | null; members: Record<string, Member>; onFight: () => void }) {
   const yard = useCollection<EnemyShip>(at('gm/shipyard/list'))
   const [open, setOpen] = useState<string | null>(null)
   const [editing, setEditing] = useState<Editing | null>(null)
@@ -51,7 +51,7 @@ export function Ships({ round, members, onFight }: { round: ShipRound | null; me
           {phone && !editing && <button className="back" onClick={() => show(null)}>‹ All ships</button>}
           {editing ? <section className="panel"><h2>{editing.isNew ? 'New ship or squadron' : `Edit ${editing.ship.name}`}</h2>
               <EnemyForm key={editing.id} first={editing.ship} label="Save" onSave={(e) => save(editing, e)} onCancel={() => setEditing(null)} /></section>
-            : shown && open ? <ShipCard key={open} id={open} e={shown} round={round} members={members} run={run} onFight={onFight}
+            : shown && open ? <ShipCard solo={solo} key={open} id={open} e={shown} round={round} members={members} run={run} onFight={onFight}
                 onEdit={() => setEditing({ id: open, ship: shown, isNew: false })} onCopy={() => start(copyShip(shown))} onDelete={() => run(act.removeListed(open).then(() => show(null)))} />
             : <section className="panel"><p className="muted">Choose a ship, or build a new one.</p></section>}
         </div>}
@@ -60,8 +60,8 @@ export function Ships({ round, members, onFight }: { round: ShipRound | null; me
   )
 }
 
-function ShipCard({ id, e, round, members, run, onFight, onEdit, onCopy, onDelete }: {
-  id: string; e: EnemyShip; round: ShipRound | null; members: Record<string, Member>; run: (p: Promise<unknown>) => void; onFight: () => void; onEdit: () => void; onCopy: () => void; onDelete: () => void
+function ShipCard({ solo, id, e, round, members, run, onFight, onEdit, onCopy, onDelete }: {
+  solo: boolean; id: string; e: EnemyShip; round: ShipRound | null; members: Record<string, Member>; run: (p: Promise<unknown>) => void; onFight: () => void; onEdit: () => void; onCopy: () => void; onDelete: () => void
 }) {
   const [sure, setSure] = useState(false)
   const [sent, setSent] = useState('')
@@ -84,7 +84,7 @@ function ShipCard({ id, e, round, members, run, onFight, onEdit, onCopy, onDelet
         {sure ? <><span>Delete {e.name} for good?</span><button className="danger" onClick={onDelete}>Delete</button><button onClick={() => setSure(false)}>Keep</button></> : <button onClick={() => setSure(true)}>Delete…</button>}</div>
     </section>
     <section className="panel"><h2>Send to the fight</h2>
-      {round ? <><SendShip ship={e} listed={{ id, name: e.name }} round={round} members={members} run={run} onSent={setSent} />
+      {round ? <><SendShip solo={solo} ship={e} listed={{ id, name: e.name }} round={round} members={members} run={run} onSent={setSent} />
           {sent && <p className="row wrap" role="status"><span className="ok-text">{sent} is in the turn order.</span><button onClick={onFight}>Go to the fight</button></p>}
           <p className="muted small">The fight uses its own copy, so changes here don't reach a ship that's already in it.</p></>
         : <p className="row wrap"><span className="muted">There's no ship battle on. Start one from a scene, where you can also line this ship up beforehand.</span><button onClick={onFight}>Go to Scenes</button></p>}

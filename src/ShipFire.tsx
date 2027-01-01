@@ -121,18 +121,20 @@ export function FireDialog({ who, dice, guns, targets, sil, against = [], zones,
   )
 }
 
+const NO_ZONES = {} as Record<ZoneId, { name: string }> // nothing of ours has zones to hit
+
 // For the GM: an enemy ship's numbers, its weapons, and what it's suffering.
 export function EnemyPanel({ id, e, acting, round, ship, craft, departments, crew, effects, who, run }: {
-  id: string; e: EnemyShip; acting: boolean; round: ShipRound; ship: Ship; craft: Record<string, Craft>; departments: Record<string, Department>; crew: Record<string, CrewMember>; effects: Effect[]; who: string; run: Run
+  id: string; e: EnemyShip; acting: boolean; round: ShipRound; ship: Ship | null; craft: Record<string, Craft>; departments: Record<string, Department>; crew: Record<string, CrewMember>; effects: Effect[]; who: string; run: Run
 }) {
   const [firing, setFiring] = useState<number | null>(null)
   const [editing, setEditing] = useState(false)
   const [saved, setSaved] = useState(false)
   const against = effects.filter((x) => x.enemy)
   const guns: Gun[] = e.weapons.map((w, i) => ({ ...w, id: String(i), why: w.ammo === 0 ? 'Out of ammunition' : reloading(round.fired, `${id}:${i}`, round.round, w.qualities) ? 'Reloading' : '' }))
-  const us: Target = { id: US, ship: true, name: ship.name, state: '', sil: ship.silhouette, defense: angledNow(round, US, Object.fromEntries(ARCS.map((a) => [a, ourDefense(ship, a, effects)])) as Record<Arc, number>) }
+  const us: Target | null = ship && { id: US, ship: true, name: ship.name, state: '', sil: ship.silhouette, defense: angledNow(round, US, Object.fromEntries(ARCS.map((a) => [a, ourDefense(ship, a, effects)])) as Record<Arc, number>) }
   const wingOfCraft = (c: string) => { const w = Object.entries(round.wings ?? {}).find(([, x]) => x.craft.includes(c)); return w ? wingKey(w[0]) : undefined }
-  const rivals: Rival[] = [{ key: US, name: ship.name, sil: ship.silhouette, top: speedNow(ship) }, ...Object.entries(round.wings ?? {}).flatMap(([id, w]) => { const c = craft[flyingIn(w, craft)[0]]; return c ? [{ key: wingKey(id), name: w.name, sil: c.silhouette, top: speedNow(c) }] : [] })]
+  const rivals: Rival[] = [...(ship ? [{ key: US, name: ship.name, sil: ship.silhouette, top: speedNow(ship) }] : []), ...Object.entries(round.wings ?? {}).flatMap(([id, w]) => { const c = craft[flyingIn(w, craft)[0]]; return c ? [{ key: wingKey(id), name: w.name, sil: c.silhouette, top: speedNow(c) }] : [] })]
   const others: Target[] = placed(craft, 'formation').filter(([, c]) => canFight(c)).map(([k, c]) => { const key = wingOfCraft(k) ?? US; return { id: k, key, name: c.name, state: craftState(c), sil: c.silhouette, defense: angledNow(round, key === US ? k : key, Object.fromEntries(ARCS.map((a) => [a, shieldsNow(c, c.defense?.[a] ?? 0, a)])) as Record<Arc, number>) } })
   const bump = (k: 'hullTrauma' | 'systemStrain', n: number) => run(act.changeEnemy(id, (x) => ({ ...x, [k]: Math.max(0, x[k] + n) })))
   const meter = (label: string, k: 'hullTrauma' | 'systemStrain', max: number) => <span className="stepper">{label} <button aria-label={`${e.name} ${label} down`} onClick={() => bump(k, -1)}>−</button><b>{e[k]}/{max}</b><button aria-label={`${e.name} ${label} up`} onClick={() => bump(k, 1)}>+</button></span>
@@ -148,9 +150,9 @@ export function EnemyPanel({ id, e, acting, round, ship, craft, departments, cre
       {e.notes && <p className="muted small">{e.notes}</p>}
       {editing ? <EnemyForm first={e} label="Save" onSave={(x) => { run(act.changeEnemy(id, (now) => ({ ...x, art: now.art ?? '', hullTrauma: now.hullTrauma, systemStrain: now.systemStrain, crits: now.crits }))); setEditing(false) }} onCancel={() => setEditing(false)} />
         : <div className="row wrap"><button onClick={() => setEditing(true)}>Edit stats</button><button title="Also remembers its damage, for the next time they meet" onClick={() => { setSaved(true); run(act.saveToShipyard(e)) }}>{saved ? 'Saved' : 'Save to ship list'}</button><button onClick={() => run(act.dropEnemyShip(id))}>Leaves the fight</button></div>}
-      {firing !== null && <FireDialog who={e.name} dice={parsePool(e.gunners)} guns={[...guns.slice(firing, firing + 1), ...guns.filter((_, i) => i !== firing)]} targets={[us, ...others]} sil={e.silhouette} against={against} zones={ship.zones} round={round} from={id}
+      {firing !== null && <FireDialog who={e.name} dice={parsePool(e.gunners)} guns={[...guns.slice(firing, firing + 1), ...guns.filter((_, i) => i !== firing)]} targets={[...(us ? [us] : []), ...others]} sil={e.silhouette} against={against} zones={ship?.zones ?? NO_ZONES} round={round} from={id}
         onRoll={(g) => act.enemyFired(id, +g.id)} onHit={(g, t, shot, zone) => t.ship ? act.enemyHits(who, `${e.name}, ${g.name}`, zone, shot) : act.enemyHitsCraft(who, `${e.name}, ${g.name}`, t.id, shot)}
-        after={(zone, t) => t.ship && <Casualties ship={ship} zone={zone} departments={departments} crew={crew} run={run} who={who} />} onClose={() => setFiring(null)} />}
+        after={(zone, t) => t.ship && ship && <Casualties ship={ship} zone={zone} departments={departments} crew={crew} run={run} who={who} />} onClose={() => setFiring(null)} />}
     </section>
   )
 }
@@ -174,27 +176,29 @@ export function EnemyForm({ first, label, onSave, onCancel }: { first: EnemyShip
 }
 
 // Puts a ship in the fight on either side. The fight gets its own copy.
-export function SendShip({ ship, listed, round, members, run, onSent }: { ship: EnemyShip; listed?: { id: string; name: string }; round: ShipRound; members: Record<string, Member>; run: Run; onSent: (name: string) => void }) {
+export function SendShip({ solo, ship, listed, round, members, run, onSent }: { solo?: boolean; ship: EnemyShip; listed?: { id: string; name: string }; round: ShipRound; members: Record<string, Member>; run: Run; onSent: (name: string) => void }) {
   const [ally, setAlly] = useState(false)
-  const [name, setName] = useState(''), [by, setBy] = useState('')
+  const [name, setName] = useState(''), [by, setBy] = useState(''), [crew, setCrew] = useState<string[]>([])
+  const players = Object.values(members).filter((m) => m.role === 'player').map((m) => m.name)
   const [agility, setAgility] = useState(3)
   const [s, setS] = useState(1), [a, setA] = useState(0)
   const called = name.trim() || ship.name, e: EnemyShip = { ...ship, name: called, ...(listed && { listed }) }
-  const add = () => run((ally ? act.addAlly(e, { by, agility, from: round.round }, { s, a }) : act.addEnemyShip(e, { s, a })).then(() => onSent(called)))
+  const add = () => run((ally ? act.addAlly(e, { by, agility, from: round.round, ...(solo && { crew: crew.filter((n) => n !== by) }) }, { s, a }) : act.addEnemyShip(e, { s, a })).then(() => onSent(called)))
   return <div className="add-enemy">
     <div className="targets" role="group" aria-label="Which side?"><button aria-pressed={!ally} onClick={() => setAlly(false)}>Enemy</button><button aria-pressed={ally} onClick={() => setAlly(true)}>Ally</button></div>
     <input placeholder="Name players see (optional)" aria-label="Name players see" maxLength={80} value={name} onChange={(x) => setName(x.target.value)} />
     {ally && <div className="row wrap"><label>Flown by <select value={by} onChange={(x) => setBy(x.target.value)}><option value="">The GM</option>{Object.values(members).filter((m) => m.role === 'player').map((m) => <option key={m.name} value={m.name}>{m.name}</option>)}</select></label>
       {ship.count > 1 && <label>Pilots' Agility <input type="number" min={1} max={6} value={agility} onChange={(x) => setAgility(Math.max(1, Math.trunc(+x.target.value)))} /></label>}</div>}
+    {ally && solo && by && ship.count === 1 && players.length > 1 && <div className="row wrap"><span>Also aboard</span>{players.filter((n) => n !== by).map((n) => <label key={n}><input type="checkbox" checked={crew.includes(n)} onChange={() => setCrew(crew.includes(n) ? crew.filter((x) => x !== n) : [...crew, n])} /> {n}</label>)}</div>}
     <div className="row wrap"><label>Successes <input type="number" min={0} value={s} onChange={(x) => setS(Math.trunc(+x.target.value))} /></label><label>Advantage <input type="number" value={a} onChange={(x) => setA(Math.trunc(+x.target.value))} /></label></div>
-    {ally && <p className="muted small">Players can see an ally's stats and weapons, but not your notes. It leaves when the fight ends, unless you press Keep it on the Bridge page.</p>}
+    {ally && <p className="muted small">Players can see an ally's stats and weapons, but not your notes. {solo ? 'Its damage is saved to your ship list when the battle ends.' : 'It leaves when the fight ends, unless you press Keep it on the Bridge page.'}</p>}
     <button className="primary" disabled={isDown(ship)} onClick={add}>{ally ? `Add ${called} as an ally` : `Add ${called} as an enemy`}</button>
     {isDown(ship) && <p className="warn-text small">It's {shipState(ship)}. Repair it on the Ships page first.</p>}
   </div>
 }
 
 // Adding a ship from the GM's list, or a new one.
-export function AddShip({ round, members, run }: { round: ShipRound; members: Record<string, Member>; run: Run }) {
+export function AddShip({ solo, round, members, run }: { solo?: boolean; round: ShipRound; members: Record<string, Member>; run: Run }) {
   const yard = useCollection<EnemyShip>(at('gm/shipyard/list'))
   const [pick, setPick] = useState('')
   const [made, setMade] = useState<EnemyShip | null>(null)
@@ -206,7 +210,7 @@ export function AddShip({ round, members, run }: { round: ShipRound; members: Re
       <select aria-label="Enemy or allied ship" value={pick} onChange={(e) => choose(e.target.value)}><option value="">Pick a ship</option>
         {Object.entries(yard ?? {}).sort(([, x], [, y]) => x.name.localeCompare(y.name)).map(([k, x]) => <option key={k} value={k}>{x.name}{x.hullTrauma ? ` (${x.hullTrauma} hull damage)` : ''}</option>)}<option value="*">New ship or squadron…</option></select>
       {pick === '*' && !made && <EnemyForm first={blankShip('')} label="Next" onSave={setMade} onCancel={() => choose('')} />}
-      {ship && <SendShip key={pick} ship={ship} listed={pick === '*' ? undefined : { id: pick, name: ship.name }} round={round} members={members} run={run} onSent={() => choose('')} />}
+      {ship && <SendShip key={pick} solo={solo} ship={ship} listed={pick === '*' ? undefined : { id: pick, name: ship.name }} round={round} members={members} run={run} onSent={() => choose('')} />}
     </div>
   )
 }

@@ -14,7 +14,8 @@ const LABEL: Record<Move, string> = { faster: 'Speed up', slower: 'Slow down', f
 const HELP: Partial<Record<Move, string>> = { evasive: 'Shots at it and from it are harder until the end of its next turn', onTarget: 'Its shots are better, and so are shots at it, until the end of its next turn', punch: 'Straight to top speed, for 1 system strain a point' }
 
 // One ship's speed, distances and maneuvers.
-export function FlyPanel({ k, who, sil, top, handling, dice, defense, rivals, round, can, isGM, craft = [], slot, run }: {
+export function FlyPanel({ k, who, sil, top, handling, dice, defense, rivals, round, can, isGM, craft = [], slot, pilot, run }: {
+  pilot?: string // the player at the controls, if they're rolling for themselves
   k: string; who: string; sil: number; top: number; handling: number
   dice: Die[] // the pilot's own, for piloting checks
   defense: Record<Arc, number> // shields, as angled now
@@ -27,7 +28,7 @@ export function FlyPanel({ k, who, sil, top, handling, dice, defense, rivals, ro
   const [busy, setBusy] = useState(false), [picked, setPicked] = useState(''), [from, setFrom] = useState<Arc | ''>(''), [to, setTo] = useState<Arc | ''>('')
   const f = round.flight?.[k], speed = speedIn(f, top), left = movesLeft(f, round.round, sil), second = movesMade(f, round.round) > 0
   const rival = rivals.find((r) => r.key === picked) ?? rivals[0], gap = rival && gapBetween(round, k, rival.key), now = flyingNow(round, k)
-  const mine = round.turns[k]?.orders ?? [], acted = mine.some((o) => o.kind === 'action')
+  const mine = round.turns[k]?.orders ?? [], acted = mine.some((o) => o.kind === 'action' && (!pilot || o.said === pilot))
   const hold = (p: Promise<unknown>) => { setBusy(true); run(p.finally(() => setBusy(false))) }
   const go = (move: Move, text: string, course?: Course) => {
     const flown = { key: k, who, sil, top, craft, move, ...(course && { course, other: rival!.key }) }
@@ -38,7 +39,7 @@ export function FlyPanel({ k, who, sil, top, handling, dice, defense, rivals, ro
   const gain = () => {
     const d = gainDifficulty(round, k, rival!.key, speed, speedIn(round.flight?.[rival!.key], rival!.top))
     setBusy(true)
-    rollIt(who, `${act.GAIN} over ${rival!.name}`, [...dice, ...handlingDice(handling), ...Array<Die>(d).fill('p')], undefined, undefined, undefined, (r: RollResult) => hold(act.gainEdge(k, who, rival!.key, r.succeeded)))
+    rollIt(who, `${act.GAIN} over ${rival!.name}`, [...dice, ...handlingDice(handling), ...Array<Die>(d).fill('p')], undefined, undefined, undefined, (r: RollResult) => hold(act.gainEdge(k, who, rival!.key, r.succeeded, pilot)))
   }
   const button = (move: Move) => canMove(move, sil, speed, top) && <button key={move} title={HELP[move]} disabled={busy || !left} onClick={() => go(move, LABEL[move])}>{LABEL[move]}</button>
   const sides = sidesOf(sil), state = [now.evasive && 'evading', now.onTarget && 'staying on target', rival && hasEdge(round, k, rival.key, round.round) && `has the advantage over ${rival.name}`, rival && hasEdge(round, rival.key, k, round.round) && `${rival.name} has the advantage over it`].filter(Boolean).join(', ')
@@ -69,14 +70,15 @@ export function FlyPanel({ k, who, sil, top, handling, dice, defense, rivals, ro
 }
 
 // How far off each enemy is, for everyone, and how dangerous the area is, which the GM sets.
-export function Distances({ round, isGM, run }: { round: ShipRound; isGM: boolean; run: Run }) {
+export function Distances({ round, isGM, solo, run }: { solo?: boolean; // no main ship
+  round: ShipRound; isGM: boolean; run: Run }) {
   const foes = Object.entries(round.foes).filter(([, f]) => !f.down).sort(([, a], [, b]) => a.name.localeCompare(b.name))
   const wings = Object.entries(round.wings ?? {}).map(([id, w]) => ({ key: `wing:${id}`, name: w.name }))
   return (
     <section className="panel"><h2>Distances</h2>
       {!foes.length && <p className="muted">No enemy ships yet.</p>}
-      {foes.map(([id, f]) => { const ours = gapBetween(round, US, id).band, now = flyingNow(round, id), apart = wings.filter((w) => gapBetween(round, w.key, id).band !== ours)
-        return <div key={id} className="item"><b>{f.name}</b> {ours} range
+      {foes.map(([id, f]) => { const ours = solo ? '' : gapBetween(round, US, id).band, now = flyingNow(round, id), apart = wings.filter((w) => gapBetween(round, w.key, id).band !== ours)
+        return <div key={id} className="item"><b>{f.name}</b>{ours && ` ${ours} range`}
           <small className="muted">{[f.speed !== undefined && `speed ${speedIn(round.flight?.[id], f.speed)}`, now.evasive && 'evading', now.onTarget && 'staying on target', ...apart.map((w) => `${gapBetween(round, w.key, id).band} from ${w.name}`)].filter(Boolean).join(' · ')}</small>
           {f.known && <small>Armor {f.known.armor}, hull {f.known.hull}, strain {f.known.strain}. {f.known.guns}</small>}</div> })}
       {isGM ? <label className="row">Area <select value={round.hazard ?? 0} onChange={(e) => run(act.setHazard(+e.target.value))}>{DANGER.map((d, i) => <option key={d} value={i}>{d}</option>)}</select></label>

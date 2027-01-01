@@ -11,6 +11,7 @@ import { inOrder } from './rules/scenes'
 import { CombatStrip, EncounterProvider } from './Encounter'
 import { RepairEngine, ShipPage, ShipStrip } from './ShipCombat'
 import type { ShipRound } from './rules/shipRound'
+import { SkyPage } from './SkyFight'
 import { withWings } from './rules/wings'
 import { keyOf, type Person, turnKey } from './rules/encounter'
 import { GMPanel } from './GMPanel'
@@ -71,7 +72,7 @@ function Console({ user }: { user: User }) {
   const ship = useDoc<Ship>(at('ship/state'), shipOn)
   const departments = useCollection<Department>(at('departments'), shipOn)
   const crew = useCollection<CrewMember>(at('crew'), shipOn)
-  const craft = useCollection<Craft>(at('craft'), shipOn)
+  const craft = useCollection<Craft>(at('craft'), ok)
   const logistics = useDoc<LogisticsData>(at('logistics/state'), shipOn)
   const cargo = useCollection<CargoItem>(at('cargo'), shipOn)
   const captives = useCollection<Captive>(at('captives'), shipOn)
@@ -91,7 +92,7 @@ function Console({ user }: { user: User }) {
   const [chatOpen, setChatOpen] = useState<string | null>(null)
   const drill = useDoc<{ active: boolean }>(at('gm/drill'), ok && member?.role === 'gm')
   const scenes = useSceneInfo(isGM, ok, bios, npcs), { live, fights, named, sceneOf } = scenes, fighting = Object.keys(fights).length > 0
-  const loadedRound = useDoc<ShipRound>(at('combat/ship'), shipOn), savedRound = loadedRound ?? null
+  const loadedRound = useDoc<ShipRound>(at('combat/ship'), ok), savedRound = loadedRound ?? null
   const round = useMemo(() => savedRound && craft ? withWings(savedRound, craft) : savedRound, [savedRound, craft])
   // Undefined until it's known, so the panel isn't told a fight has ended while the page loads.
   const shipNow = !campaign ? undefined : !shipOn ? null : loadedRound && !craft ? undefined : loadedRound && round
@@ -131,7 +132,7 @@ function Console({ user }: { user: User }) {
   }
 
   const lent = isGM ? [] : Object.values(npcs ?? {})
-  const views: View[] = [...(shipOn ? (guest ? ['bridge', 'roster', 'logistics'] : ['bridge', 'station', 'roster', 'logistics']) as View[] : []), 'characters', ...(isGM || round || Object.keys(live.list).length ? ['scenes'] as View[] : []), ...(isGM ? ['obligation', 'npcs', ...(shipOn ? ['ships'] : [])] as View[] : lent.length ? ['squad'] as View[] : []), 'notes', ...(guest ? [] : ['messages'] as View[]), 'threads', ...(isGM ? ['gm'] as View[] : [])]
+  const views: View[] = [...(shipOn ? (guest ? ['bridge', 'roster', 'logistics'] : ['bridge', 'station', 'roster', 'logistics']) as View[] : []), 'characters', ...(isGM || round || Object.keys(live.list).length ? ['scenes'] as View[] : []), ...(isGM ? ['obligation', 'npcs', 'ships'] as View[] : lent.length ? ['squad'] as View[] : []), 'notes', ...(guest ? [] : ['messages'] as View[]), 'threads', ...(isGM ? ['gm'] as View[] : [])]
   const news = waiting(chats ?? {}, chatName)
   // The scene picked, or else one they're in, or the one on the table.
   const sceneList = scenes.all?.list ?? live.list, runs = [...Object.keys(mySheets ?? {}).map((x) => `character:${x}`), ...(isGM ? [] : Object.keys(npcs ?? {})).map((x) => `npc:${x}`)]
@@ -181,7 +182,7 @@ function Console({ user }: { user: User }) {
       <DestinyCall />
       {shipOn && <Notices />}
       {inOrder(live.list).filter(([id]) => fights[id]).map(([id, s]) => <CombatStrip key={id} enc={fights[id]} scene={s.name} isGM={isGM} email={email} bios={bios ?? {}} lent={isGM ? {} : npcs ?? {}} onOpen={current === 'scenes' && id === sceneShown ? null : () => openFight(id)} />)}
-      {round && <ShipStrip round={round} me={me} bios={bios ?? {}} npcs={npcs ?? {}} onOpen={current === 'scenes' && battle === sceneShown ? null : () => openFight(battle)} />}
+      {round && <ShipStrip solo={!shipOn} round={round} me={me} bios={bios ?? {}} npcs={npcs ?? {}} onOpen={current === 'scenes' && battle === sceneShown ? null : () => openFight(battle)} />}
       {isGM && <><CareEngine /><PoisonEngine /><OpposedEngine /></>}
       {!isGM && !guest && <ToxinStrips email={email} names={bios ?? {}} />}
       {!isGM && !guest && !round && <RecoverStrips email={email} names={bios ?? {}} />}
@@ -192,12 +193,12 @@ function Console({ user }: { user: User }) {
         : current === 'threads' ? <Threads threads={threads ?? {}} picks={picks ?? {}} members={members} email={email} isGM={isGM} who={member.name} />
         : current === 'characters' ? <Characters guest={guest} sample={sample} key={visit} start={sheetStart} onStarted={sheetStarted} bios={bios} npcCards={npcCards ?? {}} members={members} email={email} isGM={isGM} who={member.name} morality={!!campaign?.modules?.morality} obligation={{ on: obligationOn, locked: obligationOn && !!obligation?.locked }} />
         : current === 'scenes' ? <ScenesPage open={sceneShown} setOpen={setSceneOpen} isGM={isGM} who={member.name} email={email} npcs={npcs ?? {}} bios={bios ?? {}} members={members ?? {}} focus={focus} onShow={show} onFull={full}
-            battle={shipOn ? { at: battle, round, page: (people) => round && ship && departments && crew ? <ShipPage round={round} ship={ship} craft={craft ?? {}} departments={departments} crew={crew} bios={bios ?? {}} npcs={npcs ?? {}} members={members ?? {}} me={me} people={people} /> : <p className="loading">Loading ship status…</p> } : null} />
+            battle={{ at: battle, round, page: (people) => round && !shipOn ? <SkyPage round={round} craft={craft ?? {}} members={members ?? {}} me={me} people={people} /> : round && ship && departments && crew ? <ShipPage round={round} ship={ship} craft={craft ?? {}} departments={departments} crew={crew} bios={bios ?? {}} npcs={npcs ?? {}} members={members ?? {}} me={me} people={people} /> : <p className="loading">Loading ship status…</p> }} />
         : current === 'messages' ? <MessagesPage chats={chats ?? {}} me={chatName} people={people} open={chatOpen ?? (isGM || phone ? null : chatId(chatName, GM))} setOpen={setChatOpen} />
         : current === 'notes' ? <NotesPage email={email} isGM={isGM} who={member.name} members={members} />
         : current === 'obligation' && isGM ? (bios ? <ObligationPage bios={bios} on={obligationOn} morality={!!campaign?.modules?.morality} email={email} who={member.name} /> : <p className="loading">Loading characters…</p>)
         : current === 'npcs' && isGM ? (npcs ? <Npcs key={`${npcOpen} ${visit}`} first={npcOpen} npcs={npcs} members={members ?? {}} start={npcStart} onStarted={npcStarted} /> : <p className="loading">Loading NPCs…</p>)
-        : current === 'ships' && isGM ? <Ships round={round} members={members ?? {}} onFight={() => openFight(battle)} />
+        : current === 'ships' && isGM ? <Ships solo={!shipOn} round={round} members={members ?? {}} onFight={() => openFight(battle)} />
         : current === 'squad' ? <Squad npcs={npcs ?? {}} />
         : current === 'gm' && isGM && (!shipOn || ship === null || (ship && departments && crew && craft))
           ? <GMPanel shipData={ship && departments && crew && craft ? { ship, departments, crew, craft } : null} hasShip={shipOn} campaignName={campaign?.name ?? 'Campaign'} members={members} who={member.name} onScenes={() => openFight(battle)} />

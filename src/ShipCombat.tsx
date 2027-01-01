@@ -14,11 +14,11 @@ import { db } from './firebase'
 import type { Arc, Bio, Craft, CrewMember, Department, Member, Ship, StationId, StationInfo, ZoneId } from './model'
 import { DicePool, useAnnounce, useRoll } from './Rolls'
 import { Joining } from './Pass'
-import { nowChars, type Sheet, type SkillInfo, talentRanks } from './rules/character'
+import { type Sheet, type SkillInfo, talentRanks } from './rules/character'
 import { ranksOf, talentDice } from './rules/talentDice'
 import { type Npc, npcDice, npcRank } from './rules/npc'
 import { useScenes } from './scenesContext'
-import { drugged } from './rules/drugs'
+import { officerDice } from './officerDice'
 import { commandDice } from './rules/dice'
 import { currentSlot, slots } from './rules/encounter'
 import { describe, type Die, type RollResult } from './rules/roller'
@@ -28,6 +28,7 @@ import { speedNow } from './rules/crits'
 import { US } from './rules/flight'
 import { Distances, FlyPanel } from './Flight'
 import { angledNow } from './flightNow'
+import { shipTargets } from './shipTargets'
 import { actionSound, teamSound } from './rules/sounds'
 import { AddShip, EnemyPanel, FireDialog, type Gun, type Target } from './ShipFire'
 import * as act from './shipRoundActions'
@@ -61,7 +62,7 @@ const stationFor = (who: string, station: StationId | '', bios: Record<string, B
 const mineNow = (round: ShipRound, me: Me) => { const s = currentSlot(round); return !me.isGM && s?.side === 'pc' && (wingOf(round, s.id)?.by ?? round.turns[s.id]?.by) === me.name }
 
 // Across the top of every page during a ship fight.
-export function ShipStrip({ round, me, bios, npcs, onOpen }: { round: ShipRound; me: Me; bios: Record<string, Bio>; npcs: Record<string, Npc>; onOpen: (() => void) | null }) {
+export function ShipStrip({ round, me, bios, npcs, solo, onOpen }: { solo?: boolean;  round: ShipRound; me: Me; bios: Record<string, Bio>; npcs: Record<string, Npc>; onOpen: (() => void) | null }) {
   const [error, run] = useRun()
   const sheets = useSheets(me.isGM, me.email)
   const guest = useGuest(), { live } = useScenes(), name = live.list[round.scene ?? '']?.name
@@ -72,11 +73,11 @@ export function ShipStrip({ round, me, bios, npcs, onOpen }: { round: ShipRound;
   const mine = mineNow(round, me)
   const acted = Object.values(round.turns).some((t) => t.done && t.by === me.name)
   // As with other fights, those with nobody in it only follow the one on the table.
-  if (!me.isGM && name && live.on !== round.scene && !mates.length && !mine && !Object.values(round.wings ?? {}).some((w) => w.by === me.name)) return null
+  if (!me.isGM && name && live.on !== round.scene && !mates.length && !mine && !Object.values(round.wings ?? {}).some((w) => w.by === me.name || w.crew?.includes(me.name))) return null
   return (
     <div className={`gm-message combat-strip ${onOpen ? '' : 'stuck'} ${mine || (me.isGM && now?.side === 'foe') ? 'your-turn' : ''}`} role="status">
       <b>{name && `${name} · `}Ship round {round.round}</b>
-      {!me.isGM && !guest && !rolled && sheets && mates.length > 0 && !round.gone?.includes(me.name) && <><span>Roll initiative. Cool if you were ready, Vigilance if surprised.</span><Initiative actors={mates} sheets={sheets} lent={npcs} run={run} save={(_, who, score) => act.shipInitiative(me.name, who, score)} /></>}
+      {!solo && !me.isGM && !guest && !rolled && sheets && mates.length > 0 && !round.gone?.includes(me.name) && <><span>Roll initiative. Cool if you were ready, Vigilance if surprised.</span><Initiative actors={mates} sheets={sheets} lent={npcs} run={run} save={(_, who, score) => act.shipInitiative(me.name, who, score)} /></>}
       {now ? now.side === 'foe' ? <><span>{now.name}'s turn</span>{me.isGM && <button className="primary" onClick={() => run(act.enemyShipDone(now.id, true))}>End turn</button>}</>
         : wing ? <><span>{wing.name}'s turn{mine && '. You fly it'}</span>{(mine || me.isGM) && <button className={turn?.orders.length ? 'primary' : ''} onClick={() => run(act.endShipTurn(now.id))}>End turn</button>}</>
         : turn ? <><span>{mine ? 'Your turn' : `${turn.who}'s turn`} <span className="muted">· {Math.max(0, ORDERS - turn.orders.length)} of {ORDERS} orders left</span></span>
@@ -108,7 +109,7 @@ export function ShipPage(p: Aboard) {
   const held = Object.values(members).some((m) => m.station === 'engineering' && stationFor(inOrderNow(round, m.name)?.who ?? '', 'engineering', bios))
   const engineer = me.isGM ? turn?.station === 'engineering' || (!held && slots(round).length > 0) : me.station === 'engineering' && posted
   const shared = { ...p, teams, skills, effects, run, posted }
-  const acting = wing && now ? <WingPanel key={now.id + round.round} id={now.id.slice(5)} wing={wing} round={round} craft={craft} targets={targetsOf(round)} can={me.isGM || wing.by === me.name} isGM={me.isGM} run={run} />
+  const acting = wing && now ? <WingPanel key={now.id + round.round} id={now.id.slice(5)} wing={wing} round={round} craft={craft} targets={shipTargets(round)} can={me.isGM || wing.by === me.name} isGM={me.isGM} run={run} />
             : turn && now ? <Officer key={now.id + round.round} slot={now.id} turn={turn} {...shared} />
             : !(me.isGM && now && enemies?.[now.id]) && <section className="panel"><h2>{!now ? slots(round).length ? 'Round over' : 'Ship combat' : now.side === 'foe' ? now.name : "An officer's turn"}</h2>
                 <p className="muted">{!now ? slots(round).length ? 'Everyone has gone.' : 'Waiting for initiative.' : now.side === 'foe' ? 'The enemy is acting.' : 'Waiting for an officer to take it.'}</p>
@@ -151,13 +152,13 @@ export function ShipPage(p: Aboard) {
   )
 }
 
-function EndShip({ onEnd }: { onEnd: () => void }) {
+export function EndShip({ solo, onEnd }: { solo?: boolean;  onEnd: () => void }) {
   const [sure, setSure] = useState(false)
-  return sure ? <div className="row wrap"><span>Our damage and losses stay. Orders, effects, enemy ships and their damage go; save a ship to your list first if it got away. Allies who came for this fight leave too, unless you press Keep it on the Bridge page.</span><button className="danger" onClick={onEnd}>End ship combat</button><button onClick={() => setSure(false)}>Keep fighting</button></div>
+  return sure ? <div className="row wrap"><span>{solo ? 'Damage to your side is saved to your ship list. Enemy ships and their damage go; save a ship to your list first if it got away.' : 'Our damage and losses stay. Orders, effects, enemy ships and their damage go; save a ship to your list first if it got away. Allies who came for this fight leave too, unless you press Keep it on the Bridge page.'}</span><button className="danger" onClick={onEnd}>End ship combat</button><button onClick={() => setSure(false)}>Keep fighting</button></div>
     : <button onClick={() => setSure(true)}>End ship combat</button>
 }
 
-function ShipOrder({ round, me, run }: { round: ShipRound; me: Me; run: Run }) {
+export function ShipOrder({ round, me, run }: { round: ShipRound; me: Me; run: Run }) {
   const now = currentSlot(round)
   return (
     <section className="panel"><h2>Turn order <span className="round">Round {round.round}</span></h2>
@@ -194,10 +195,6 @@ function Muster({ round, craft, members, bios, npcs, email, run }: { npcs: Recor
   )
 }
 
-// What a battery or an officer can shoot at, and with.
-const targetsOf = (round: ShipRound): Target[] => Object.entries(round.foes).filter(([, f]) => !f.down && f.defense).map(([id, f]) => ({ id, name: f.name, state: f.state, sil: f.sil ?? 5, defense: weakened(round, id, angledNow(round, id, f.defense!)) }))
-// Comms slicing takes a point off one side.
-const weakened = (round: ShipRound, id: string, d: Record<Arc, number>) => round.effects.reduce((x, e) => (e.foe === id && e.lower ? { ...x, [e.lower]: Math.max(0, x[e.lower] - 1) } : x), d)
 const topSpeed = (ship: Ship, effects: Effect[]) => { const v = speedNow(ship); return v && v + effects.reduce((n, e) => n + (e.speed ?? 0), 0) }
 function gunsFor(ship: Ship, round: ShipRound, effects: Effect[], check: Check, base: Die[], which: (id: string, team: string) => boolean): (Gun & { helped: string[] })[] {
   return Object.entries(ship.weapons).filter(([id, w]) => which(id, w.team)).sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, w]) => {
@@ -269,7 +266,7 @@ function Officer({ slot, turn, ship, craft, crew, round, teams, skills, effects,
   }
   // Firing is an order too, but the shot picks its own difficulty.
   const [firing, setFiring] = useState<{ kind: 'action' | 'team'; name: string; team?: string; base: Die[]; check: Check; which: (id: string, team: string) => boolean } | null>(null)
-  const targets = targetsOf(round), lowerable = (foe: string) => { const d = targets.find((t) => t.id === foe)?.defense; return d && ARCS.reduce((a, b) => (d[b] > d[a] ? b : a)) }
+  const targets = shipTargets(round), lowerable = (foe: string) => { const d = targets.find((t) => t.id === foe)?.defense; return d && ARCS.reduce((a, b) => (d[b] > d[a] ? b : a)) }
   const baseFor = (t: Team) => [...commandDice(t.d.rank, rankOf(skillOf(t, skills)), t.setback, info?.rapport?.[t.id]), ...helps(skillOf(t, skills))]
   const fire = (t: Team) => setFiring({ kind: 'team', name: t.d.name, team: t.id, base: baseFor(t), check: { team: t.id, skill: skillOf(t, skills), officer: true }, which: (_, team) => team === t.id })
   const [oid, setOid] = useState('')
@@ -321,7 +318,6 @@ function Officer({ slot, turn, ship, craft, crew, round, teams, skills, effects,
   )
 }
 const skillOf = (t: Team, skills: Record<string, SkillInfo>) => t.d.commandSkill ?? Object.keys(skills).find((k) => skills[k].name === t.d.skill) ?? ''
-const officerDice = (s: Sheet, skill: string, skills: Record<string, SkillInfo>) => drugged(commandDice(nowChars(s)[skills[skill].char], s.skills[skill] ?? 0, 0), s.under, skill, skills[skill].char)
 
 function Special({ targets, slow, name, effect, idle, does, skill, gives, teams, ship, dice, busy, onGive }: { targets: Target[]; slow: [string, string][]; ship: Ship; name: string; effect: string; idle: boolean; does: string; skill: string; gives?: Gives; teams: Record<string, Department>; dice: Die[]; busy: boolean; onGive: (pick: Picked) => void }) {
   const [pick, setPick] = useState('')
@@ -356,7 +352,7 @@ function Teams({ ship, craft, crew, departments, round, teams, skills, effects, 
       run(act.teamAlone(t.id, [outcomeText(r), askText(r)].filter(Boolean).join('. '), help.map((e) => e.id), outcome(act.aloneId(t.id) + act.newId(), t.d.name, t.d.gives, r, { zone: t.d.currentZone ?? t.d.zone, ...picked(t, picks[t.id]) }))))
   }
   const [gunTeam, setGunTeam] = useState<Team | null>(null)
-  const targets = targetsOf(round)
+  const targets = shipTargets(round)
   const [picks, setPicks] = useState<Record<string, string>>({})
   const ready = teams.filter((t) => t.active && !usedBy(round, t.id)).length
   return (
@@ -373,7 +369,7 @@ function Teams({ ship, craft, crew, departments, round, teams, skills, effects, 
   )
 }
 
-function InEffect({ effects, teams, skills, isGM, run }: { effects: Effect[]; teams: Record<string, Department>; skills: Record<string, SkillInfo>; isGM: boolean; run: Run }) {
+export function InEffect({ effects, teams, skills, isGM, run }: { effects: Effect[]; teams: Record<string, Department>; skills: Record<string, SkillInfo>; isGM: boolean; run: Run }) {
   const [adding, setAdding] = useState(false)
   const [text, setText] = useState(''), [to, setTo] = useState('note'), [boost, setBoost] = useState(0), [setback, setSetback] = useState(0), [next, setNext] = useState(false)
   const add = () => {
@@ -406,7 +402,7 @@ function Rally({ due, crew, people, who, run }: { people: [string, string][]; du
     {people.map(([k, name]) => <button key={k} onClick={() => run(act.heal(who, due, k, name))}>Heal {name} ({due.heal})</button>)}<button onClick={() => run(act.rally(who, due, null))}>Nobody</button></section>
 }
 
-function Changes({ who, run }: { who: string; run: Run }) {
+export function Changes({ who, run }: { who: string; run: Run }) {
   const [list, setList] = useState<(act.ShipChange & { id: string })[]>([])
   const q = useMemo(() => query(collection(db, at('gm/shipChanges/list')), orderBy('at', 'desc'), limit(12)), [])
   useEffect(() => onSnapshot(q, (s) => setList(s.docs.map((d) => ({ ...(d.data() as act.ShipChange), id: d.id }))), () => setList([])), [q])
