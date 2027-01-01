@@ -98,6 +98,7 @@ export interface StationInfo {
   actions: { name: string; skill: string; effect: string }[]
   rapport: Record<string, Rapport>
   gives?: Record<string, Gives> // what an action's success does, by its place in the list
+  help?: { job: string; tips: string[] } // a few lines for whoever plays it
   perks?: Record<string, Perk[]> // what its leftover advantage can buy
 }
 

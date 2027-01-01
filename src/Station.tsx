@@ -9,6 +9,7 @@ import { useGameData, useSheets, useSkills } from './useCharacters'
 import { crewSetback, teamStatus, teamStrength } from './rules/crew'
 import { commandDice } from './rules/dice'
 import type { Die } from './rules/roller'
+import { StationHelp } from './StationHelp'
 import { RedAlertSwitch } from './RedAlert'
 import { DicePool, useAsk } from './Rolls'
 import { actionSound, teamSound } from './rules/sounds'
@@ -71,6 +72,7 @@ export function Station({ station, ship, departments, crew, canAct, isGM, email,
       {error && <div className="panel error-bar">{error}</div>}
       {onOrders && <div className="panel station-note"><span>There's a ship fight on. Give orders from the Scenes page, so bonuses and used teams are tracked.</span> <button className="primary" onClick={onOrders}>Go to orders</button></div>}
       {!onOrders && <div className="panel station-note"><span className="muted">{ship.combat.active ? 'The buttons here only roll the dice. The GM applies what comes of it.' : 'Outside a ship fight, the buttons here only roll the dice. Tell the GM what you\'re trying to do, and they\'ll say what comes of it.'}</span></div>}
+      <StationHelp title={STATIONS[station]} help={info?.help} />
       <section className="panel station-teams">
         <h2>{STATIONS[station]} <span className="muted">{officer ? officer.name : 'no character assigned'}</span></h2>
         {station === 'command' && canAct && <RedAlertSwitch on={!!ship.redAlert} />}

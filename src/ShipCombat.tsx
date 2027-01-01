@@ -27,6 +27,7 @@ import { ARCS, type EnemyShip, heldFire, ourDefense, teamWeapons } from './rules
 import { speedNow } from './rules/crits'
 import { canFree, US } from './rules/flight'
 import { Perks } from './Perks'
+import { StationHelp } from './StationHelp'
 import { Distances, FlyPanel } from './Flight'
 import { angledNow, gapBetween } from './flightNow'
 import { shipTargets } from './shipTargets'
@@ -302,6 +303,7 @@ function Officer({ slot, turn, ship, craft, crew, round, teams, skills, effects,
       {!can ? <p className="muted">{turn.by === me.name || me.isGM ? sheets ? 'No character sheet found for this officer.' : 'Loading…' : `${turn.who} is giving orders.`}</p>
         : left <= 0 ? <><p className="muted">Both orders are given. End the turn when you're ready.</p>{canFree(round.flight?.[US], round.round) && fly(true)}</>
         : <>
+          {turn.station && <StationHelp key={turn.station} folded title={STATIONS[turn.station]} help={info?.help} />}
           <div className="row wrap order-setup"><input className="grow" placeholder="Say the order (optional)" aria-label="Say the order" maxLength={90} value={said} onChange={(e) => setSaid(e.target.value)} />
             <span className="stepper"><i className="die die-p" />Difficulty <button aria-label="Lower difficulty" disabled={!difficulty} onClick={() => setDifficulty(difficulty - 1)}>−</button><b>{difficulty}</b><button aria-label="Raise difficulty" disabled={difficulty >= 5} onClick={() => setDifficulty(difficulty + 1)}>+</button></span></div>
           <Joining who={turn.who} />
